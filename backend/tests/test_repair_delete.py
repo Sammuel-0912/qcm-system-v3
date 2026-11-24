@@ -53,7 +53,7 @@ def _without_row(raw: bytes, serial: str, kpov_no: str) -> bytes:
 
 
 @needs_data
-def test_delete_repair_recomputes_levels(app_ctx):
+def test_delete_repair_recomputes_levels(app_ctx, pm1_template_everywhere):
     su = app_ctx(ADMIN)
     raw = V1026.read_bytes()
     _import(su, raw, PM1)

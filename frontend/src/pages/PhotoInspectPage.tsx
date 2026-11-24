@@ -95,12 +95,18 @@ export default function PhotoInspectPage() {
               </p>
 
               <div className="mt-3 flex items-center gap-2">
-                <div className="flex gap-0.5" role="img" aria-label={`本班完成 ${item.progress}%`}>
-                  {item.slots.map((slot) => (
-                    <span key={slot.start} className={`h-3.5 w-6 rounded-sm ${SLOT_CLASS[slot.state]}`} />
-                  ))}
-                </div>
-                <span className="text-sm font-semibold tabular-nums text-slate-800">{item.progress}%</span>
+                {item.dueThisShift === false ? (
+                  <span className="text-xs text-slate-400">本班免點檢（每日一次，只在第一班點檢）</span>
+                ) : (
+                  <>
+                    <div className="flex gap-0.5" role="img" aria-label={`本班完成 ${item.progress}%`}>
+                      {item.slots.map((slot) => (
+                        <span key={slot.start} className={`h-3.5 w-6 rounded-sm ${SLOT_CLASS[slot.state]}`} />
+                      ))}
+                    </div>
+                    <span className="text-sm font-semibold tabular-nums text-slate-800">{item.progress}%</span>
+                  </>
+                )}
                 <span className="ml-auto text-xs text-slate-500">
                   上次 {hhmm(item.lastInspectedAt)}
                   {item.lastPhotoUrl && (

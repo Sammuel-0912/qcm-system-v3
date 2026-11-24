@@ -1,4 +1,4 @@
-// PM1 整線 layout 熱區設定
+// PM1 整線 layout 熱區設定（只用於 WJ1-DCS-PM1 的 Layout 圖；其他廠的站別一律由後端依 KPOV 庫產生）
 // ---------------------------------------------------------------------------
 // 座標是背景圖的百分比（0~100），改圖不用改程式，只要重抓這份表。
 //
@@ -157,41 +157,5 @@ export const HOTSPOTS: Hotspot[] = [
   },
 ]
 
-export const UNPLACED_TARGETS = [
-  { targetId: 'equip:A0002', displayName: '固定散熱片（人工二）', reason: 'layout 位置待確認' },
-  { targetId: 'equip:A0003', displayName: '鎖後蓋（人工三）', reason: '依指示暫不放熱區' },
-  { targetId: 'equip:A0004', displayName: '固定銅排/ 電感（人工四）', reason: 'layout 位置待確認' },
-  { targetId: 'equip:A0005', displayName: '固定保險絲/軟銅排（人工五）', reason: 'layout 位置待確認' },
-  { targetId: 'equip:A0006', displayName: '軟銅排1（人工六）', reason: 'layout 位置待確認' },
-  { targetId: 'equip:A0008', displayName: '鎖PWB板（人工八）', reason: 'layout 位置待確認' },
-]
-
-/** 風險地圖的站別卡片：已放上熱區的 12 站＋尚未放上熱區的 OP 人工站，共 18 站 */
-export type RiskStation = { targetId: string; displayName: string; kind: 'CTP' | 'OP'; equipmentCode: string }
-
-export const RISK_STATIONS: RiskStation[] = [
-  ...HOTSPOTS.map((h) => ({ targetId: h.targetId, displayName: h.displayName, kind: h.kind })),
-  // 尚未放上熱區的都是 OP 人工站（A000N）
-  ...UNPLACED_TARGETS.map((t) => ({ targetId: t.targetId, displayName: t.displayName, kind: 'OP' as const })),
-].map((s) => ({ ...s, equipmentCode: s.targetId.replace(/^equip:/, '') }))
-
-/**
- * 站別柱狀圖的站序微調（v2.23，使用者 2026-11-16）：預設依 KPOV 數據庫的列序（製程順序），
- * 但下列要依現場順序對調——OT00420118 在 OT00420104 前面（v2.24 起，OT00420105 鎖保險絲／
- * OT00420108 鎖軟銅排2 不再對調，回到數據庫列序：鎖保險絲在前）。
- * 每組是「目前順序中兩站的設備代碼」，兩站都出現時互換位置；站別風險地圖也跟著柱狀圖 X 軸的順序排。
- */
-export const STATION_ORDER_SWAPS: [string, string][] = [
-  ['OT00420104', 'OT00420118'], // 鎖銅排 ↔ 鎖電感
-]
-
-/** 依 STATION_ORDER_SWAPS 對調站序（不改變其他站的相對順序） */
-export function orderStations<T extends { equipmentCode: string }>(stations: T[]): T[] {
-  const out = [...stations]
-  for (const [a, b] of STATION_ORDER_SWAPS) {
-    const i = out.findIndex((s) => s.equipmentCode === a)
-    const j = out.findIndex((s) => s.equipmentCode === b)
-    if (i >= 0 && j >= 0) [out[i], out[j]] = [out[j], out[i]]
-  }
-  return out
-}
+// v2.25（spec §30）：站別風險地圖、柱狀圖的站別清單、現場名稱與站序對調已移到後端
+// （backend/app/services/station_display.py），依資料集套用——這份熱區設定只給 PM1 的 Layout 圖用。

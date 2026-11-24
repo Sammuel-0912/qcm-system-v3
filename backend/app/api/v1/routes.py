@@ -38,10 +38,10 @@ from ...models import (
 from ...services.measure_rows import events_by_repair, pcn_row, repair_row
 from ...importer.mapping import REPAIR_EIGHT_D_PREFIX as M_REPAIR_PREFIX
 from ...services.eight_d import eight_d_out
+from ...services.site_settings import get_settings
 from ...services.station_levels import event_levels, kpov_levels, station_order
 from ...services.tracking import complaint_summary, paginate, process_summary
 from ...services.check_monitor import (
-    EXPORT_SHIFT_NAMES,
     SLOT_MISSED,
     SLOT_OK,
     SLOT_WARN,
@@ -292,6 +292,9 @@ def kpov_history(kpov_no: str, equipment_code: str, scope: Scope = Depends(curre
         "kpovName": match.kpov.kpov_name,
         "equipmentCode": match.kpov.equipment_code,
         "station": match.kpov.station,
+        # 現場名稱（v2.25）：資料集有指定才與 station 不同，時間軸以小字附註
+        "displayName": get_settings(session, batch.dataset).station_names.get(match.kpov.equipment_code or "")
+        or match.kpov.station,
         "attribute": match.kpov.attribute1,
         "targetId": match.target_id,
         "baseline": {
@@ -410,9 +413,10 @@ def get_check_monitor(
         states = build_states(session, batch.id)
         scoped, _ = apply_filters(session, batch.id, states, station, line, attribute, target)
         codes = {s.kpov.equipment_code for s in scoped if s.kpov.equipment_code}
-    rows = monitor_rows(session, check_items(session, batch.id, codes), dataset=scope.dataset)
+    settings = get_settings(session, scope.dataset)
+    rows = monitor_rows(session, check_items(session, batch.id, codes), dataset=scope.dataset, settings=settings)
     rows.sort(key=lambda r: (r["station"] or "", r["kpovNo"] or "", r["checkContent"] or ""))
-    return {"items": rows, "summary": summarize_rows(rows), "shift": shift_payload()}
+    return {"items": rows, "summary": summarize_rows(rows), "shift": shift_payload(settings=settings)}
 
 
 @router.get("/events")
@@ -608,9 +612,10 @@ def get_broadcast(
     level3_now = sum(1 for s in states if s.level_for("current") == 3)
     level3_start = sum(1 for s in start_states if s.level_for("current") == 3)
 
-    rows = monitor_rows(session, check_items(session, batch.id), now=now, dataset=scope.dataset)
+    settings = get_settings(session, scope.dataset)
+    rows = monitor_rows(session, check_items(session, batch.id), now=now, dataset=scope.dataset, settings=settings)
     slots = [slot for row in rows for slot in row["slots"]]
-    shift = shift_payload(now)
+    shift = shift_payload(now, settings)
 
     kpovs = {(s.kpov.kpov_no, s.kpov.equipment_code): s.kpov for s in states}
     events = session.scalars(
@@ -668,8 +673,8 @@ def get_broadcast(
             # 使用者慣稱白班／夜班（與點檢紀錄匯出相同）
             "shift": {
                 **shift,
-                "name": EXPORT_SHIFT_NAMES.get(shift["name"], shift["name"]),
-                "label": shift["label"].replace(shift["name"], EXPORT_SHIFT_NAMES.get(shift["name"], shift["name"]), 1),
+                "name": shift["exportName"],
+                "label": shift["label"].replace(shift["name"], shift["exportName"], 1),
             },
             "items": len(rows),
             "expected": len(slots),
@@ -741,7 +746,7 @@ def get_station_kpov_levels(scope: Scope = Depends(current_scope),
     session: Session = Depends(get_session)):
     """站別 Level 分佈＋站別風險地圖：各站 KPOV 個數，含基準（counts）與現況（current）。全線一覽，不套用篩選與期間。"""
     batch = scope.batch
-    return kpov_levels(session, batch.id, build_states(session, batch.id))
+    return kpov_levels(session, batch.id, build_states(session, batch.id), batch.dataset)
 
 
 @router.get("/station-levels/events")
@@ -756,7 +761,7 @@ def get_station_event_levels(
     """客訴／製程柱狀圖：期間內各站的客訴與維修筆數，依發生當時的 Level 分色；套用上方篩選。"""
     batch = scope.batch
     scoped, _ = apply_filters(session, batch.id, build_states(session, batch.id), station, line, attribute)
-    return event_levels(session, batch.id, window, scoped)
+    return event_levels(session, batch.id, window, scoped, batch.dataset)
 
 
 # --------------------------------------------------------------------------- 客訴／製程問題追蹤
@@ -1215,8 +1220,9 @@ def get_check_items(station: str | None = None, scope: Scope = Depends(current_s
     selected = [i for i in items if i.station == station and i.equipment_code] if station else []
     return {
         "stations": stations,
-        "items": monitor_rows(session, selected, dataset=scope.dataset),
-        "shift": shift_payload(),
+        "items": monitor_rows(session, selected, dataset=scope.dataset,
+                              settings=(settings := get_settings(session, scope.dataset))),
+        "shift": shift_payload(settings=settings),
     }
 
 
@@ -1405,12 +1411,14 @@ def check_inspection_stats(
 ):
     """點檢儀表板的良率卡片：依設備（站別）彙總拍照點檢的正常／異常次數。
 
-    v2.15：只算起算日（CHECK_MISSED_FROM）之後的點檢；excludeOffDays（預設是）時不算不生產的星期（週日）。
+    v2.15：只算起算日之後的點檢；excludeOffDays（預設是）時不算不生產的星期。
+    v2.25：起算日、不生產的星期、班別依產線設定。
     """
+    settings = get_settings(session, scope.dataset)
     names = _station_names(session, scope.batch)
     stats: dict[str, dict] = {}
     for record in _photo_records(session, scope.batch):
-        if not counts_on(record.inspected_at, exclude_off_days):
+        if not counts_on(record.inspected_at, exclude_off_days, settings):
             continue
         entry = stats.setdefault(
             record.equipment_code,
@@ -1426,7 +1434,7 @@ def check_inspection_stats(
         entry["okCount" if record.status == "ok" else "warnCount"] += 1
     # 匯入的歷史點檢數量（spec §19）：只累加卡片，不受「目前點檢項目」過濾（舊點檢內容的文字可能已改）
     for row in session.scalars(select(CheckCountImport).where(CheckCountImport.dataset == scope.dataset)):
-        if not counts_on(row.inspected_at, exclude_off_days):
+        if not counts_on(row.inspected_at, exclude_off_days, settings):
             continue
         entry = stats.setdefault(
             row.equipment_code,
@@ -1460,7 +1468,7 @@ def check_inspection_trend(
     imported = session.scalars(select(CheckCountImport).where(CheckCountImport.dataset == scope.dataset)).all()
     return check_trend(
         check_items(session, scope.batch.id), _photo_records(session, scope.batch), days,
-        imported=imported, exclude_off_days=exclude_off_days,
+        imported=imported, exclude_off_days=exclude_off_days, settings=get_settings(session, scope.dataset),
     )
 
 
@@ -1648,6 +1656,7 @@ def export_check_inspections(
     truncated = len(records) > EXPORT_MAX_ROWS
     records = list(reversed(records[:EXPORT_MAX_ROWS]))  # 取最新的 N 筆，再改成舊到新
     names = _station_names(session, scope.batch)
+    settings = get_settings(session, scope.dataset)
     site = dt.timezone(dt.timedelta(hours=SITE_UTC_OFFSET_HOURS))
     offset = f"UTC{SITE_UTC_OFFSET_HOURS:+g}"
 
@@ -1676,7 +1685,7 @@ def export_check_inspections(
     middle = Alignment(vertical="center", wrap_text=True)
     for r in records:
         at = utc(r.inspected_at)
-        shift = shift_of(at)
+        shift = shift_of(at, settings)
         ws.append(
             [
                 shift["date"].isoformat(),

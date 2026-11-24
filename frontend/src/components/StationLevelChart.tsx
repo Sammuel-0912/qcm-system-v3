@@ -3,7 +3,6 @@ import { Bar, BarChart, CartesianGrid, LabelList, Legend, ResponsiveContainer, T
 
 import type { StationLevelCounts, StationRef } from '../api/client'
 import { LEVEL_COLORS } from '../constants'
-import { RISK_STATIONS, orderStations } from '../layoutConfig'
 
 type Props = {
   title: string
@@ -23,10 +22,10 @@ type Props = {
 const LEVELS: number[] = [0, 1, 2, 3]
 const STROKES: Record<number, string> = { 0: '#34A86A', 1: '#4A9FD8', 2: '#C9B930', 3: '#D27FD2' }
 
-// 站別名稱優先用 layout 上的顯示名稱（與站別風險地圖一致），去掉「（人工三）」這類括號補註
-const DISPLAY_NAMES = Object.fromEntries(
-  RISK_STATIONS.map((s) => [s.equipmentCode, s.displayName.replace(/（[^）]*）$/, '').trim()]),
-)
+// 站名用後端給的現場名稱（與站別風險地圖一致），去掉「（人工三）」這類括號補註
+function tickName(s: StationRef): string {
+  return s.displayName.replace(/（[^）]*）$/, '').trim() || s.station
+}
 const TICK_CHARS = 5
 const STATION_WIDTH = 72
 
@@ -53,8 +52,9 @@ function StationTick({ x, y, payload }: { x?: number; y?: number; payload?: { va
 
 /** 站別 × Level 柱狀圖：每站四根柱子（Level 0～3），顏色對應四象限。 */
 export function StationLevelChart({ title, caption, stations, note, emptyText = '沒有資料', unit = '筆', actions }: Props) {
-  const rows = orderStations(stations ?? []).map((s) => ({
-    name: DISPLAY_NAMES[s.equipmentCode] ?? s.station,
+  // 站序由後端依資料集排好（v2.25），照順序畫
+  const rows = (stations ?? []).map((s) => ({
+    name: tickName(s),
     ...Object.fromEntries(LEVELS.map((l) => [`L${l}`, s.counts[String(l)] ?? 0])),
   }))
   const total = (stations ?? []).reduce((sum, s) => sum + LEVELS.reduce((n, l) => n + (s.counts[String(l)] ?? 0), 0), 0)

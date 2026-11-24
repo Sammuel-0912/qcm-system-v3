@@ -122,7 +122,7 @@ def test_login_required_and_bad_credentials(app_ctx):
 
 
 @needs_data
-def test_plant_isolation_multi_line_and_import_rules(app_ctx):
+def test_plant_isolation_multi_line_and_import_rules(app_ctx, pm1_template_everywhere):
     su = app_ctx(ADMIN)
     # 三個資料集：WJ1 兩條線、WJ2 一條線
     assert _import(su, V1019, "WJ1-DCS-PM1-數據庫-1019.xlsx").status_code == 200
@@ -190,7 +190,7 @@ def _png() -> bytes:
 
 
 @needs_data
-def test_photos_are_scoped_to_plant_and_tokens_revoked(app_ctx):
+def test_photos_are_scoped_to_plant_and_tokens_revoked(app_ctx, pm1_template_everywhere):
     su = app_ctx(ADMIN)
     _import(su, V1026, "WJ1-DCS-PM1-數據庫-1026.xlsx")
     _import(su, V1026, "WJ2-DCS-PM1-數據庫-1026.xlsx")

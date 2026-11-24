@@ -73,7 +73,12 @@ def _pcn_targets(record: FactChangeRecord, baseline: dict[tuple[str, str], FactK
         return [key] if key in baseline else []
     if not record.station:
         return []
-    return [key for key, kpov in baseline.items() if key[0] == record.kpov_no and kpov.station == record.station]
+    # 沒有設備代碼的 KPOV（OP 站在「設備對應參考」查不到代碼，已列入對不到清單）無法記等級事件，略過
+    return [
+        key
+        for key, kpov in baseline.items()
+        if key[0] == record.kpov_no and key[1] and kpov.station == record.station
+    ]
 
 
 def _pcn_label(record: FactChangeRecord, kpov: FactKpov | None) -> str:

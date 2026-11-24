@@ -1,7 +1,7 @@
 """站別 × Level 柱狀圖：KPOV 原始 Level 分佈、期間內客訴與維修筆數。
 
 站別以設備代碼區分（同名站可能是不同設備，例：兩個「鎖PWB」），
-順序依 KPOV 數據庫的列序（即製程順序）。
+順序依 KPOV 數據庫的列序（即製程順序），再套用該資料集的站序對調（v2.25，station_display）。
 """
 from __future__ import annotations
 
@@ -12,33 +12,32 @@ from ..models import FactComplaint, FactKpov, FactRepair
 from .lifecycle import KpovState
 from .measure_rows import events_by_repair
 from .query import in_bounds, window_bounds
+from .station_display import station_list, station_order  # noqa: F401（station_order 供 routes 沿用）
 
 
 def _empty() -> dict[str, int]:
     return {str(level): 0 for level in range(4)}
 
 
-def station_order(session: Session, batch_id: int) -> list[tuple[str, str]]:
-    """（設備代碼, 站別名稱），依 KPOV 數據庫第一次出現的順序。"""
-    seen: dict[str, str] = {}
-    for code, station in session.execute(
-        select(FactKpov.equipment_code, FactKpov.station)
-        .where(FactKpov.batch_id == batch_id)
-        .order_by(FactKpov.id)
-    ):
-        if code and code not in seen:
-            seen[code] = station
-    return list(seen.items())
+def _station_entry(s: dict, **counts) -> dict:
+    return {
+        "equipmentCode": s["equipmentCode"],
+        "station": s["station"],
+        "displayName": s["displayName"],
+        "attribute": s["attribute"],
+        **counts,
+    }
 
 
-def kpov_levels(session: Session, batch_id: int, states: list[KpovState]) -> dict:
+def kpov_levels(session: Session, batch_id: int, states: list[KpovState], dataset: str | None = None) -> dict:
     """各站 KPOV 個數（全線一覽，不套用篩選與期間）。
 
     counts：KPOV 數據庫的原始（基準）Level，不套用維修／改善／PCN。
     current：現況 Level（v2.22，spec §28），與四象限 view=current 同一套算法。
     """
-    stations = {code: {"equipmentCode": code, "station": name, "counts": _empty(), "current": _empty()}
-                for code, name in station_order(session, batch_id)}
+    # v2.25：站別、顯示名稱、順序由後端依資料集整理（spec §30），前端照順序畫
+    stations = {s["equipmentCode"]: _station_entry(s, counts=_empty(), current=_empty())
+                for s in station_list(session, batch_id, dataset)}
     unrated = 0
     for code, level in session.execute(
         select(FactKpov.equipment_code, FactKpov.level_baseline).where(FactKpov.batch_id == batch_id)
@@ -61,7 +60,9 @@ def kpov_levels(session: Session, batch_id: int, states: list[KpovState]) -> dic
     return {"stations": list(stations.values()), "unrated": unrated, "unratedCurrent": unrated_current}
 
 
-def event_levels(session: Session, batch_id: int, window: str, scoped: list[KpovState]) -> dict:
+def event_levels(
+    session: Session, batch_id: int, window: str, scoped: list[KpovState], dataset: str | None = None
+) -> dict:
     """期間內各站的客訴與維修筆數，依「發生當時」的 Level 分色。
 
     客訴依客訴日期、取改善前 Level；維修依測試時間、取該筆惡化事件後的 Level。
@@ -74,9 +75,9 @@ def event_levels(session: Session, batch_id: int, window: str, scoped: list[Kpov
     bounds = window_bounds(window)
     allowed = {s.kpov.equipment_code for s in scoped if s.kpov.equipment_code}
     stations = {
-        code: {"equipmentCode": code, "station": name, "complaints": _empty(), "repairs": _empty(), "current": _empty()}
-        for code, name in station_order(session, batch_id)
-        if code in allowed
+        s["equipmentCode"]: _station_entry(s, complaints=_empty(), repairs=_empty(), current=_empty())
+        for s in station_list(session, batch_id, dataset)
+        if s["equipmentCode"] in allowed
     }
     unmapped = 0
     unknown = {"complaints": 0, "repairs": 0, "current": 0}

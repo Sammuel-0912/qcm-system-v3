@@ -37,6 +37,7 @@ from ..models import (
     ImportBatch,
 )
 from ..config import CHECK_SHIFTS
+from ..services.frequency import FREQUENCY_OPTIONS, KIND_DAILY, KIND_HOURS, KIND_SHIFT, frequency_kind
 from ..services.auth import DatasetName, parse_dataset_filename
 from ..services.level import compute_level
 from . import mapping as M
@@ -493,29 +494,39 @@ def parse_equipment_reference(sheet) -> list[dict]:
 
 
 _REF_KEY_PREFIX = "REF:"
-_INTERVAL = re.compile(r"(\d+(?:\.\d+)?)\s*(h|hr|小時)", re.IGNORECASE)
+
+
+DEFAULT_INTERVAL_HOURS = 2.0
+
+
+def read_interval_hours(frequency: str | None) -> float | None:
+    """點檢頻率字串 -> 間隔小時；讀不懂時回 None。
+
+    「開線/班、巡檢: 2h/次」-> 2；只有「開線/班」（每班一次）-> 一整班的時數，首頁只畫 1 格；
+    「每日一次」-> 24（v2.26，只算當天第一班）。實際畫格依班別另算（check_monitor.item_interval）。
+    """
+    kind, hours = frequency_kind(frequency)
+    if kind == KIND_HOURS:
+        return hours
+    if kind == KIND_SHIFT:
+        return float(max(length for _, _, length in CHECK_SHIFTS))
+    if kind == KIND_DAILY:
+        return 24.0
+    return None
 
 
 def parse_interval_hours(frequency: str | None) -> float:
-    """點檢頻率字串 -> 間隔小時。
-
-    「開線/班、巡檢: 2h/次」-> 2；只有「開線/班」（每班一次）-> 一整班的時數，首頁只畫 1 格。
-    解析不到預設 2 小時。
-    """
-    if frequency:
-        match = _INTERVAL.search(frequency)
-        if match:
-            return float(match.group(1))
-        if "班" in frequency:
-            return float(max(length for _, _, length in CHECK_SHIFTS))
-    return 2.0
+    """同 read_interval_hours，讀不懂時預設 2 小時。"""
+    hours = read_interval_hours(frequency)
+    return DEFAULT_INTERVAL_HOURS if hours is None else hours
 
 
 class _StationLookup:
     """站別名稱 -> 設備代碼。修護報表、高風險點檢的 OP 列沒有設備ID，靠此補上。"""
 
-    def __init__(self, by_name: dict[str, str]):
+    def __init__(self, by_name: dict[str, str], aliases_op: dict[str, str] | None = None):
         self.by_name = by_name
+        self.aliases_op = aliases_op or {}
 
     def resolve(self, station: str | None, *, op: bool) -> str | None:
         if not station:
@@ -523,8 +534,8 @@ class _StationLookup:
         name = station.strip()
         if name in self.by_name:
             return self.by_name[name]
-        if op and name in M.STATION_ALIASES_OP:
-            return self.by_name.get(M.STATION_ALIASES_OP[name])
+        if op and name in self.aliases_op:
+            return self.by_name.get(self.aliases_op[name])
         return None
 
 
@@ -578,7 +589,8 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
     # 站別名稱 -> 設備代碼，依序以後者覆蓋前者：
     #   內建 OP 預設對照 -> 前批由「設備對應參考」補入的設備 -> 本次檔案
     # 1011 版的「設備對應參考」少了 OP 區，靠預設／前批對照仍能補上 A000N。
-    station_to_code: dict[str, str] = {name: code for _, name, code in M.DEFAULT_OP_EQUIPMENT}
+    rules = M.line_rules(batch.dataset)
+    station_to_code: dict[str, str] = {name: code for _, name, code in rules.default_op_equipment}
     session.flush()
     for code, desc in session.execute(
         select(DimEquipment.equipment_code, DimEquipment.equipment_desc).where(
@@ -612,7 +624,7 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
                         equipment_desc=entry["name"],
                     )
                 )
-    lookup = _StationLookup(station_to_code)
+    lookup = _StationLookup(station_to_code, rules.station_aliases_op)
 
     # 3) 錯誤碼字典
     error_sheet = _provided_sheet(workbook, "error_code")
@@ -661,7 +673,7 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
                 continue
             attribute1 = data.get("attribute1") or "UNKNOWN"
 
-            override = M.EQUIPMENT_OVERRIDES.get(data["station"]) if attribute1 == "CTP" else None
+            override = rules.equipment_overrides.get(data["station"]) if attribute1 == "CTP" else None
             if override and data.get("equipment_code") and data["equipment_code"] != override:
                 report.warnings.append(
                     f"KPOV 第 {row_no} 列（{data['station']} · {data.get('kpov_no')}）設備ID "
@@ -1002,6 +1014,7 @@ def _import_check_items(session, workbook, batch, report, previous, carry, looku
         return
     idx, rows, _ = _read_table(sheet, M.CHECK_ITEM_COLUMNS, M.CHECK_ITEM_REQUIRED, "check_item")
     count = 0
+    unreadable: dict[str, list[int]] = {}  # 讀不懂的頻率文字 -> Excel 列號（v2.25：不再默默當 2 小時）
     for row_no, row in enumerate(rows, start=3):
         data = _row_to_dict(row, idx)
         if not data.get("check_content") or not data.get("kpov_no"):
@@ -1018,11 +1031,19 @@ def _import_check_items(session, workbook, batch, report, previous, carry, looku
                         "reason": "點檢項目的站別在「設備對應參考」中找不到設備代碼",
                     }
                 )
-        session.add(
-            FactCheckItem(batch_id=batch.id, interval_hours=parse_interval_hours(data.get("frequency")), **data)
-        )
+        hours = read_interval_hours(data.get("frequency"))
+        if hours is None:
+            unreadable.setdefault(str(data.get("frequency") or "").strip(), []).append(row_no)
+            hours = DEFAULT_INTERVAL_HOURS
+        session.add(FactCheckItem(batch_id=batch.id, interval_hours=hours, **data))
         count += 1
     report.row_counts["checkItems"] = count
+    for text, row_nos in unreadable.items():
+        shown = f"「{text}」" if text else "空白"
+        report.warnings.append(
+            f"高風險項點檢第 {'、'.join(map(str, row_nos))} 列的點檢頻率{shown}無法解讀，"
+            f"暫以每 {DEFAULT_INTERVAL_HOURS:g} 小時一次計算；請改用範本的下拉選項：{'／'.join(FREQUENCY_OPTIONS)}"
+        )
 
 
 _DATE_IN_TEXT = re.compile(r"(\d{4})[/-](\d{1,2})[/-](\d{1,2})")

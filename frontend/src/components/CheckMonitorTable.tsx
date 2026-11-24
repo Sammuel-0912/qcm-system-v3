@@ -47,6 +47,9 @@ function compare(a: CheckMonitorRow, b: CheckMonitorRow) {
 }
 
 function Progress({ row }: { row: CheckMonitorRow }) {
+  if (row.dueThisShift === false) {
+    return <span className="text-xs text-slate-400">本班免點檢（每日一次，只在第一班點檢）</span>
+  }
   return (
     <div className="flex items-center gap-2">
       <div className="flex gap-0.5" role="img" aria-label={`本班完成 ${row.progress}%`}>
@@ -147,7 +150,7 @@ export function CheckMonitorTable({ data, scopeLabel, onChanged }: Props) {
                   <td className="py-2">
                     <Progress row={row} />
                     <span className="mt-1 block whitespace-nowrap text-xs tabular-nums text-slate-400">
-                      {row.completed}/{row.slots.length} 次 · 上次{' '}
+                      {row.dueThisShift === false ? '' : `${row.completed}/${row.slots.length} 次 · `}上次{' '}
                       {row.lastInspectedAt ? hhmm(row.lastInspectedAt) : '—'}
                       {row.lastPhotoUrl && (
                         <>
@@ -185,7 +188,7 @@ export function CheckMonitorTable({ data, scopeLabel, onChanged }: Props) {
         ))}
       </div>
       <p className="mt-1.5 text-xs text-slate-400">
-        依點檢頻率切格：「開線/班」每班 1 格，「巡檢 2h/次」每 2 小時一格；同一時段點檢多次只算一次。結果來自{' '}
+        依點檢頻率切格：每班一次（開線/班）每班 1 格，每 2 小時（巡檢 2h/次）每 2 小時一格，每日一次只在當天第一班 1 格；同一時段點檢多次只算一次。結果來自{' '}
         <Link to="/ar/photo" className="underline hover:text-slate-600">
           拍照點檢
         </Link>

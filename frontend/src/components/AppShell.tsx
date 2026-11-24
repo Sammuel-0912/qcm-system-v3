@@ -38,6 +38,7 @@ const ADMIN_NAV: NavGroup = {
   items: [
     { to: '/admin/users', label: '使用者管理', hint: 'Users & Roles' },
     { to: '/admin/imports', label: '匯入歷程', hint: 'Import History' },
+    { to: '/admin/settings', label: '產線設定', hint: 'Line Settings' },
   ],
 }
 

@@ -17,7 +17,6 @@ import {
   type QuadrantResponse,
   type TrendResponse,
 } from '../api/client'
-import { HOTSPOTS, orderStations } from '../layoutConfig'
 import { BroadcastBar } from '../components/BroadcastBar'
 import { CheckMonitorTable } from '../components/CheckMonitorTable'
 import { DeviationPanel } from '../components/DeviationPanel'
@@ -251,9 +250,10 @@ export default function QualityPage() {
       .catch(() => setKpovList(null))
   }, [selectedLevel, state.deviatedOnly, state.target, station, line, attribute])
 
-  const selectedHotspot = HOTSPOTS.find((h) => h.targetId === state.target)
-  const scopeLabel = selectedHotspot
-    ? selectedHotspot.displayName
+  // 點選的站（風險地圖卡片）；站名用後端依資料集給的現場名稱（v2.25）
+  const selectedStation = stationKpov?.stations.find((s) => `equip:${s.equipmentCode}` === state.target)
+  const scopeLabel = selectedStation
+    ? selectedStation.displayName
     : state.stations.length || state.lines.length || state.attributes.length
       ? '目前篩選範圍'
       : '全線'
@@ -495,13 +495,8 @@ export default function QualityPage() {
             onSelect={(target) => setState((s) => ({ ...s, target }))}
             reloadKey={reloadKey}
             levelBasis={kpovView === 'baseline' ? '底色依基準 Level' : '底色依現況 Level'}
-            order={stationKpov ? orderStations(stationKpov.stations).map((s) => s.equipmentCode) : undefined}
-            kpovLevels={
-              stationKpov
-                ? Object.fromEntries(
-                    stationKpov.stations.map((s) => [s.equipmentCode, kpovView === 'baseline' ? s.counts : s.current]),
-                  )
-                : null
+            stations={
+              stationKpov?.stations.map((s) => ({ ...s, counts: kpovView === 'baseline' ? s.counts : s.current })) ?? null
             }
           />
         </section>

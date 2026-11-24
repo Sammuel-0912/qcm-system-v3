@@ -20,3 +20,18 @@ os.environ.setdefault("QCM_JWT_SECRET", "test-secret-not-for-production")
 os.environ["QCM_ADMIN_USERNAME"] = "admin"
 os.environ["QCM_ADMIN_PASSWORD"] = "admin-pass-1234"
 ADMIN = ("admin", "admin-pass-1234")
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture()
+def pm1_template_everywhere(monkeypatch):
+    """把 PM1 的數據庫匯入成別條線／別廠時，也套用 PM1 的匯入修正規則（v2.25 起正式只套用在 WJ1-DCS-PM1）。
+
+    權限隔離、刪除維修等測試拿同一份 PM1 檔案匯入成多個資料集做對照，需要各資料集的結果相同。
+    """
+    from app.importer import mapping as M
+
+    pm1 = M.line_rules(M.PM1_DATASET)
+    monkeypatch.setattr(M, "line_rules", lambda dataset: pm1)

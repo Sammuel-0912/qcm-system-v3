@@ -1,6 +1,8 @@
 """點檢看板的趨勢與分布（spec §18）。
 
 - 每日異常次數：拍照點檢結果為異常的次數，依所屬班別的開班日（夜班跨午夜記為開班當天）。
+- v2.25：班別、起算日、不生產的星期改為每條線各自設定（產線設定，services/site_settings.py）；
+  班別帶生效日，每一天用當天生效的那一版。
 - 每日漏點檢數：各點檢項目在該日各班的點檢時段（與點檢監控相同，見 check_monitor._slots）中，
   時段已結束卻沒有點檢的格數。只從這條線第一筆拍照點檢所在的班開始算，避免系統啟用前的日子全算漏點檢。
   v2.12：另有起算日（CHECK_MISSED_FROM，之前為試運行）；不生產的星期（CHECK_OFF_WEEKDAYS，預設週日）
@@ -16,26 +18,36 @@ from __future__ import annotations
 
 import datetime as dt
 
-from ..config import CHECK_MISSED_FROM, CHECK_OFF_WEEKDAYS, CHECK_SHIFTS, SITE_UTC_OFFSET_HOURS
 from ..models import CheckCountImport, CheckPhotoInspection, FactCheckItem
-from .check_monitor import SLOT_MISSED, _slots, current_shift, item_key, shift_of, utc
+from .check_monitor import (
+    SITE_TZ,
+    SLOT_MISSED,
+    _slots,
+    current_shift,
+    due_this_shift,
+    item_interval,
+    item_key,
+    shift_bounds,
+    shift_of,
+    utc,
+)
+from .site_settings import SiteSettings, default_settings
 
-SITE_TZ = dt.timezone(dt.timedelta(hours=SITE_UTC_OFFSET_HOURS))
 
-
-def _shifts_of_day(day: dt.date) -> list[dict]:
+def _shifts_of_day(day: dt.date, settings: SiteSettings) -> list[dict]:
     shifts = []
-    for name, hour, length in CHECK_SHIFTS:
-        start = dt.datetime.combine(day, dt.time(hour), tzinfo=SITE_TZ)
-        shifts.append({"name": name, "start": start.astimezone(dt.timezone.utc),
-                       "end": (start + dt.timedelta(hours=length)).astimezone(dt.timezone.utc)})
+    for i, shift in enumerate(settings.shifts_on(day)):
+        start, end = shift_bounds(day, shift)
+        shifts.append({"name": shift.name, "hours": shift.hours, "first": i == 0,
+                       "start": start.astimezone(dt.timezone.utc), "end": end.astimezone(dt.timezone.utc)})
     return shifts
 
 
-def counts_on(at: dt.datetime, exclude_off_days: bool = True) -> bool:
+def counts_on(at: dt.datetime, exclude_off_days: bool = True, settings: SiteSettings | None = None) -> bool:
     """這筆點檢（拍照或匯入）是否算進點檢看板：所屬班的開班日不早於起算日，且（排除時）不是不生產的星期。"""
-    day = shift_of(utc(at))["date"]
-    return day >= CHECK_MISSED_FROM and not (exclude_off_days and day.weekday() in CHECK_OFF_WEEKDAYS)
+    settings = settings or default_settings()
+    day = shift_of(utc(at), settings)["date"]
+    return day >= settings.check_from and not (exclude_off_days and day.weekday() in settings.off_weekdays)
 
 
 def check_trend(
@@ -45,12 +57,15 @@ def check_trend(
     now: dt.datetime | None = None,
     imported: list[CheckCountImport] = (),
     exclude_off_days: bool = True,
+    settings: SiteSettings | None = None,
 ) -> dict:
     """items：目前的點檢項目；records：這條線的拍照點檢紀錄（任意順序）；imported：這條線匯入的歷史點檢數量。"""
+    settings = settings or default_settings()
+    off_weekdays = settings.off_weekdays
     now = utc(now or dt.datetime.now(dt.timezone.utc))
     today = now.astimezone(SITE_TZ).date()
     first_day = today - dt.timedelta(days=days - 1)
-    since = _shifts_of_day(first_day)[0]["start"]
+    since = _shifts_of_day(first_day, settings)[0]["start"]
 
     records = sorted(records, key=lambda r: utc(r.inspected_at), reverse=True)
     # 匯入列沒有 KPOV 編號：依設備代碼＋點檢內容對回目前的點檢項目，對不到的另列一項
@@ -68,23 +83,25 @@ def check_trend(
     for r in sorted([*records, *imported], key=lambda r: utc(r.inspected_at), reverse=True):
         by_item.setdefault(_key(r), []).append(r)
     # 漏點檢從第一筆拍照點檢所在的班開始算，且不早於起算日
-    tracking_from = current_shift(utc(records[-1].inspected_at))["start"] if records else None
+    tracking_from = current_shift(utc(records[-1].inspected_at), settings)["start"] if records else None
     if tracking_from is not None:
-        tracking_from = max(tracking_from, _shifts_of_day(CHECK_MISSED_FROM)[0]["start"])
+        tracking_from = max(tracking_from, _shifts_of_day(settings.check_from, settings)[0]["start"])
     # 有點檢紀錄（拍照或匯入，不限目前點檢項目）的班別；整班都沒有紀錄視為沒開線
-    worked_shifts = {current_shift(utc(r.inspected_at))["start"] for r in [*records, *imported]}
+    worked_shifts = {current_shift(utc(r.inspected_at), settings)["start"] for r in [*records, *imported]}
 
     series = []
     for offset in range(days):
         day = first_day + dt.timedelta(days=offset)
         missed = expected = 0
-        for shift in _shifts_of_day(day):
+        for shift in _shifts_of_day(day, settings):
             if shift["start"] > now or tracking_from is None or shift["start"] < tracking_from:
                 continue
-            if (exclude_off_days and day.weekday() in CHECK_OFF_WEEKDAYS) or shift["start"] not in worked_shifts:
+            if (exclude_off_days and day.weekday() in off_weekdays) or shift["start"] not in worked_shifts:
                 continue
             for item in items:
-                interval = dt.timedelta(hours=float(item.interval_hours or 2))
+                if not due_this_shift(item, shift):
+                    continue  # 每日一次只算當天第一班
+                interval = item_interval(item, shift)
                 slots = _slots(by_item.get(item_key(item.equipment_code, item.kpov_no, item.check_content), []),
                                shift, interval, now)
                 expected += len(slots)
@@ -94,10 +111,10 @@ def check_trend(
     index = {row["date"]: row for row in series}
     in_range = [
         r for r in [*records, *imported]
-        if since <= utc(r.inspected_at) <= now and counts_on(r.inspected_at, exclude_off_days)
+        if since <= utc(r.inspected_at) <= now and counts_on(r.inspected_at, exclude_off_days, settings)
     ]
     for r in in_range:
-        row = index.get(shift_of(utc(r.inspected_at))["date"].isoformat())
+        row = index.get(shift_of(utc(r.inspected_at), settings)["date"].isoformat())
         if row is None:  # 期間第一天 08:00 前的紀錄屬於前一天夜班
             continue
         row["inspected"] += 1
@@ -127,7 +144,7 @@ def check_trend(
     return {
         "days": days,
         "since": since.isoformat(),
-        "countFrom": CHECK_MISSED_FROM.isoformat(),
+        "countFrom": settings.check_from.isoformat(),
         "excludeOffDays": exclude_off_days,
         "trackingFrom": tracking_from.isoformat() if tracking_from else None,
         "series": series,

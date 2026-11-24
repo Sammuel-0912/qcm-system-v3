@@ -11,6 +11,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -631,3 +632,42 @@ class EmergencyMeasure(Base):
         onupdate=lambda: dt.datetime.now(dt.timezone.utc),
     )
 
+
+class DatasetSetting(Base):
+    """產線設定（v2.25 第二階段，spec §30）：每個資料集（一條線）各自的點檢看板設定與站別顯示。
+
+    不掛 batch_id：使用者在網頁維護的設定，重新匯入 Excel 不可洗掉。沒有這筆時用系統預設
+    （config 的環境變數；PM1 另有現場確認的站名與站序，見 services/site_settings.py）。
+    班別另存 dataset_shift_version（帶生效日）。
+    """
+
+    __tablename__ = "dataset_setting"
+
+    dataset: Mapped[str] = mapped_column(Text, primary_key=True)
+    check_from: Mapped[dt.date | None] = mapped_column(Date)  # 點檢看板起算日
+    off_weekdays: Mapped[list | None] = mapped_column(JSON)  # 不生產的星期（0＝週一 … 6＝週日）
+    station_names: Mapped[dict | None] = mapped_column(JSON)  # 設備代碼 -> 現場名稱（與 KPOV 庫站名不同才存）
+    station_order: Mapped[list | None] = mapped_column(JSON)  # 設備代碼的顯示順序
+    updated_by: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DatasetShiftVersion(Base):
+    """班別設定的一個版本：effective_from（廠區日期）起生效，到下一個版本為止。
+
+    改班別時新增一版而不是覆蓋，生效日前的點檢時段與漏點檢統計沿用舊班別（使用者選 B）。
+    沒有任何版本時用 config.CHECK_SHIFTS。
+    """
+
+    __tablename__ = "dataset_shift_version"
+    __table_args__ = (UniqueConstraint("dataset", "effective_from", name="uq_shift_version"),)
+
+    id: Mapped[int] = _pk()
+    dataset: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    effective_from: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    # [{"name": "日班", "start": "08:00", "hours": 10, "exportName": "白班"}, ...]
+    shifts: Mapped[list] = mapped_column(JSON, nullable=False)
+    created_by: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: dt.datetime.now(dt.timezone.utc)
+    )

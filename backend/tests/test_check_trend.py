@@ -15,8 +15,8 @@ SITE = dt.timezone(dt.timedelta(hours=8))
 @pytest.fixture(autouse=True)
 def _no_trial_or_off_days(monkeypatch):
     """既有案例用 10/24–26（含週日 10/25）：關掉 v2.12 的起算日與不生產星期，只測時段邏輯。"""
-    monkeypatch.setattr("app.services.check_trend.CHECK_MISSED_FROM", dt.date(2026, 1, 1))
-    monkeypatch.setattr("app.services.check_trend.CHECK_OFF_WEEKDAYS", frozenset())
+    monkeypatch.setattr("app.services.site_settings.CHECK_MISSED_FROM", dt.date(2026, 1, 1))
+    monkeypatch.setattr("app.services.site_settings.CHECK_OFF_WEEKDAYS", frozenset())
 
 
 def _site(day: int, hour: int) -> dt.datetime:
@@ -97,8 +97,8 @@ def test_trend_includes_imported_counts_and_fills_missed_slots():
 
 def test_missed_skips_trial_period_sundays_and_shifts_without_any_record(monkeypatch):
     """v2.12：起算日前（試運行）、週日、整班沒有任何點檢的班別都不算漏點檢。"""
-    monkeypatch.setattr("app.services.check_trend.CHECK_MISSED_FROM", dt.date(2026, 10, 24))
-    monkeypatch.setattr("app.services.check_trend.CHECK_OFF_WEEKDAYS", frozenset({6}))
+    monkeypatch.setattr("app.services.site_settings.CHECK_MISSED_FROM", dt.date(2026, 10, 24))
+    monkeypatch.setattr("app.services.site_settings.CHECK_OFF_WEEKDAYS", frozenset({6}))
     items = [_item("A", 10), _item("B", 5)]
     records = [
         _rec("A", _site(23, 9)),   # 第一筆拍照點檢在試運行期間

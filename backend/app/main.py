@@ -14,6 +14,7 @@ from .api.auth_routes import ensure_bootstrap_admin
 from .api.auth_routes import router as auth_router
 from .api.deps import current_user
 from .api.v1.routes import router
+from .api.v1.settings_routes import router as settings_router
 from .config import AR_UPLOAD_URL_PREFIX, STATIC_DIR
 from .db import SessionLocal, get_session, init_db
 from .models import CheckPhotoInspection, User
@@ -32,6 +33,7 @@ app.add_middleware(
 
 app.include_router(auth_router)
 app.include_router(router)
+app.include_router(settings_router)
 app.include_router(ar_router)
 
 # 上傳檔（拍照點檢照片、AR 設備圖）。掛在 /api/ar/uploads 之下，前端的 /api/ 轉發規則即可涵蓋

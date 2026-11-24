@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 
 import QualityPage from './pages/QualityPage'
@@ -13,6 +13,7 @@ import { useAuth } from './auth/AuthContext'
 import LoginPage from './pages/LoginPage'
 import UsersPage from './pages/UsersPage'
 import ImportHistoryPage from './pages/ImportHistoryPage'
+import LineSettingsPage from './pages/LineSettingsPage'
 
 /** 需要登入的頁面；切換資料集（線別）時以 key 重新掛載，各頁自然重抓資料 */
 function Protected({ children, admin = false }: { children: ReactNode; admin?: boolean }) {
@@ -24,13 +25,25 @@ function Protected({ children, admin = false }: { children: ReactNode; admin?: b
   return <div key={dataset ?? 'none'}>{children}</div>
 }
 
+/** 瀏覽器分頁標題依登入者的廠別（v2.25）：目前選的線所屬的廠與產品廠，例「CNE WJ2 DCS 品控力風險智控平台」 */
+function usePlantTitle() {
+  const { user, datasets, dataset } = useAuth()
+  useEffect(() => {
+    const info = datasets.find((d) => d.key === dataset)
+    const parts = ['CNE', info?.plant ?? user?.plant, info?.factory].filter(Boolean)
+    document.title = `${parts.join(' ')} 品控力風險智控平台`
+  }, [user, datasets, dataset])
+}
+
 export default function App() {
+  usePlantTitle()
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/" element={<Navigate to="/quality" replace />} />
       <Route path="/admin/users" element={<Protected admin><UsersPage /></Protected>} />
       <Route path="/admin/imports" element={<Protected admin><ImportHistoryPage /></Protected>} />
+      <Route path="/admin/settings" element={<Protected admin><LineSettingsPage /></Protected>} />
       <Route path="/quality" element={<Protected><QualityPage /></Protected>} />
       <Route path="/complaints" element={<Protected><ComplaintsPage /></Protected>} />
       <Route path="/process" element={<Protected><ProcessPage /></Protected>} />

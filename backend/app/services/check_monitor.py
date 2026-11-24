@@ -14,8 +14,10 @@ import datetime as dt
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..config import CHECK_SHIFTS, SITE_UTC_OFFSET_HOURS
+from ..config import SITE_UTC_OFFSET_HOURS
 from ..models import ArInspection, CheckPhotoInspection, FactCheckItem
+from .frequency import KIND_DAILY, KIND_SHIFT, frequency_kind
+from .site_settings import SiteSettings, default_settings
 
 STATUS_OK = "ok"  # 最近一次正常，且未超過點檢間隔
 STATUS_WARN = "warn"  # 最近一次點檢結果異常
@@ -31,47 +33,67 @@ SLOT_CURRENT = "current"  # 進行中的時段，尚未點檢
 SLOT_UPCOMING = "upcoming"  # 尚未到的時段
 
 
-def current_shift(now: dt.datetime) -> dict:
+SITE_TZ = dt.timezone(dt.timedelta(hours=SITE_UTC_OFFSET_HOURS))
+
+
+def shift_bounds(day: dt.date, shift) -> tuple[dt.datetime, dt.datetime]:
+    """某個廠區日期開班的那一班的起訖（廠區時間）。"""
+    start = dt.datetime.combine(day, dt.time(shift.start_minute // 60, shift.start_minute % 60), tzinfo=SITE_TZ)
+    return start, start + dt.timedelta(hours=shift.hours)
+
+
+def current_shift(now: dt.datetime, settings: SiteSettings | None = None) -> dict:
     """依廠區當地時間找出「目前或剛結束」的班別。
 
-    兩班之間的空檔（18–20、06–08）顯示剛結束的那一班，讓交接時還看得到結果。
-    回傳的 start / end 為 UTC。
+    兩班之間的空檔（例：18–20、06–08）顯示剛結束的那一班，讓交接時還看得到結果。
+    班別依產線設定（v2.25）：每一天用當天生效的那一版班別。回傳的 start / end 為 UTC。
     """
-    site = dt.timezone(dt.timedelta(hours=SITE_UTC_OFFSET_HOURS))
-    local_now = utc(now).astimezone(site)
-    best: tuple[dt.datetime, str, int] | None = None
+    settings = settings or default_settings()
+    local_now = utc(now).astimezone(SITE_TZ)
+    best = None
     for day_offset in (-1, 0):
         day = local_now.date() + dt.timedelta(days=day_offset)
-        for name, hour, length in CHECK_SHIFTS:
-            start = dt.datetime.combine(day, dt.time(hour), tzinfo=site)
+        for shift in settings.shifts_on(day):
+            start, end = shift_bounds(day, shift)
             if start <= local_now and (best is None or start > best[0]):
-                best = (start, name, length)
-    start, name, length = best  # type: ignore[misc]
-    end = start + dt.timedelta(hours=length)
+                best = (start, end, shift)
+    start, end, shift = best  # type: ignore[misc]
+    day = start.date()
     return {
-        "name": name,
+        "name": shift.name,
+        # 當天第一班（每日一次的點檢只算這一班，v2.26）
+        "first": shift == settings.shifts_on(day)[0],
+        "exportName": shift.export_name,
+        "hours": shift.hours,
         "start": start.astimezone(dt.timezone.utc),
         "end": end.astimezone(dt.timezone.utc),
-        "label": f"{name} {start:%H:%M}–{end:%H:%M}",
+        "label": f"{shift.name} {start:%H:%M}–{end:%H:%M}",
         "ended": local_now >= end,
     }
 
 
-# 匯出報表用的班別名稱（使用者慣稱白班）；首頁仍沿用 CHECK_SHIFTS 的「日班」
-EXPORT_SHIFT_NAMES = {"日班": "白班"}
-
-
-def shift_of(at: dt.datetime) -> dict:
+def shift_of(at: dt.datetime, settings: SiteSettings | None = None) -> dict:
     """某筆點檢屬於哪一班：與 current_shift 同一套規則，空檔歸入剛結束的班。
 
     date 為開班當天的廠區日期——夜班跨午夜時（例：10/16 02:00）記為前一天（10/15）夜班。
+    name 為匯出報表用的班別名稱（例：日班匯出為「白班」，可在產線設定改）。
     """
-    shift = current_shift(at)
-    site = dt.timezone(dt.timedelta(hours=SITE_UTC_OFFSET_HOURS))
-    return {
-        "name": EXPORT_SHIFT_NAMES.get(shift["name"], shift["name"]),
-        "date": shift["start"].astimezone(site).date(),
-    }
+    shift = current_shift(at, settings)
+    return {"name": shift["exportName"], "date": shift["start"].astimezone(SITE_TZ).date()}
+
+
+def item_interval(item: FactCheckItem, shift: dict | None = None) -> dt.timedelta:
+    """點檢間隔。每班一次（「開線/班」）、每日一次在該班＝該班的時數，只畫 1 格（v2.25／v2.26）。"""
+    kind, _ = frequency_kind(getattr(item, "frequency", None))
+    if shift is not None and kind in (KIND_SHIFT, KIND_DAILY):
+        return dt.timedelta(hours=float(shift["hours"]))
+    return dt.timedelta(hours=float(item.interval_hours or 2))
+
+
+def due_this_shift(item: FactCheckItem, shift: dict) -> bool:
+    """這一班要不要點：每日一次只算當天第一班，其他班不檢查（使用者選 A，v2.26）；其餘頻率每班都要。"""
+    kind, _ = frequency_kind(getattr(item, "frequency", None))
+    return kind != KIND_DAILY or bool(shift.get("first"))
 
 
 Record = ArInspection | CheckPhotoInspection
@@ -140,6 +162,7 @@ def monitor_rows(
     items: list[FactCheckItem],
     now: dt.datetime | None = None,
     dataset: str | None = None,
+    settings: SiteSettings | None = None,
 ) -> list[dict]:
     """dataset 給定時只採計該資料集（一條線）的拍照點檢：不同廠可能有相同的設備代碼。"""
     now = utc(now or dt.datetime.now(dt.timezone.utc))
@@ -165,10 +188,13 @@ def monitor_rows(
                 record
             )
 
-    shift = current_shift(now)
+    shift = current_shift(now, settings)
     rows = []
     for item in items:
-        interval = dt.timedelta(hours=float(item.interval_hours or 2))
+        interval = item_interval(item, shift)
+        daily = frequency_kind(getattr(item, "frequency", None))[0] == KIND_DAILY
+        # 逾期判斷：每日一次以 24 小時為準，其餘同點檢間隔
+        due_after = dt.timedelta(hours=24) if daily else interval
         records = history.get(item_key(item.equipment_code, item.kpov_no, item.check_content), [])
         last = records[0] if records else None
         last_at = utc(last.inspected_at) if last else None
@@ -176,11 +202,12 @@ def monitor_rows(
             status = STATUS_NEVER
         elif last.status == "warn":
             status = STATUS_WARN
-        elif now - last_at > interval:
+        elif now - last_at > due_after:
             status = STATUS_OVERDUE
         else:
             status = STATUS_OK
-        slots = _slots(records, shift, interval, now)
+        due = due_this_shift(item, shift)
+        slots = _slots(records, shift, interval, now) if due else []
         done = sum(1 for slot in slots if slot["state"] in (SLOT_OK, SLOT_WARN))
         rows.append(
             {
@@ -194,25 +221,27 @@ def monitor_rows(
                 "checkContent": item.check_content,
                 "kpivControlLevel": item.kpiv_control_level,
                 "frequency": item.frequency,
-                "intervalHours": float(item.interval_hours or 2),
+                "intervalHours": interval.total_seconds() / 3600,
                 "status": status,
                 "lastResult": last.status if last else None,
                 "lastInspectedAt": last_at.isoformat() if last_at else None,
                 "lastPhotoUrl": getattr(last, "photo_url", None) if last else None,
                 "lastNote": getattr(last, "note", None) if last else None,
-                "nextDueAt": (last_at + interval).isoformat() if last_at else None,
-                "overdue": bool(last_at and now - last_at > interval),
+                "nextDueAt": (last_at + due_after).isoformat() if last_at else None,
+                "overdue": bool(last_at and now - last_at > due_after),
+                # 每日一次在非第一班：本班不需點檢，沒有時段（前端顯示「本班免點檢」，不計入平均完成率）
+                "dueThisShift": due,
                 "slots": slots,
                 "completed": done,
-                "progress": round(done / len(slots) * 100),
+                "progress": round(done / len(slots) * 100) if slots else 100,
                 "count24h": sum(1 for r in records if now - utc(r.inspected_at) <= dt.timedelta(hours=24)),
             }
         )
     return rows
 
 
-def shift_payload(now: dt.datetime | None = None) -> dict:
-    shift = current_shift(utc(now or dt.datetime.now(dt.timezone.utc)))
+def shift_payload(now: dt.datetime | None = None, settings: SiteSettings | None = None) -> dict:
+    shift = current_shift(utc(now or dt.datetime.now(dt.timezone.utc)), settings)
     return {**shift, "start": shift["start"].isoformat(), "end": shift["end"].isoformat()}
 
 
@@ -222,7 +251,8 @@ def summarize_rows(rows: list[dict]) -> dict:
         summary[row["status"]] += 1
     summary["total"] = len(rows)
     slots = [slot for row in rows for slot in row["slots"]]
-    summary["progress"] = round(sum(r["progress"] for r in rows) / len(rows)) if rows else 0
+    due_rows = [r for r in rows if r.get("dueThisShift", True)]
+    summary["progress"] = round(sum(r["progress"] for r in due_rows) / len(due_rows)) if due_rows else 0
     summary["missedSlots"] = sum(1 for s in slots if s["state"] == SLOT_MISSED)
     summary["warnSlots"] = sum(1 for s in slots if s["state"] == SLOT_WARN)
     return summary

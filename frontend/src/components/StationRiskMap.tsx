@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
-import { api, type ChangeWindow, type StationLevelCounts } from '../api/client'
+import { api, type ChangeWindow, type StationLevelCounts, type StationRef } from '../api/client'
 import { LEVEL_COLORS } from '../constants'
-import { RISK_STATIONS } from '../layoutConfig'
 
 type Props = {
   /** 與等級異動總覽共用的期間（近 1／7／30／365 天） */
@@ -13,10 +12,11 @@ type Props = {
   reloadKey?: number
   /** 顏色依據的說明（基準／現況，跟著「站別 Level 分佈」的切換） */
   levelBasis?: string
-  /** 「站別 Level 分佈」目前檢視的各站 KPOV 個數（依設備代碼），決定卡片顏色 */
-  kpovLevels: Record<string, StationLevelCounts> | null
-  /** 卡片順序：上方柱狀圖 X 軸由左而右的設備代碼；不在其中的站排在最後（維持原順序） */
-  order?: string[]
+  /**
+   * 與上方「站別 Level 分佈」同一份站別清單（後端依資料集整理好站名與順序，v2.25）；
+   * counts＝目前檢視（基準／現況）的各 Level KPOV 個數，決定卡片顏色
+   */
+  stations: (StationRef & { counts: StationLevelCounts })[] | null
 }
 
 /** 該站 KPOV 出現過的最高 Level；沒有 KPOV 時為 null */
@@ -40,14 +40,14 @@ type Risk = Awaited<ReturnType<typeof api.stationRisk>>
  * 與象限圖同一套 Level 顏色；該站沒有 KPOV 時為白色。期間內的維修／客訴次數仍以標籤顯示。
  * 點卡片等同點 Layout 熱區（下方趨勢與點檢表切到該站），再點取消。
  */
-export function StationRiskMap({ window, selected, onSelect, reloadKey, levelBasis, kpovLevels, order }: Props) {
+export function StationRiskMap({ window, selected, onSelect, reloadKey, levelBasis, stations: list }: Props) {
   const [risk, setRisk] = useState<Risk | null>(null)
-  const rank = (code: string) => {
-    const i = order?.indexOf(code) ?? -1
-    return i < 0 ? Number.MAX_SAFE_INTEGER : i
-  }
-  // sort 是穩定排序：不在柱狀圖裡的站維持 RISK_STATIONS 原本的相對順序
-  const stations = [...RISK_STATIONS].sort((a, b) => rank(a.equipmentCode) - rank(b.equipmentCode))
+  // v2.25：卡片來自該資料集 KPOV 庫的站（不再寫死 PM1 的 18 站），順序與上方柱狀圖相同
+  const stations = (list ?? []).map((s) => ({
+    ...s,
+    targetId: `equip:${s.equipmentCode}`,
+    kind: s.attribute,
+  }))
 
   useEffect(() => {
     api
@@ -56,7 +56,7 @@ export function StationRiskMap({ window, selected, onSelect, reloadKey, levelBas
       .catch(() => setRisk(null))
   }, [window, reloadKey])
 
-  const alerted = RISK_STATIONS.filter((s) => {
+  const alerted = stations.filter((s) => {
     const c = risk?.stations[s.equipmentCode]
     return c && (c.repairs > 0 || c.complaints > 0)
   }).length
@@ -67,7 +67,7 @@ export function StationRiskMap({ window, selected, onSelect, reloadKey, levelBas
         <h3 className="text-base font-semibold text-slate-800">站別風險地圖</h3>
         <span className="text-sm text-slate-500">
           {levelBasis && `${levelBasis}・`}
-          {WINDOW_HINT[window]}・{risk ? `${alerted} / ${RISK_STATIONS.length} 站有預警` : '載入中…'}
+          {WINDOW_HINT[window]}・{risk && list ? `${alerted} / ${stations.length} 站有預警` : '載入中…'}
         </span>
         {risk && risk.unmappedComplaints > 0 && (
           <Link to="/complaints" className="text-xs text-amber-700 underline underline-offset-2">
@@ -76,11 +76,12 @@ export function StationRiskMap({ window, selected, onSelect, reloadKey, levelBas
         )}
       </div>
 
+      {list && stations.length === 0 && <p className="py-6 text-center text-sm text-slate-400">尚無 KPOV 資料</p>}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {stations.map((station) => {
           const counts = risk?.stations[station.equipmentCode] ?? { repairs: 0, complaints: 0, worstLevel: null }
           const alert = counts.repairs > 0 || counts.complaints > 0
-          const level = highestLevel(kpovLevels?.[station.equipmentCode])
+          const level = highestLevel(station.counts)
           const active = selected === station.targetId
           return (
             <button
@@ -102,7 +103,7 @@ export function StationRiskMap({ window, selected, onSelect, reloadKey, levelBas
                   {station.kind}
                 </span>
                 <span className="text-[11px] font-semibold text-slate-700">
-                  {level === 3 ? '高風險・L3' : level !== null ? `L${level}` : kpovLevels ? '無 KPOV' : ''}
+                  {level === 3 ? '高風險・L3' : level !== null ? `L${level}` : '無 KPOV'}
                 </span>
               </span>
               <span className="mt-1.5 block text-sm font-semibold leading-snug text-slate-900">

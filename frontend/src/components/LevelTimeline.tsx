@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 
 import type { ChangeRecord, HistoryResponse } from '../api/client'
 import { LEVEL_COLORS } from '../constants'
-import { HOTSPOTS } from '../layoutConfig'
 
 type Props = { data: HistoryResponse }
 
@@ -214,8 +213,7 @@ export function LevelTimeline({ data }: Props) {
   // 主標題以 KPOV 庫的站別為準（使用者指定）。
   // 現場名稱與庫內名稱不一致時（OT00420104 庫裡是「鎖電感」、現場是「鎖銅排2」），
   // 以小字附註現場名稱——使用者多半是從 layout 用現場名稱點進來的，兩邊要對得起來。
-  const hotspot = HOTSPOTS.find((h) => h.targetId === data.targetId)
-  const siteName = hotspot?.displayName
+  const siteName = data.displayName
   const showSiteName = Boolean(siteName && siteName !== data.station)
 
   // 時間軸由新到舊：預計改善 → 現況 → 維修事件與 PCN/ECN 依日期交錯（倒序）→ 基準。

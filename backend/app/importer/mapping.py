@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 
 _NOISE = re.compile(r"_x000D_|\r|\n")
 
@@ -226,6 +227,30 @@ STATION_ALIASES_OP: dict[str, str] = {
     "固定絕緣片": "固定絕緣片/PWB板",
     "鎖軟銅排2": "固定保險絲/軟銅排",
 }
+
+# 以上三組（設備ID 強制修正、OP 預設對照、OP 站別別名）都是 PM1 現場確認的資料修正，
+# 只套用在 WJ1-DCS-PM1（v2.25，spec §30）：其他廠可能剛好有同名的站或同樣的 A000N 代碼，
+# 套用會把別廠的資料對錯。
+PM1_DATASET = "WJ1-DCS-PM1"
+
+
+@dataclass(frozen=True)
+class LineRules:
+    equipment_overrides: dict[str, str]
+    default_op_equipment: tuple[tuple[str, str, str], ...]
+    station_aliases_op: dict[str, str]
+
+
+_NO_LINE_RULES = LineRules({}, (), {})
+_LINE_RULES: dict[str, LineRules] = {
+    PM1_DATASET: LineRules(EQUIPMENT_OVERRIDES, DEFAULT_OP_EQUIPMENT, STATION_ALIASES_OP),
+}
+
+
+def line_rules(dataset: str | None) -> LineRules:
+    """該資料集（一條線）專屬的匯入修正規則；沒有專屬規則的線一律不修正。"""
+    return _LINE_RULES.get((dataset or "").upper(), _NO_LINE_RULES)
+
 
 # PCN / ECN：「切入前」「切入後」兩組同名欄位，依出現順序分配 before / after
 CHANGE_COLUMNS: dict[str, str] = {

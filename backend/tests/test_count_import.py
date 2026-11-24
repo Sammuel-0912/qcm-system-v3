@@ -19,8 +19,8 @@ needs_exports = pytest.mark.skipif(not (V2_EXPORT.exists() and V3_EXPORT.exists(
 @pytest.fixture(autouse=True)
 def _count_from_any_day(monkeypatch):
     """兩份點檢紀錄是 10/16–10/26（試運行期間）：關掉 v2.15 的起算日與排除週日，只測匯入與累加。"""
-    monkeypatch.setattr("app.services.check_trend.CHECK_MISSED_FROM", dt.date(2026, 1, 1))
-    monkeypatch.setattr("app.services.check_trend.CHECK_OFF_WEEKDAYS", frozenset())
+    monkeypatch.setattr("app.services.site_settings.CHECK_MISSED_FROM", dt.date(2026, 1, 1))
+    monkeypatch.setattr("app.services.site_settings.CHECK_OFF_WEEKDAYS", frozenset())
 
 
 def _xlsx(tmp_path: pathlib.Path, rows: list[list]) -> str:
@@ -179,8 +179,8 @@ def test_cards_count_from_start_date_and_can_skip_sundays(app_ctx, monkeypatch):
     from app.db import SessionLocal
     from app.models import CheckCountImport
 
-    monkeypatch.setattr("app.services.check_trend.CHECK_MISSED_FROM", dt.date(2026, 10, 27))
-    monkeypatch.setattr("app.services.check_trend.CHECK_OFF_WEEKDAYS", frozenset({6}))
+    monkeypatch.setattr("app.services.site_settings.CHECK_MISSED_FROM", dt.date(2026, 10, 27))
+    monkeypatch.setattr("app.services.site_settings.CHECK_OFF_WEEKDAYS", frozenset({6}))
     su = app_ctx(ADMIN)
     assert _import(su, V1026, "WJ1-DCS-PM1-數據庫-1026.xlsx").status_code == 200
     site = dt.timezone(dt.timedelta(hours=8))

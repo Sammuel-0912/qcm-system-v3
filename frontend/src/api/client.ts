@@ -131,7 +131,8 @@ export type EventsResponse = {
 export type ChangeWindow = 'day' | 'week' | 'month' | 'year'
 
 /** 站別柱狀圖：設備代碼＋站別名稱；同名站可能是不同設備 */
-export type StationRef = { equipmentCode: string; station: string }
+/** 站別：station＝KPOV 庫站名；displayName＝現場名稱（資料集有指定才不同，v2.25）；attribute＝CTP／OP */
+export type StationRef = { equipmentCode: string; station: string; displayName: string; attribute: string }
 /** 依 Level 的筆數，鍵為 '0'～'3' */
 export type StationLevelCounts = Record<string, number>
 export type ChangeKind = 'escalated' | 'improved'
@@ -458,6 +459,8 @@ export type CheckMonitorRow = {
   lastNote: string | null
   nextDueAt: string | null
   overdue: boolean
+  /** 每日一次的項目只在當天第一班要點（v2.26）；false＝本班免點檢，slots 為空 */
+  dueThisShift?: boolean
   /** 本班各時段（2 小時一格），每格完成 = 一格進度 */
   slots: CheckSlot[]
   completed: number
@@ -481,6 +484,8 @@ export type HistoryResponse = {
   kpovName: string
   equipmentCode: string | null
   station: string
+  /** 現場名稱（v2.25）；與 station 相同表示沒有另外指定 */
+  displayName?: string
   attribute: string | null
   targetId: string
   baseline: { smallY: { score: number | null }; bigY: { score: number | null }; level: number | null }
@@ -581,6 +586,34 @@ export type CountImportResult = {
 export class ApiError extends Error {}
 
 export type Role = 'super_admin' | 'plant_admin' | 'user'
+
+/** 班別：start 為廠區時間 HH:MM；exportName＝匯出報表用的名稱（例：日班 → 白班） */
+export type ShiftDef = { name: string; start: string; hours: number; exportName: string }
+
+/** 產線設定（v2.25，spec §30）：每條線各自的班別（帶生效日）、點檢起算日、不生產星期、站別現場名稱與順序 */
+export type LineSettings = {
+  dataset: string
+  editable: boolean
+  stored: boolean
+  updatedBy: string | null
+  updatedAt: string | null
+  utcOffset: number
+  checkFrom: string
+  /** 0＝週一 … 6＝週日 */
+  offWeekdays: number[]
+  today: string
+  defaultShifts: ShiftDef[]
+  shiftVersions: { effectiveFrom: string; shifts: ShiftDef[] }[]
+  todayShifts: ShiftDef[]
+  currentShift: string
+  stations: StationRef[]
+}
+
+export type LineSettingsIn = {
+  checkFrom: string
+  offWeekdays: number[]
+  stations: { equipmentCode: string; displayName: string }[]
+}
 
 export type AuthUser = {
   id: number
@@ -805,6 +838,13 @@ export const api = {
   clearCountImport: () => send<{ deleted: number }>('DELETE', '/check-inspections/count-import', undefined, '清除失敗'),
   /** 匯入歷程（v2.16）：每次匯入數據庫 Excel 一筆，新到舊 */
   importHistory: () => get<ImportHistoryRow[]>('/import/history'),
+  /** 產線設定（v2.25，spec §30）：目前選的線 */
+  lineSettings: () => get<LineSettings>('/settings'),
+  saveLineSettings: (body: LineSettingsIn) => send<LineSettings>('PUT', '/settings', body, '儲存失敗'),
+  saveShiftVersion: (effectiveFrom: string, shifts: ShiftDef[]) =>
+    send<LineSettings>('POST', '/settings/shift-versions', { effectiveFrom, shifts }, '儲存班別失敗'),
+  deleteShiftVersion: (effectiveFrom: string) =>
+    send<LineSettings>('DELETE', `/settings/shift-versions/${effectiveFrom}`, undefined, '刪除失敗'),
   async import(file: File) {
     const form = new FormData()
     form.append('file', file)
