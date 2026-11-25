@@ -24,6 +24,7 @@
 > **v2.3 變更（2026-10-26，完成期限與清單篩選）**：製程風險管理、客訴案件管理移除關鍵字搜尋，改為發生時間／機種（客訴為客戶）／站別／KPOV／改善時間篩選；上方新增預計完成與逾期圓餅（逾期依 8D 預計 vs 實際完成，分 7 天內、7–14 天、14 天以上），逾期以紅色標示。**規格見 §17**。
 > **v2.4 變更（2026-10-26，點檢看板趨勢）**：點檢看板站別卡片上方新增左右兩半：每日異常次數＋漏點檢數折線、KPIV 點檢內容異常分布圓餅。**規格見 §18**。
 > **v2.5 變更（2026-10-26，匯入歷史點檢數量）**：點檢看板新增最高權限管理者專用的「匯入歷史點檢數量」，重新部署後補回站別卡片的正常／異常次數（不建立點檢紀錄）。**規格見 §19**。
+> **v2.27 變更（2026-11-25，移除 AR 掃碼點檢、安全標頭）**：AR 掃碼點檢（AR 掃描頁、AR 設備管理、`/api/ar/*` 設備與點檢 API、A-Frame／AR.js 套件與 marker 圖檔）整個移除，舊 AR 點檢紀錄保留在資料庫；所有回應加上瀏覽器安全標頭（nosniff、Referrer-Policy、X-Frame-Options、Permissions-Policy、CSP 先以 Report-Only 觀察）。**規格見 §32**。
 > **v2.26 變更（2026-11-24，點檢頻率下拉與每日一次）**：數據庫範本「高風險項點檢」的點檢頻率改為下拉選單（每班一次／每 1、2、4 小時／每日一次）；新增「每日一次」：只算當天第一班。**規格見 §31**。
 > **v2.25 變更（2026-11-24，多廠站別與產線設定）**：站別風險地圖不再寫死 PM1 的 18 站，改由該資料集的 KPOV 庫產生；PM1 的現場名稱、站序對調、設備ID 修正、人工站預設對照與別名只套用在 WJ1-DCS-PM1；點檢頻率讀不懂時匯入提出警告；新增管理頁「產線設定」：班別（帶生效日）、點檢起算日、不生產星期、站別現場名稱與順序每條線各自設定；瀏覽器分頁標題依目前的廠別顯示。**規格見 §30**。
 > **v2.24 變更（2026-11-18，站名與站序）**：站名改用現場名稱，鎖保險絲／鎖軟銅排2 取消對調（鎖保險絲在前），柱狀圖與風險地圖同步。**規格見 §29 REQ-ORD-04**。
@@ -964,7 +965,7 @@ v1.4（`數據庫-1011.xlsx`）：
   - AR 點檢：點檢儀表板、拍照點檢
   - 選中項目為反藍 `#0086DB`、白字。
 - **REQ-NAV-03** 桌機側邊欄可**固定**或**收合**：固定時常駐展開並推開內容；收合成 48px 窄條，滑過或點 ☰ 時浮出、移開或換頁收回；選擇記在瀏覽器（`localStorage`，失敗時預設固定）。手機版為抽屜。
-- **REQ-NAV-04** AR 設備管理與 AR 掃描點檢以 `frontend/src/features.ts` 的 `AR_MARKER_ENABLED = false` 暫時關閉（路由、導覽、儀表板連結一併隱藏），程式保留。
+- **REQ-NAV-04** ⚠ v2.27：AR 設備管理與 AR 掃描點檢已移除（見 §32 REQ-SEC-01）。
 - **REQ-NAV-05** 頁首顯示線上人數（以 heartbeat 統計開著本站的分頁數）。
 
 ### 13.12 API 一覽（v1.4 新增與修訂）
@@ -1109,7 +1110,7 @@ v1.4（`數據庫-1011.xlsx`）：
 - **REQ-RBAC-04** 角色與廠別只有最高權限管理者能改；任何人都不能停用自己、也不能改自己的角色或廠別。
 - **REQ-RBAC-05** 拍照點檢的照片 `/api/ar/uploads/checks/…` 需登入，且照片所屬資料集的廠必須是使用者可看的廠；
   其他上傳檔（AR 設備圖檔）只開放最高權限管理者。照片回應 `Cache-Control: private, no-store`，登出後不能從瀏覽器快取看到。
-- **REQ-RBAC-06** AR 掃碼相關 API（`/api/ar/*`，功能已關閉）只開放最高權限管理者。
+- **REQ-RBAC-06** ⚠ v2.27：AR 掃碼相關 API 已移除；`/api/ar/uploads/*` 只剩拍照點檢照片（REQ-RBAC-05）。
 
 ### 15.2 帳號與登入（REQ-AUTH-01 ~ 07）
 
@@ -1669,3 +1670,20 @@ Cloudflare：`wrangler secret put`（`cloudflare/src/index.ts` 有設定才傳�
 - **REQ-FREQ-03** 每日一次只算當天第一班（使用者選 A）：第一班＝該廠區日期生效班別中開始時間最早的一班（依產線設定）。
   第一班有 1 個時段（整班），沒點算漏點檢；其他班不需點檢——點檢監控與拍照點檢頁顯示「本班免點檢（每日一次，只在第一班點檢）」，
   不計入平均完成率；點檢看板的漏點檢只算第一班。逾期判斷（狀態「逾期」、下次到期時間）以 24 小時為準。
+
+## 32. v2.27 移除 AR 掃碼點檢、瀏覽器安全標頭（2026-11-25）
+
+背景：AR 掃碼點檢不再使用（現場改用拍照點檢）；另依安全檢查結果補上瀏覽器安全標頭。
+
+- **REQ-SEC-01** 移除 AR 掃碼點檢：前端 AR 掃描頁（`/ar/inspect`）、AR 設備管理（`/ar/devices`）、`arClient.ts`、`features.ts`、
+  `public/ar`、`public/fonts`（A-Frame 字型）、`public/markers`，以及 `aframe`、`@ar-js-org/ar.js` 套件；
+  後端 `/api/ar/devices`、`/api/ar/inspections`、`/api/ar/results`、`/api/ar/stats`、`/api/ar/export`、`/api/ar/equipment-options` 等 API。
+  保留：點檢看板（`/ar/dashboard`）、拍照點檢（`/ar/photo`）、照片網址 `/api/ar/uploads/*`；
+  資料表 `ar_device`／`ar_inspection` 與既有紀錄不刪，點檢監控仍會讀舊 AR 點檢紀錄（不再新增）。
+- **REQ-SEC-02** 所有回應帶下列標頭：`X-Content-Type-Options: nosniff`、`Referrer-Policy: same-origin`、`X-Frame-Options: DENY`、
+  `Permissions-Policy: camera=(self), microphone=(), geolocation=()`（拍照點檢需要相機）、
+  `Content-Security-Policy-Report-Only`（`default-src 'self'`，style 允許 inline，img／media 允許 data:、blob:，`frame-ancestors 'none'`）。
+- **REQ-SEC-03** 同一組標頭設定在三處，內容必須一致（`tests/test_security_headers.py` 檢查）：
+  `backend/app/security_headers.py`（API 與 Windows 本機版的前端靜態檔）、`frontend/security-headers.conf`（VM／Zeabur 的 nginx，
+  每個有 `add_header` 的 location 都要 include）、`frontend/public/_headers`（Cloudflare 靜態資產）。nginx 的 `/api/` 不重複加，由後端帶。
+- **REQ-SEC-04** CSP 先以 Report-Only 觀察；各頁（含拍照點檢）確認瀏覽器 console 沒有違規後，再把標頭名稱改為 `Content-Security-Policy` 正式生效。

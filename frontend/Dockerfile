@@ -10,6 +10,7 @@ FROM nginx:alpine
 RUN apk add --no-cache gettext
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY nginx.conf.template /etc/nginx/nginx.conf.template
+COPY security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY docker-entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 ENV PORT=80 API_URL=http://api.zeabur.internal:8000

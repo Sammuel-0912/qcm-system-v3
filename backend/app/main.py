@@ -9,7 +9,6 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .api.ar.routes import router as ar_router
 from .api.auth_routes import ensure_bootstrap_admin
 from .api.auth_routes import router as auth_router
 from .api.deps import current_user
@@ -18,6 +17,7 @@ from .api.v1.settings_routes import router as settings_router
 from .config import AR_UPLOAD_URL_PREFIX, STATIC_DIR
 from .db import SessionLocal, get_session, init_db
 from .models import CheckPhotoInspection, User
+from .security_headers import SecurityHeadersMiddleware
 from .services.auth import ROLE_SUPER, can_view_plant, dataset_plant
 from .services.storage import content_type_for, get_storage, url_for, valid_key
 
@@ -30,15 +30,15 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(SecurityHeadersMiddleware)
 
 app.include_router(auth_router)
 app.include_router(router)
 app.include_router(settings_router)
-app.include_router(ar_router)
 
-# 上傳檔（拍照點檢照片、AR 設備圖）。掛在 /api/ar/uploads 之下，前端的 /api/ 轉發規則即可涵蓋
-#（nginx 或 Cloudflare Worker）。檔案實際存在本機磁碟或 R2，由儲存層讀出（services/storage.py）。
-# 需要登入；拍照點檢照片只給有該廠權限的人看，其餘上傳檔（AR 設備圖）只給最高權限管理者。
+# 上傳檔（拍照點檢照片；舊的 AR 設備圖檔仍在儲存區）。掛在 /api/ar/uploads 之下，前端的 /api/ 轉發規則
+# 即可涵蓋（nginx 或 Cloudflare Worker）。檔案實際存在本機磁碟或 R2，由儲存層讀出（services/storage.py）。
+# 需要登入；拍照點檢照片只給有該廠權限的人看，其餘上傳檔只給最高權限管理者。
 @app.get(AR_UPLOAD_URL_PREFIX + "/{key:path}")
 def get_upload(key: str, user: User = Depends(current_user), session: Session = Depends(get_session)) -> Response:
     if not valid_key(key):

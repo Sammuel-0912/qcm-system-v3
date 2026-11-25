@@ -5,10 +5,7 @@ import QualityPage from './pages/QualityPage'
 import ComplaintsPage from './pages/ComplaintsPage'
 import ProcessPage from './pages/ProcessPage'
 import ArDashboardPage from './pages/ArDashboardPage'
-import ArDevicesPage from './pages/ArDevicesPage'
-import ArInspectPage from './pages/ArInspectPage'
 import PhotoInspectPage from './pages/PhotoInspectPage'
-import { AR_MARKER_ENABLED } from './features'
 import { useAuth } from './auth/AuthContext'
 import LoginPage from './pages/LoginPage'
 import UsersPage from './pages/UsersPage'
@@ -49,13 +46,7 @@ export default function App() {
       <Route path="/process" element={<Protected><ProcessPage /></Protected>} />
 
       <Route path="/ar/dashboard" element={<Protected><ArDashboardPage /></Protected>} />
-      {AR_MARKER_ENABLED && <Route path="/ar/devices" element={<Protected><ArDevicesPage /></Protected>} />}
       <Route path="/ar/photo" element={<Protected><PhotoInspectPage /></Protected>} />
-      {/*
-        AR 掃描頁刻意不套 AppShell：A-Frame 會以 position:fixed 蓋滿整個視窗，
-        與頁首互相遮蓋（見 ar-integration-spec.md §2 / REQ-ROUTE-03）。
-      */}
-      {AR_MARKER_ENABLED && <Route path="/ar/inspect" element={<Protected><ArInspectPage /></Protected>} />}
 
       <Route path="*" element={<Navigate to="/quality" replace />} />
     </Routes>

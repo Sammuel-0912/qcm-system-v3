@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 
 import { useAuth } from '../auth/AuthContext'
-import { AR_MARKER_ENABLED } from '../features'
 import { usePresence } from '../hooks/usePresence'
 import { DatasetSelect, UserMenu } from './SessionControls'
 
@@ -24,10 +23,8 @@ const NAV: NavGroup[] = [
     hint: 'Inspection Control Center',
     items: [
       { to: '/ar/dashboard', label: '點檢看板', hint: 'Dashboard' },
-      ...(AR_MARKER_ENABLED ? [{ to: '/ar/devices', label: '設備管理', hint: 'Marker 與作業指引' }] : []),
-      { to: '/ar/photo', label: '拍照點檢', hint: 'Photo Verification' },
-      ...(AR_MARKER_ENABLED ? [{ to: '/ar/inspect', label: 'AR 掃描點檢', hint: '需相機權限' }] : []),
-    ],
+        { to: '/ar/photo', label: '拍照點檢', hint: 'Photo Verification' },
+      ],
   },
 ]
 
@@ -126,9 +123,6 @@ type Props = {
 
 /**
  * 一般頁面的外殼：左側導覽列 + 頁首 + 內容區。桌機導覽列可固定或收合（記在瀏覽器），手機改為抽屜。
- *
- * AR 掃描頁刻意不使用這個外殼——它會把 A-Frame 的 scene 以 position:fixed
- * 蓋滿整個視窗，頁首會被遮住或反過來擋住相機畫面（見 ar-integration-spec.md §2）。
  */
 export function AppShell({ title, actions, children }: Props) {
   const online = usePresence()

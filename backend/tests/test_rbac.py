@@ -232,5 +232,3 @@ def test_photos_are_scoped_to_plant_and_tokens_revoked(app_ctx, pm1_template_eve
     admin_id = su.get("/api/v1/auth/me").json()["id"]
     assert su.patch(f"/api/v1/users/{admin_id}", json={"isActive": False}).status_code == 400
     assert su.patch(f"/api/v1/users/{admin_id}", json={"role": "user", "plant": "WJ1"}).status_code == 400
-    # AR 路由只給最高權限管理者
-    assert op1b.get("/api/ar/devices").status_code == 403

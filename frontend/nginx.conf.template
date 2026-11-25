@@ -11,7 +11,10 @@ server {
     root /usr/share/nginx/html;
 
     # Vite 產物的檔名帶內容 hash，內容一變檔名就變，可以放心長期快取。
+    # 安全標頭（nosniff、Referrer-Policy、CSP 等）。location 有自己的 add_header 時不會繼承 server 層，
+    # 所以每個靜態檔 location 各 include 一次；/api/ 由後端自己加。
     location /assets/ {
+        include /etc/nginx/snippets/security-headers.conf;
         add_header Cache-Control "public, max-age=31536000, immutable";
         try_files $uri =404;
     }
@@ -19,10 +22,12 @@ server {
     # index.html 反之必須每次回源驗證：它記錄了當前的 asset hash，
     # 被快取住的話瀏覽器永遠拿不到新版本的 JS / CSS / 圖片。
     location = /index.html {
+        include /etc/nginx/snippets/security-headers.conf;
         add_header Cache-Control "no-cache, must-revalidate";
     }
 
     location / {
+        include /etc/nginx/snippets/security-headers.conf;
         try_files $uri $uri/ /index.html;
     }
 
