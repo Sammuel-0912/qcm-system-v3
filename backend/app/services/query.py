@@ -1,4 +1,5 @@
 """篩選與彙總查詢 — spec.md §7 / §11.1（D-01 線別繼承）。"""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -7,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import DimEquipment, ImportBatch
-from .lifecycle import KpovState, build_states, summarize
+from .lifecycle import KpovState, summarize
 
 
 # 期間篩選：天／週／月／年 = 近 1／7／30／365 天
@@ -31,19 +32,13 @@ def in_bounds(value: dt.datetime | None, bounds: tuple[dt.datetime, dt.datetime]
     return bounds[0] <= value <= bounds[1]
 
 
-def active_batch(session: Session, dataset: str | None = None) -> ImportBatch | None:
-    """生效批次。dataset 給定時取該資料集（一條線）的生效批次；未給時取最新的任一生效批次（僅 AR 等全站功能使用）。"""
-    stmt = select(ImportBatch).where(ImportBatch.is_active.is_(True))
-    if dataset is not None:
-        stmt = stmt.where(ImportBatch.dataset == dataset)
-    return session.scalars(stmt.order_by(ImportBatch.id.desc())).first()
-
-
 def active_datasets(session: Session) -> list[ImportBatch]:
     """所有資料集各自的生效批次，依資料集名稱排序。"""
     return list(
         session.scalars(
-            select(ImportBatch).where(ImportBatch.is_active.is_(True)).order_by(ImportBatch.dataset)
+            select(ImportBatch)
+            .where(ImportBatch.is_active.is_(True))
+            .order_by(ImportBatch.dataset)
         ).all()
     )
 
@@ -115,7 +110,9 @@ def apply_filters(
         # 該線別上的設備
         codes_on_line = {code for code, eq in equipment.items() if eq.line in line_set}
         # 這些設備所屬的站別（透過 KPOV 庫反查）
-        stations_on_line = {s.kpov.station for s in states if s.kpov.equipment_code in codes_on_line}
+        stations_on_line = {
+            s.kpov.station for s in states if s.kpov.equipment_code in codes_on_line
+        }
 
         direct = [s for s in selected if s.kpov.equipment_code in codes_on_line]
         if direct:
@@ -177,7 +174,9 @@ def quadrant_payload(
     scoped, meta = apply_filters(session, batch_id, all_states, station, line, attribute, target)
     start = None
     if start_states is not None:
-        start_scoped, _ = apply_filters(session, batch_id, start_states, station, line, attribute, target)
+        start_scoped, _ = apply_filters(
+            session, batch_id, start_states, station, line, attribute, target
+        )
         start = summarize(start_scoped, "current")
     # 全廠基準沿用同一個屬性範圍，否則 CTP/OP 切換時比較基準會跳動
     plant, _ = apply_filters(session, batch_id, all_states, None, None, attribute, None)
@@ -230,7 +229,11 @@ def trend_payload(
             # 預計改善（改善時間尚未到）不計入趨勢，到期後自然出現
             if effective > now:
                 continue
-            period = effective.strftime("%Y-%m") if granularity == "month" else effective.strftime("%Y-W%V")
+            period = (
+                effective.strftime("%Y-%m")
+                if granularity == "month"
+                else effective.strftime("%Y-W%V")
+            )
             entry = buckets.setdefault(period, {"escalated": 0, "improved": 0})
             if event.transition == "ESCALATED":
                 entry["escalated"] += 1

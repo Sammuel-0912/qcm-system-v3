@@ -1,4 +1,5 @@
 """瀏覽器安全標頭：API 與（本機版）前端靜態檔都要帶上，且三處設定一致。"""
+
 from __future__ import annotations
 
 import pathlib

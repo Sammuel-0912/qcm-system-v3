@@ -1,4 +1,5 @@
 """PCN 計入現況（v2.19，spec §25）：PCN 切入後的偵測度產生等級事件，與維修事件依時間串接。"""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -10,7 +11,10 @@ from tests.test_rbac import ADMIN, V1026, XLSX, app_ctx, needs_data  # noqa: F40
 
 
 def _import(su):
-    res = su.post("/api/v1/import", files={"file": ("WJ1-DCS-PM1-數據庫-1026.xlsx", V1026.read_bytes(), XLSX)})
+    res = su.post(
+        "/api/v1/import",
+        files={"file": ("WJ1-DCS-PM1-數據庫-1026.xlsx", V1026.read_bytes(), XLSX)},
+    )
     assert res.status_code == 200, res.text
     return res.json()["report"]
 
@@ -22,7 +26,8 @@ def test_pcn_after_scores_drive_current_level(app_ctx):
     pcn_events = [e for e in report["levelEvents"] if e["eventType"] == "PCN"]
     assert pcn_events and all(e["serialNo"] is None for e in pcn_events)
 
-    # A0002 錯螺絲：沒有維修，現況由 PCN 切入後（y5 Y7 → Level 1）決定；時間軸的 PCN 節點帶出計入結果
+    # A0002 錯螺絲：沒有維修，現況由 PCN 切入後（y5 Y7 → Level 1）決定；時間軸的 PCN
+    # 節點帶出計入結果
     h = su.get("/api/v1/kpov/K00003/A0002/history").json()
     assert h["current"]["level"] == 1
     assert all(e["type"] != "PCN" for e in h["events"])  # PCN 事件不重複出現在維修事件
@@ -46,7 +51,9 @@ def test_pcn_after_scores_drive_current_level(app_ctx):
 def test_level_changes_lists_pcn_rows(app_ctx):
     su = app_ctx(ADMIN)
     _import(su)
-    res = su.get("/api/v1/level-changes", params={"window": "year", "kind": "improved", "pageSize": 50}).json()
+    res = su.get(
+        "/api/v1/level-changes", params={"window": "year", "kind": "improved", "pageSize": 50}
+    ).json()
     rows = [r for r in res["items"] if r.get("source") == "PCN"]
     # 1026 版的 PCN 都在一年內；有改善的 PCN 列沒有維修／客訴可開，措施層別標示 PCN 變更
     for r in rows:
@@ -81,7 +88,9 @@ def test_pcn_ordering_and_escalation_warning():
 
 
 def test_sqlite_event_type_constraint_is_widened(tmp_path):
-    """既有 SQLite 資料庫的 ck_event_type 只允許 DEGRADE/IMPROVE：啟動遷移後要能寫入 PCN，舊資料保留。"""
+    """既有 SQLite 資料庫的 ck_event_type 只允許 DEGRADE/IMPROVE：啟動遷移後要能寫入 PCN，
+    舊資料保留。
+    """
     from app.migrations import _widen_event_types
 
     engine = create_engine(f"sqlite:///{tmp_path / 'old.db'}")
@@ -95,16 +104,25 @@ def test_sqlite_event_type_constraint_is_widened(tmp_path):
                   kpov_no TEXT NOT NULL, equipment_code TEXT NOT NULL,
                   event_type VARCHAR(16) NOT NULL, effective_at DATETIME NOT NULL,
                   repair_serial TEXT, note TEXT,
-                  CONSTRAINT uq_level_event_idempotent UNIQUE (batch_id, repair_serial, kpov_no, equipment_code, event_type),
+                  CONSTRAINT uq_level_event_idempotent UNIQUE (batch_id, repair_serial, kpov_no,
+                  equipment_code, event_type),
                   CONSTRAINT ck_event_type CHECK (event_type IN ('DEGRADE', 'IMPROVE'))
                 )
                 """
             )
         )
-        conn.execute(text("CREATE INDEX ix_level_event_target ON fact_level_event (batch_id, kpov_no, equipment_code, effective_at)"))
         conn.execute(
-            text("INSERT INTO fact_level_event (batch_id, kpov_no, equipment_code, event_type, effective_at) "
-                 "VALUES (1, 'K1', 'A1', 'DEGRADE', :at)"),
+            text(
+                "CREATE INDEX ix_level_event_target ON fact_level_event (batch_id, kpov_no, "
+                "equipment_code, effective_at)"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO fact_level_event (batch_id, kpov_no, equipment_code, event_type, "
+                "effective_at) "
+                "VALUES (1, 'K1', 'A1', 'DEGRADE', :at)"
+            ),
             {"at": dt.datetime(2026, 1, 1)},
         )
 
@@ -112,12 +130,19 @@ def test_sqlite_event_type_constraint_is_widened(tmp_path):
     assert _widen_event_types(engine) == []  # 冪等
     with engine.begin() as conn:
         conn.execute(
-            text("INSERT INTO fact_level_event (batch_id, kpov_no, equipment_code, event_type, effective_at) "
-                 "VALUES (1, 'K1', 'A1', 'PCN', :at)"),
+            text(
+                "INSERT INTO fact_level_event (batch_id, kpov_no, equipment_code, event_type, "
+                "effective_at) "
+                "VALUES (1, 'K1', 'A1', 'PCN', :at)"
+            ),
             {"at": dt.datetime(2026, 2, 1)},
         )
-        types_ = [r[0] for r in conn.execute(text("SELECT event_type FROM fact_level_event ORDER BY id"))]
-        indexes = {r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type = 'index'"))}
+        types_ = [
+            r[0] for r in conn.execute(text("SELECT event_type FROM fact_level_event ORDER BY id"))
+        ]
+        indexes = {
+            r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type = 'index'"))
+        }
     assert types_ == ["DEGRADE", "PCN"]
     assert "ix_level_event_target" in indexes
     engine.dispose()

@@ -13,11 +13,13 @@
 內容完全相同者略過、內容有變（例如後來補上改善）者以新版取代、
 其餘為新增；這次檔案沒有的舊紀錄原樣保留。等級異動事件以合併後的全部紀錄重新推導。
 """
+
 from __future__ import annotations
 
 import datetime as dt
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from dataclasses import field as dc_field
 from typing import Any
 
 import openpyxl
@@ -37,7 +39,13 @@ from ..models import (
     ImportBatch,
 )
 from ..config import CHECK_SHIFTS
-from ..services.frequency import FREQUENCY_OPTIONS, KIND_DAILY, KIND_HOURS, KIND_SHIFT, frequency_kind
+from ..services.frequency import (
+    FREQUENCY_OPTIONS,
+    KIND_DAILY,
+    KIND_HOURS,
+    KIND_SHIFT,
+    frequency_kind,
+)
 from ..services.auth import DatasetName, parse_dataset_filename
 from ..services.level import compute_level
 from . import mapping as M
@@ -50,13 +58,13 @@ class ImportError_(Exception):
 
 @dataclass
 class ImportReport:
-    row_counts: dict[str, int] = field(default_factory=dict)
-    level_mismatches: list[dict] = field(default_factory=list)
-    unknown_detection_methods: list[dict] = field(default_factory=list)
-    unmatched_keys: list[dict] = field(default_factory=list)
-    skipped_repair_rows: list[dict] = field(default_factory=list)
-    level_events: list[dict] = field(default_factory=list)
-    warnings: list[str] = field(default_factory=list)
+    row_counts: dict[str, int] = dc_field(default_factory=dict)
+    level_mismatches: list[dict] = dc_field(default_factory=list)
+    unknown_detection_methods: list[dict] = dc_field(default_factory=list)
+    unmatched_keys: list[dict] = dc_field(default_factory=list)
+    skipped_repair_rows: list[dict] = dc_field(default_factory=list)
+    level_events: list[dict] = dc_field(default_factory=list)
+    warnings: list[str] = dc_field(default_factory=list)
 
     def as_dict(self) -> dict:
         escalated = sum(1 for e in self.level_events if e["transition"] == "ESCALATED")
@@ -229,7 +237,9 @@ def _read_table(
         header = [M.normalize(cell) for cell in rows[header_row]]
         field_index, matched_specs = _map_header(header, column_map, duplicates, paired)
         # 「A|B」：兩個表頭擇一即可（新舊版欄名不同）
-        missing = [col for col in required if not any(alt in matched_specs for alt in col.split("|"))]
+        missing = [
+            col for col in required if not any(alt in matched_specs for alt in col.split("|"))
+        ]
         if not missing:
             return field_index, rows[header_row + 1 :], header
         if best_missing is None or len(missing) < len(best_missing):
@@ -275,17 +285,26 @@ def _carry_over(session: Session, model, from_batch: int, to_batch: int) -> int:
     """以 INSERT ... SELECT 把前一批次的整張表複製到新批次，回傳筆數。"""
     table = model.__table__
     columns = [c for c in table.columns if c.name not in ("id", "batch_id")]
-    source = select(literal(to_batch).label("batch_id"), *columns).where(table.c.batch_id == from_batch)
+    source = select(literal(to_batch).label("batch_id"), *columns).where(
+        table.c.batch_id == from_batch
+    )
     session.execute(insert(table).from_select(["batch_id", *(c.name for c in columns)], source))
-    return session.scalar(select(func.count()).select_from(table).where(table.c.batch_id == to_batch)) or 0
+    return (
+        session.scalar(select(func.count()).select_from(table).where(table.c.batch_id == to_batch))
+        or 0
+    )
 
 
 def _carry_over_where(session: Session, model, from_batch: int, to_batch: int, condition) -> int:
     """同 _carry_over，但只複製符合條件的列，回傳複製筆數。"""
     table = model.__table__
     columns = [c for c in table.columns if c.name not in ("id", "batch_id")]
-    source = select(literal(to_batch).label("batch_id"), *columns).where(table.c.batch_id == from_batch, condition)
-    result = session.execute(insert(table).from_select(["batch_id", *(c.name for c in columns)], source))
+    source = select(literal(to_batch).label("batch_id"), *columns).where(
+        table.c.batch_id == from_batch, condition
+    )
+    result = session.execute(
+        insert(table).from_select(["batch_id", *(c.name for c in columns)], source)
+    )
     return result.rowcount or 0
 
 
@@ -299,7 +318,10 @@ REPAIR_FIELDS = tuple(
             *M.REPAIR_COLUMNS.values(),
             *M.REPAIR_COLUMNS_V2.values(),
             # 1019 版起的 8D 區塊（含由預計／實際完成時間推出的日期）
-            *(M.REPAIR_EIGHT_D_PREFIX + f for f in (*M.EIGHT_D_COLUMNS.values(), "planned_at", "done_at")),
+            *(
+                M.REPAIR_EIGHT_D_PREFIX + f
+                for f in (*M.EIGHT_D_COLUMNS.values(), "planned_at", "done_at")
+            ),
         ]
     )
     if not f.startswith("_")
@@ -465,10 +487,20 @@ def parse_equipment_reference(sheet) -> list[dict]:
             if code_col is None:
                 continue
             left = header[:c]
-            station_col = max((i for i, h in enumerate(left) if h == M.header_key("站別")), default=None)
-            attr_col = max((i for i, h in enumerate(left) if h == M.header_key("屬性")), default=None)
+            station_col = max(
+                (i for i, h in enumerate(left) if h == M.header_key("站別")), default=None
+            )
+            attr_col = max(
+                (i for i, h in enumerate(left) if h == M.header_key("屬性")), default=None
+            )
             blocks.append(
-                {"start": r + 1, "name_col": c, "code_col": code_col, "station_col": station_col, "attr_col": attr_col}
+                {
+                    "start": r + 1,
+                    "name_col": c,
+                    "code_col": code_col,
+                    "station_col": station_col,
+                    "attr_col": attr_col,
+                }
             )
 
     def cell(row, idx):
@@ -570,7 +602,9 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
     ref_sheet = _provided_sheet(workbook, "equipment_ref")
     equipment_codes: set[str] = set()
     if equipment_sheet is not None:
-        idx, rows, _ = _read_table(equipment_sheet, M.EQUIPMENT_COLUMNS, M.EQUIPMENT_REQUIRED, "equipment")
+        idx, rows, _ = _read_table(
+            equipment_sheet, M.EQUIPMENT_COLUMNS, M.EQUIPMENT_REQUIRED, "equipment"
+        )
         for row in rows:
             data = _row_to_dict(row, idx)
             code = data.get("equipment_code")
@@ -581,7 +615,9 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
     elif previous is not None:
         carry(DimEquipment, "Dim_Equipment", "equipment")
         equipment_codes = set(
-            session.scalars(select(DimEquipment.equipment_code).where(DimEquipment.batch_id == batch.id))
+            session.scalars(
+                select(DimEquipment.equipment_code).where(DimEquipment.batch_id == batch.id)
+            )
         )
     elif ref_sheet is None:
         raise ImportError_("首次匯入必須包含「Dim_Equipment」或「設備對應參考」工作表")
@@ -632,7 +668,9 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
     if error_sheet is None and previous is not None:
         carry(DimErrorCode, "設備告警品質相關代碼庫", "errorCodes")
     elif error_sheet is not None:
-        idx, rows, _ = _read_table(error_sheet, M.ERROR_CODE_COLUMNS, M.ERROR_CODE_REQUIRED, "error_code")
+        idx, rows, _ = _read_table(
+            error_sheet, M.ERROR_CODE_COLUMNS, M.ERROR_CODE_REQUIRED, "error_code"
+        )
         seen_codes: set[str] = set()
         for row in rows:
             data = _row_to_dict(row, idx)
@@ -673,7 +711,9 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
                 continue
             attribute1 = data.get("attribute1") or "UNKNOWN"
 
-            override = rules.equipment_overrides.get(data["station"]) if attribute1 == "CTP" else None
+            override = (
+                rules.equipment_overrides.get(data["station"]) if attribute1 == "CTP" else None
+            )
             if override and data.get("equipment_code") and data["equipment_code"] != override:
                 report.warnings.append(
                     f"KPOV 第 {row_no} 列（{data['station']} · {data.get('kpov_no')}）設備ID "
@@ -738,18 +778,23 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
                     )
                 )
 
-            session.add(FactKpov(batch_id=batch.id, level_baseline=level, level_mismatch=mismatch, **data))
+            session.add(
+                FactKpov(batch_id=batch.id, level_baseline=level, level_mismatch=mismatch, **data)
+            )
             kpov_count += 1
         report.row_counts["kpov"] = kpov_count
         report.row_counts["kpovOp"] = op_count
         report.row_counts["kpovCtp"] = kpov_count - op_count
     elif previous is not None:
         carry(FactKpov, "KPOV库-by 站", "kpov")
-        op_count = session.scalar(
-            select(func.count()).select_from(FactKpov).where(
-                FactKpov.batch_id == batch.id, FactKpov.attribute1 == "OP"
+        op_count = (
+            session.scalar(
+                select(func.count())
+                .select_from(FactKpov)
+                .where(FactKpov.batch_id == batch.id, FactKpov.attribute1 == "OP")
             )
-        ) or 0
+            or 0
+        )
         report.row_counts["kpovOp"] = op_count
         report.row_counts["kpovCtp"] = report.row_counts["kpov"] - op_count
     else:
@@ -757,9 +802,12 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
 
     session.flush()
     # 設備筆數在 KPOV 之後才算：KPOV 用到但維度沒有的設備會在上一步補入
-    report.row_counts["equipment"] = session.scalar(
-        select(func.count()).select_from(DimEquipment).where(DimEquipment.batch_id == batch.id)
-    ) or 0
+    report.row_counts["equipment"] = (
+        session.scalar(
+            select(func.count()).select_from(DimEquipment).where(DimEquipment.batch_id == batch.id)
+        )
+        or 0
+    )
     kpov_keys = set(
         session.execute(
             select(FactKpov.kpov_no, FactKpov.equipment_code).where(FactKpov.batch_id == batch.id)
@@ -776,14 +824,18 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
 
     # 7) 維修紀錄（只讀有表頭的欄位，字典欄位已在步驟 1 分開處理）
     header_text = "".join(
-        M.header_key(c) for row in repair_sheet.iter_rows(max_row=_HEADER_SCAN_ROWS, values_only=True) for c in row
+        M.header_key(c)
+        for row in repair_sheet.iter_rows(max_row=_HEADER_SCAN_ROWS, values_only=True)
+        for c in row
     )
     legacy = M.header_key(M.REPAIR_V1_MARKER) in header_text
     repair_map = M.REPAIR_COLUMNS if legacy else M.REPAIR_COLUMNS_V2
     idx, rows, _ = _read_table(repair_sheet, repair_map, M.REPAIR_REQUIRED, "repair")
     eight_d = _repair_eight_d_index(repair_sheet, report)
     if "emergency_measure" not in idx:
-        report.warnings.append("修護報表沒有「緊急措施」欄，措施表的緊急措施會是空白（1019 版以前的檔案）")
+        report.warnings.append(
+            "修護報表沒有「緊急措施」欄，措施表的緊急措施會是空白（1019 版以前的檔案）"
+        )
     has_improve_time = "improvement_effective_at" in idx
     if not has_improve_time:
         report.warnings.append("修護報表沒有「改善時間」欄，改善事件暫以匯入時間代替（舊版檔案）")
@@ -819,15 +871,21 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
             ):
                 method = data.get(method_field)
                 given = _to_int(data.get(score_field))
-                if method in method_scores and given is not None and given != method_scores[method]:
+                if (
+                    method in method_scores
+                    and given is not None
+                    and given != method_scores[method]
+                ):
                     report.warnings.append(
-                        f"修護報表第 {row_no} 列「{method}」填 {given} 分，字典為 {method_scores[method]} 分，以字典為準"
+                        f"修護報表第 {row_no} 列「{method}」填 {given} 分，字典為 "
+                        f"{method_scores[method]} 分，以字典為準"
                     )
         values = _repair_values(data)
         key = _repair_key(values)
         if key in incoming:
             report.warnings.append(
-                f"修護報表第 {row_no} 列與前面的紀錄重複（序號 {values['serial_no']}），以第 {row_no} 列為準"
+                f"修護報表第 {row_no} 列與前面的紀錄重複（序號 {values['serial_no']}），以第 "
+                f"{row_no} 列為準"
             )
         incoming[key] = values
         incoming_rows[key] = row_no
@@ -874,7 +932,8 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
 def _warn_unmatched_repairs(
     merged: dict[tuple, dict], rows: dict[tuple, int], kpov_keys: set, report: ImportReport
 ) -> None:
-    """維修的（KPOV 編號, 設備ID）在 KPOV 庫找不到時，該筆算不出 Level（清單顯示 －），逐筆提出警告。
+    """維修的（KPOV 編號, 設備ID）在 KPOV 庫找不到時，該筆算不出 Level（清單顯示 －），
+    逐筆提出警告。
 
     rows 有列號的是這次檔案裡的維修；沒有的是沿用前一批次的舊紀錄（v2.18）。
     """
@@ -887,8 +946,10 @@ def _warn_unmatched_repairs(
         where = f"修護報表第 {rows[key]} 列" if key in rows else "沿用前一批次的維修紀錄"
         station = f" · {values['station']}" if values.get("station") else ""
         report.warnings.append(
-            f"{where}（序號 {values.get('serial_no') or '（無序號）'}{station}）的 KPOV {pair[0]} × 設備 {pair[1]} "
-            "在 KPOV 庫中找不到，Level 無法計算；請修正修護報表的 KPOV 編號／設備ID，或在 KPOV 庫補上這個組合"
+            f"{where}（序號 {values.get('serial_no') or '（無序號）'}{station}）的 KPOV {pair[0]} "
+            f"× 設備 {pair[1]} "
+            "在 KPOV 庫中找不到，Level 無法計算；請修正修護報表的 KPOV 編號／設備ID，或在 KPOV "
+            "庫補上這個組合"
         )
     for (kpov_no, code), n in sorted(unmatched.items()):
         report.unmatched_keys.append(
@@ -970,14 +1031,20 @@ def _import_changes(session, workbook, batch, report, previous, lookup: _Station
         key = f"{kind.lower()}Records"
         if sheet is None:
             if previous is not None:
-                count = _carry_over_where(session, FactChangeRecord, previous, batch.id, FactChangeRecord.kind == kind)
+                count = _carry_over_where(
+                    session, FactChangeRecord, previous, batch.id, FactChangeRecord.kind == kind
+                )
                 report.row_counts[key] = count
                 if count:
-                    report.warnings.append(f"未提供「{kind} 紀錄」，沿用批次 #{previous} 的 {count} 筆資料")
+                    report.warnings.append(
+                        f"未提供「{kind} 紀錄」，沿用批次 #{previous} 的 {count} 筆資料"
+                    )
             else:
                 report.row_counts[key] = 0
             continue
-        idx, rows, _ = _read_table(sheet, M.CHANGE_COLUMNS, M.CHANGE_REQUIRED, role, paired=M.CHANGE_PAIRED)
+        idx, rows, _ = _read_table(
+            sheet, M.CHANGE_COLUMNS, M.CHANGE_REQUIRED, role, paired=M.CHANGE_PAIRED
+        )
         count = 0
         for row in rows:
             data = _row_to_dict(row, idx)
@@ -1004,7 +1071,9 @@ def _import_changes(session, workbook, batch, report, previous, lookup: _Station
         report.row_counts[key] = count
 
 
-def _import_check_items(session, workbook, batch, report, previous, carry, lookup: _StationLookup) -> None:
+def _import_check_items(
+    session, workbook, batch, report, previous, carry, lookup: _StationLookup
+) -> None:
     sheet = _provided_sheet(workbook, "check_item")
     if sheet is None:
         if previous is not None:
@@ -1014,13 +1083,17 @@ def _import_check_items(session, workbook, batch, report, previous, carry, looku
         return
     idx, rows, _ = _read_table(sheet, M.CHECK_ITEM_COLUMNS, M.CHECK_ITEM_REQUIRED, "check_item")
     count = 0
-    unreadable: dict[str, list[int]] = {}  # 讀不懂的頻率文字 -> Excel 列號（v2.25：不再默默當 2 小時）
+    unreadable: dict[
+        str, list[int]
+    ] = {}  # 讀不懂的頻率文字 -> Excel 列號（v2.25：不再默默當 2 小時）
     for row_no, row in enumerate(rows, start=3):
         data = _row_to_dict(row, idx)
         if not data.get("check_content") or not data.get("kpov_no"):
             continue
         if not data.get("equipment_code"):
-            data["equipment_code"] = lookup.resolve(data.get("station"), op=data.get("attribute1") == "OP")
+            data["equipment_code"] = lookup.resolve(
+                data.get("station"), op=data.get("attribute1") == "OP"
+            )
             if not data["equipment_code"]:
                 report.unmatched_keys.append(
                     {
@@ -1042,7 +1115,8 @@ def _import_check_items(session, workbook, batch, report, previous, carry, looku
         shown = f"「{text}」" if text else "空白"
         report.warnings.append(
             f"高風險項點檢第 {'、'.join(map(str, row_nos))} 列的點檢頻率{shown}無法解讀，"
-            f"暫以每 {DEFAULT_INTERVAL_HOURS:g} 小時一次計算；請改用範本的下拉選項：{'／'.join(FREQUENCY_OPTIONS)}"
+            f"暫以每 {DEFAULT_INTERVAL_HOURS:g} 小時一次計算；請改用範本的下拉選項："
+            f"{'／'.join(FREQUENCY_OPTIONS)}"
         )
 
 
@@ -1051,7 +1125,8 @@ _LEVEL_IN_TEXT = re.compile(r"Level\s*([0-3])", re.IGNORECASE)
 
 
 def _complaint_dates(value: Any) -> tuple[dt.datetime | None, bool]:
-    """客訴的預計／實際完成時間可能是日期、文字日期，或多項對策並列（「1.2026/11/3 2.2026/7/30」）。
+    """客訴的預計／實際完成時間可能是日期、文字日期，或多項對策並列（「1.2026/11/3 2.2026/7/30」）
+    。
 
     回傳 (最晚的日期, 是否每一項都有日期)。任一項是 NA 表示尚未全部完成。
     """
@@ -1082,7 +1157,10 @@ def _import_complaints(session, workbook, batch, report, previous, carry) -> Non
         return
 
     rows = list(sheet.iter_rows(values_only=True))
-    index = {field: column_index_from_string(letter) - 1 for letter, field in M.COMPLAINT_COLUMNS.items()}
+    index = {
+        field: column_index_from_string(letter) - 1
+        for letter, field in M.COMPLAINT_COLUMNS.items()
+    }
 
     # 驗證表頭：每個關鍵欄位的文字必須出現在前幾列的該欄
     head = rows[: M.COMPLAINT_HEADER_ROWS]
@@ -1093,7 +1171,9 @@ def _import_complaints(session, workbook, batch, report, previous, carry) -> Non
     named = _named_columns(head, M.COMPLAINT_NAMED_COLUMNS)
 
     count = 0
-    for row_no, row in enumerate(rows[M.COMPLAINT_HEADER_ROWS - 2 :], start=M.COMPLAINT_HEADER_ROWS - 1):
+    for row_no, row in enumerate(
+        rows[M.COMPLAINT_HEADER_ROWS - 2 :], start=M.COMPLAINT_HEADER_ROWS - 1
+    ):
         # 序號欄：數字流水號，或 13 碼英數交雜的產品序號（v2.17）
         first = row[0] if row else None
         seq = _to_int(first)
@@ -1102,7 +1182,8 @@ def _import_complaints(session, workbook, batch, report, previous, carry) -> Non
             text_ = _to_text(first)
             if text_ and _looks_like_serial(text_):
                 report.warnings.append(
-                    f"客訴報表第 {row_no} 列序號「{text_}」不是 13 碼英數產品序號，也不是數字流水號，未匯入"
+                    f"客訴報表第 {row_no} 列序號「{text_}」不是 13 碼英數產品序號，"
+                    "也不是數字流水號，未匯入"
                 )
             continue  # 表頭、範本空列、右側偵測字典列
         data: dict[str, Any] = {
@@ -1111,9 +1192,10 @@ def _import_complaints(session, workbook, batch, report, previous, carry) -> Non
         data.update(_eight_d_values(row, index))
         data["seq"] = seq
         data["serial_no"] = serial
-        data["complained_at"] = _to_datetime(row[index["complained_at"]]) or _complaint_dates(
-            row[index["complained_at"]]
-        )[0]
+        data["complained_at"] = (
+            _to_datetime(row[index["complained_at"]])
+            or _complaint_dates(row[index["complained_at"]])[0]
+        )
         for field, i in named.items():
             raw = row[i] if i < len(row) else None
             data[field] = _to_datetime(raw) if field.endswith("_at") else _clean_text(raw)
@@ -1135,8 +1217,10 @@ def _product_serial(value: Any) -> str | None:
 
 def _looks_like_serial(text_: str) -> bool:
     """看起來像產品序號（英數交雜、沒有其他字元），用來對長度不對的序號發出警告。"""
-    return bool(re.fullmatch(r"[A-Za-z0-9]+", text_)) and bool(re.search(r"[A-Za-z]", text_)) and bool(
-        re.search(r"\d", text_)
+    return (
+        bool(re.fullmatch(r"[A-Za-z0-9]+", text_))
+        and bool(re.search(r"[A-Za-z]", text_))
+        and bool(re.search(r"\d", text_))
     )
 
 
@@ -1170,7 +1254,8 @@ def _named_columns(head: list[tuple], names: dict[str, str]) -> dict[str, int]:
     return found
 
 
-# 修護報表的偵測方式欄（BQ～BT）空白時，改用同一列 8D 區塊的偵測度分數換成字典裡的偵測方式（v2.8）：
+# 修護報表的偵測方式欄（BQ～BT）空白時，改用同一列 8D 區塊的偵測度分數換成字典裡的偵測方式（v2.8）
+# ：
 # 改善前 小y／大Y（Z／W 欄）→ 不良發生時；改善後（AX／BA 欄）→ 改善後。
 _EIGHT_D_METHOD_FALLBACK = (
     ("small_y_method_after", "small_y_score_before", "小y偵測方式"),
@@ -1180,7 +1265,9 @@ _EIGHT_D_METHOD_FALLBACK = (
 )
 
 
-def _fill_methods_from_eight_d(data: dict, method_by_score: dict[int, str], row_no: int, report) -> None:
+def _fill_methods_from_eight_d(
+    data: dict, method_by_score: dict[int, str], row_no: int, report
+) -> None:
     filled, missing = [], []
     for method_field, score_field, label in _EIGHT_D_METHOD_FALLBACK:
         if data.get(method_field):
@@ -1196,10 +1283,14 @@ def _fill_methods_from_eight_d(data: dict, method_by_score: dict[int, str], row_
         filled.append(f"{label}＝{method}（8D {score} 分）")
     serial = data.get("serial_no") or "（無序號）"
     if filled:
-        report.warnings.append(f"修護報表第 {row_no} 列（序號 {serial}）偵測方式空白，依 8D 偵測度補上：" + "、".join(filled))
+        report.warnings.append(
+            f"修護報表第 {row_no} 列（序號 {serial}）偵測方式空白，依 8D 偵測度補上："
+            + "、".join(filled)
+        )
     if missing:
         report.warnings.append(
-            f"修護報表第 {row_no} 列（序號 {serial}）偵測方式空白，8D 分數在字典中對不到唯一的偵測方式：" + "、".join(missing)
+            f"修護報表第 {row_no} 列（序號 {serial}）偵測方式空白，8D "
+            "分數在字典中對不到唯一的偵測方式：" + "、".join(missing)
         )
 
 
@@ -1209,6 +1300,7 @@ def _eight_d_values(row: tuple, index: dict[str, int]) -> dict[str, Any]:
     分數轉整數、「Level 3」轉 3、預計／實際完成時間另存日期（多項對策取最晚日期；
     實際完成時間要每一項都有日期才算完成）。
     """
+
     def raw(field: str):
         i = index.get(field)
         return row[i] if i is not None and i < len(row) else None
@@ -1241,10 +1333,11 @@ def _repair_eight_d_index(sheet, report: "ImportReport") -> dict[str, int]:
     if len(wrong) == len(M.EIGHT_D_HEADER_CHECKS):
         return {}
     if wrong:
-        report.warnings.append(f"修護報表的 8D 區塊欄位位置與預期不符，未匯入 8D 內容：{'；'.join(wrong)}")
+        report.warnings.append(
+            f"修護報表的 8D 區塊欄位位置與預期不符，未匯入 8D 內容：{'；'.join(wrong)}"
+        )
         return {}
     return {
         field: column_index_from_string(letter) - 1 + M.REPAIR_EIGHT_D_OFFSET
         for letter, field in M.EIGHT_D_COLUMNS.items()
     }
-

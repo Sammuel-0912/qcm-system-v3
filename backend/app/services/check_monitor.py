@@ -7,6 +7,7 @@
 點檢項目每次匯入都重建，AR 點檢紀錄則持續累積，兩者以
 (設備代碼, KPOV 編號, 點檢內容) 自然鍵對應，不建外鍵（理由同 ArDevice.equipment_code）。
 """
+
 from __future__ import annotations
 
 import datetime as dt
@@ -38,7 +39,9 @@ SITE_TZ = dt.timezone(dt.timedelta(hours=SITE_UTC_OFFSET_HOURS))
 
 def shift_bounds(day: dt.date, shift) -> tuple[dt.datetime, dt.datetime]:
     """某個廠區日期開班的那一班的起訖（廠區時間）。"""
-    start = dt.datetime.combine(day, dt.time(shift.start_minute // 60, shift.start_minute % 60), tzinfo=SITE_TZ)
+    start = dt.datetime.combine(
+        day, dt.time(shift.start_minute // 60, shift.start_minute % 60), tzinfo=SITE_TZ
+    )
     return start, start + dt.timedelta(hours=shift.hours)
 
 
@@ -83,7 +86,9 @@ def shift_of(at: dt.datetime, settings: SiteSettings | None = None) -> dict:
 
 
 def item_interval(item: FactCheckItem, shift: dict | None = None) -> dt.timedelta:
-    """點檢間隔。每班一次（「開線/班」）、每日一次在該班＝該班的時數，只畫 1 格（v2.25／v2.26）。"""
+    """點檢間隔。每班一次（「開線/班」）、
+    每日一次在該班＝該班的時數，只畫 1 格（v2.25／v2.26）。
+    """
     kind, _ = frequency_kind(getattr(item, "frequency", None))
     if shift is not None and kind in (KIND_SHIFT, KIND_DAILY):
         return dt.timedelta(hours=float(shift["hours"]))
@@ -91,7 +96,9 @@ def item_interval(item: FactCheckItem, shift: dict | None = None) -> dt.timedelt
 
 
 def due_this_shift(item: FactCheckItem, shift: dict) -> bool:
-    """這一班要不要點：每日一次只算當天第一班，其他班不檢查（使用者選 A，v2.26）；其餘頻率每班都要。"""
+    """這一班要不要點：每日一次只算當天第一班，其他班不檢查（使用者選 A，v2.26）；
+    其餘頻率每班都要。
+    """
     kind, _ = frequency_kind(getattr(item, "frequency", None))
     return kind != KIND_DAILY or bool(shift.get("first"))
 
@@ -99,7 +106,9 @@ def due_this_shift(item: FactCheckItem, shift: dict) -> bool:
 Record = ArInspection | CheckPhotoInspection
 
 
-def _slots(records: list[Record], shift: dict, interval: dt.timedelta, now: dt.datetime) -> list[dict]:
+def _slots(
+    records: list[Record], shift: dict, interval: dt.timedelta, now: dt.datetime
+) -> list[dict]:
     """把班別切成數個點檢時段，每段取該段內最後一次點檢的結果。
 
     同一時段點檢多次只算一格，避免短時間內連按灌高完成度。
@@ -133,14 +142,20 @@ def _slots(records: list[Record], shift: dict, interval: dt.timedelta, now: dt.d
 
 def utc(value: dt.datetime) -> dt.datetime:
     # SQLite 讀回的 datetime 不帶時區
-    return value.replace(tzinfo=dt.timezone.utc) if value.tzinfo is None else value.astimezone(dt.timezone.utc)
+    return (
+        value.replace(tzinfo=dt.timezone.utc)
+        if value.tzinfo is None
+        else value.astimezone(dt.timezone.utc)
+    )
 
 
 def item_key(equipment_code: str | None, kpov_no: str | None, check_content: str | None) -> tuple:
     return (equipment_code or "", kpov_no or "", (check_content or "").strip())
 
 
-def check_items(session: Session, batch_id: int, equipment_codes: set[str] | None = None) -> list[FactCheckItem]:
+def check_items(
+    session: Session, batch_id: int, equipment_codes: set[str] | None = None
+) -> list[FactCheckItem]:
     query = select(FactCheckItem).where(FactCheckItem.batch_id == batch_id)
     if equipment_codes is not None:
         query = query.where(FactCheckItem.equipment_code.in_(equipment_codes))
@@ -184,9 +199,9 @@ def monitor_rows(
         ]
         records.sort(key=lambda r: utc(r.inspected_at), reverse=True)
         for record in records:
-            history.setdefault(item_key(record.equipment_code, record.kpov_no, record.check_content), []).append(
-                record
-            )
+            history.setdefault(
+                item_key(record.equipment_code, record.kpov_no, record.check_content), []
+            ).append(record)
 
     shift = current_shift(now, settings)
     rows = []
@@ -229,12 +244,15 @@ def monitor_rows(
                 "lastNote": getattr(last, "note", None) if last else None,
                 "nextDueAt": (last_at + due_after).isoformat() if last_at else None,
                 "overdue": bool(last_at and now - last_at > due_after),
-                # 每日一次在非第一班：本班不需點檢，沒有時段（前端顯示「本班免點檢」，不計入平均完成率）
+                # 每日一次在非第一班：本班不需點檢，沒有時段（前端顯示「本班免點檢」，
+                # 不計入平均完成率）
                 "dueThisShift": due,
                 "slots": slots,
                 "completed": done,
                 "progress": round(done / len(slots) * 100) if slots else 100,
-                "count24h": sum(1 for r in records if now - utc(r.inspected_at) <= dt.timedelta(hours=24)),
+                "count24h": sum(
+                    1 for r in records if now - utc(r.inspected_at) <= dt.timedelta(hours=24)
+                ),
             }
         )
     return rows
@@ -252,7 +270,9 @@ def summarize_rows(rows: list[dict]) -> dict:
     summary["total"] = len(rows)
     slots = [slot for row in rows for slot in row["slots"]]
     due_rows = [r for r in rows if r.get("dueThisShift", True)]
-    summary["progress"] = round(sum(r["progress"] for r in due_rows) / len(due_rows)) if due_rows else 0
+    summary["progress"] = (
+        round(sum(r["progress"] for r in due_rows) / len(due_rows)) if due_rows else 0
+    )
     summary["missedSlots"] = sum(1 for s in slots if s["state"] == SLOT_MISSED)
     summary["warnSlots"] = sum(1 for s in slots if s["state"] == SLOT_WARN)
     return summary

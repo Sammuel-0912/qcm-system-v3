@@ -3,6 +3,7 @@
 現況等級的推算刻意放在應用層（而非 SQL view），以維持 SQLite 與 PostgreSQL
 的行為一致；原規格 §5.4 使用 PostgreSQL 專有的 LATERAL join，不可攜。
 """
+
 from __future__ import annotations
 
 import datetime as dt
@@ -110,14 +111,18 @@ def build_states(
         last = effective[-1] if effective else None
 
         # 目標口徑：最近一筆 IMPROVE（或 PCN，v2.19）事件宣告要達到的等級；沒有則同現況
-        target_event = next((e for e in reversed(bucket) if e.event_type in ("IMPROVE", "PCN")), None)
+        target_event = next(
+            (e for e in reversed(bucket) if e.event_type in ("IMPROVE", "PCN")), None
+        )
 
         states.append(
             KpovState(
                 kpov=kpov,
                 level_baseline=kpov.level_baseline,
                 level_current=last.level_after if last else kpov.level_baseline,
-                level_target=target_event.level_after if target_event else (last.level_after if last else kpov.level_baseline),
+                level_target=target_event.level_after
+                if target_event
+                else (last.level_after if last else kpov.level_baseline),
                 small_y_current=last.small_y_score_after if last else kpov.small_y_score,
                 big_y_current=last.big_y_score_after if last else kpov.big_y_score,
                 last_event=last,

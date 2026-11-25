@@ -2,6 +2,7 @@
 
 ENUM 以 String + CheckConstraint 實作，確保 SQLite 與 PostgreSQL 行為一致。
 """
+
 from __future__ import annotations
 
 import datetime as dt
@@ -33,7 +34,9 @@ BATCH_STATUSES = ("pending", "success", "failed")
 
 
 def _pk() -> Mapped[int]:
-    return mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    return mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
+    )
 
 
 class ImportBatch(Base):
@@ -89,7 +92,9 @@ class DimDetectionMethod(Base):
     __tablename__ = "dim_detection_method"
     __table_args__ = (CheckConstraint("score BETWEEN 1 AND 10", name="ck_detection_score"),)
 
-    batch_id: Mapped[int] = mapped_column(ForeignKey("import_batch.id", ondelete="CASCADE"), primary_key=True)
+    batch_id: Mapped[int] = mapped_column(
+        ForeignKey("import_batch.id", ondelete="CASCADE"), primary_key=True
+    )
     method_name: Mapped[str] = mapped_column(Text, primary_key=True)
     score: Mapped[int] = mapped_column(SmallInteger, nullable=False)
 
@@ -97,7 +102,9 @@ class DimDetectionMethod(Base):
 class DimEquipment(Base):
     __tablename__ = "dim_equipment"
 
-    batch_id: Mapped[int] = mapped_column(ForeignKey("import_batch.id", ondelete="CASCADE"), primary_key=True)
+    batch_id: Mapped[int] = mapped_column(
+        ForeignKey("import_batch.id", ondelete="CASCADE"), primary_key=True
+    )
     equipment_code: Mapped[str] = mapped_column(Text, primary_key=True)
     equipment_key: Mapped[str | None] = mapped_column(Text)
     production_area: Mapped[str | None] = mapped_column(Text)
@@ -110,7 +117,9 @@ class DimEquipment(Base):
 class DimErrorCode(Base):
     __tablename__ = "dim_error_code"
 
-    batch_id: Mapped[int] = mapped_column(ForeignKey("import_batch.id", ondelete="CASCADE"), primary_key=True)
+    batch_id: Mapped[int] = mapped_column(
+        ForeignKey("import_batch.id", ondelete="CASCADE"), primary_key=True
+    )
     error_code: Mapped[str] = mapped_column(Text, primary_key=True)
     alert_category: Mapped[str | None] = mapped_column(Text)
     error_content: Mapped[str | None] = mapped_column(Text)
@@ -135,7 +144,9 @@ class FactKpov(Base):
     )
 
     id: Mapped[int] = _pk()
-    batch_id: Mapped[int] = mapped_column(ForeignKey("import_batch.id", ondelete="CASCADE"), nullable=False)
+    batch_id: Mapped[int] = mapped_column(
+        ForeignKey("import_batch.id", ondelete="CASCADE"), nullable=False
+    )
     spu_seq: Mapped[str | None] = mapped_column(Text)
     spu_edms: Mapped[str | None] = mapped_column(Text)
     process_category: Mapped[str | None] = mapped_column(Text)
@@ -162,10 +173,14 @@ class FactKpov(Base):
 
 class FactAlarm(Base):
     __tablename__ = "fact_alarm"
-    __table_args__ = (Index("ix_alarm_equipment_time", "batch_id", "equipment_code", "stop_start_at"),)
+    __table_args__ = (
+        Index("ix_alarm_equipment_time", "batch_id", "equipment_code", "stop_start_at"),
+    )
 
     id: Mapped[int] = _pk()
-    batch_id: Mapped[int] = mapped_column(ForeignKey("import_batch.id", ondelete="CASCADE"), nullable=False)
+    batch_id: Mapped[int] = mapped_column(
+        ForeignKey("import_batch.id", ondelete="CASCADE"), nullable=False
+    )
     period: Mapped[str | None] = mapped_column(Text)
     region: Mapped[str | None] = mapped_column(Text)
     site: Mapped[str | None] = mapped_column(Text)
@@ -200,7 +215,9 @@ class FactRepair(Base):
     __tablename__ = "fact_repair"
 
     id: Mapped[int] = _pk()
-    batch_id: Mapped[int] = mapped_column(ForeignKey("import_batch.id", ondelete="CASCADE"), nullable=False)
+    batch_id: Mapped[int] = mapped_column(
+        ForeignKey("import_batch.id", ondelete="CASCADE"), nullable=False
+    )
     month: Mapped[str | None] = mapped_column(Text)
     serial_no: Mapped[str | None] = mapped_column(Text)
     product_model: Mapped[str | None] = mapped_column(Text)
@@ -291,7 +308,12 @@ class FactLevelEvent(Base):
     __tablename__ = "fact_level_event"
     __table_args__ = (
         UniqueConstraint(
-            "batch_id", "repair_serial", "kpov_no", "equipment_code", "event_type", name="uq_level_event_idempotent"
+            "batch_id",
+            "repair_serial",
+            "kpov_no",
+            "equipment_code",
+            "event_type",
+            name="uq_level_event_idempotent",
         ),
         Index("ix_level_event_target", "batch_id", "kpov_no", "equipment_code", "effective_at"),
         CheckConstraint(f"event_type IN {EVENT_TYPES}", name="ck_event_type"),
@@ -299,7 +321,9 @@ class FactLevelEvent(Base):
     )
 
     id: Mapped[int] = _pk()
-    batch_id: Mapped[int] = mapped_column(ForeignKey("import_batch.id", ondelete="CASCADE"), nullable=False)
+    batch_id: Mapped[int] = mapped_column(
+        ForeignKey("import_batch.id", ondelete="CASCADE"), nullable=False
+    )
 
     kpov_no: Mapped[str] = mapped_column(Text, nullable=False)
     equipment_code: Mapped[str] = mapped_column(Text, nullable=False)
@@ -340,7 +364,9 @@ class FactComplaint(Base):
     __table_args__ = (Index("ix_complaint_target", "batch_id", "kpov_no", "equipment_code"),)
 
     id: Mapped[int] = _pk()
-    batch_id: Mapped[int] = mapped_column(ForeignKey("import_batch.id", ondelete="CASCADE"), nullable=False)
+    batch_id: Mapped[int] = mapped_column(
+        ForeignKey("import_batch.id", ondelete="CASCADE"), nullable=False
+    )
     seq: Mapped[int | None] = mapped_column(Integer)
     # v2.17：序號欄改填產品序號（13 碼英數，例 IOV25C75081W0）時存這裡；填數字流水號時仍存 seq
     serial_no: Mapped[str | None] = mapped_column(Text)
@@ -367,7 +393,9 @@ class FactComplaint(Base):
     owner: Mapped[str | None] = mapped_column(Text)
     planned_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     done_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
-    planned_text: Mapped[str | None] = mapped_column(Text)  # 原文（可能多項，例：1.2026/11/3 2.2026/7/30）
+    planned_text: Mapped[str | None] = mapped_column(
+        Text
+    )  # 原文（可能多項，例：1.2026/11/3 2.2026/7/30）
     done_text: Mapped[str | None] = mapped_column(Text)
     effectiveness: Mapped[str | None] = mapped_column(Text)
     # 改善後盤查
@@ -425,7 +453,9 @@ class FactChangeRecord(Base):
     )
 
     id: Mapped[int] = _pk()
-    batch_id: Mapped[int] = mapped_column(ForeignKey("import_batch.id", ondelete="CASCADE"), nullable=False)
+    batch_id: Mapped[int] = mapped_column(
+        ForeignKey("import_batch.id", ondelete="CASCADE"), nullable=False
+    )
     kind: Mapped[str] = mapped_column(String(8), nullable=False)
     effective_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     ecn_no: Mapped[str | None] = mapped_column(Text)
@@ -453,7 +483,9 @@ class FactCheckItem(Base):
     __table_args__ = (Index("ix_check_item_equipment", "batch_id", "equipment_code"),)
 
     id: Mapped[int] = _pk()
-    batch_id: Mapped[int] = mapped_column(ForeignKey("import_batch.id", ondelete="CASCADE"), nullable=False)
+    batch_id: Mapped[int] = mapped_column(
+        ForeignKey("import_batch.id", ondelete="CASCADE"), nullable=False
+    )
     station: Mapped[str | None] = mapped_column(Text)
     attribute1: Mapped[str | None] = mapped_column(Text)
     kpov_name: Mapped[str | None] = mapped_column(Text)
@@ -484,9 +516,7 @@ class ArDevice(Base):
     """
 
     __tablename__ = "ar_device"
-    __table_args__ = (
-        CheckConstraint("marker_id BETWEEN 0 AND 63", name="ck_ar_marker_range"),
-    )
+    __table_args__ = (CheckConstraint("marker_id BETWEEN 0 AND 63", name="ck_ar_marker_range"),)
 
     # AR.js 3x3 barcode marker，有效值 0~63
     marker_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
@@ -567,16 +597,24 @@ class CheckPhotoInspection(Base):
 
 
 class CheckCountImport(Base):
-    """匯入的歷史點檢結果（spec §19）：只用來累加點檢看板站別卡片的正常／異常次數，不出現在點檢紀錄。
+    """匯入的歷史點檢結果（spec §19）：只用來累加點檢看板站別卡片的正常／異常次數，
+    不出現在點檢紀錄。
 
     重新部署後拍照點檢紀錄會歸零，由最高權限管理者把舊系統匯出的點檢紀錄 Excel 匯入補回數量。
-    以（資料集, 設備代碼, 點檢內容, 點檢時間）去重：同一份檔案重複匯入、或與系統內的拍照點檢重疊都不會重算。
+    以（資料集, 設備代碼, 點檢內容, 點檢時間）去重：同一份檔案重複匯入、
+    或與系統內的拍照點檢重疊都不會重算。
     """
 
     __tablename__ = "check_count_import"
     __table_args__ = (
         CheckConstraint(f"status IN {AR_STATUSES}", name="ck_check_count_import_status"),
-        UniqueConstraint("dataset", "equipment_code", "check_content", "inspected_at", name="uq_check_count_import_row"),
+        UniqueConstraint(
+            "dataset",
+            "equipment_code",
+            "check_content",
+            "inspected_at",
+            name="uq_check_count_import_row",
+        ),
     )
 
     id: Mapped[int] = _pk()
@@ -607,10 +645,13 @@ class EmergencyMeasure(Base):
 
     __tablename__ = "emergency_measure"
     __table_args__ = (
-        UniqueConstraint("repair_serial", "kpov_no", "equipment_code", name="uq_emergency_measure_target"),
+        UniqueConstraint(
+            "repair_serial", "kpov_no", "equipment_code", name="uq_emergency_measure_target"
+        ),
         CheckConstraint(f"solution_type IN {SOLUTION_TYPES}", name="ck_emergency_solution_type"),
         CheckConstraint(
-            f"tech_target IS NULL OR tech_target IN {TECH_TARGETS}", name="ck_emergency_tech_target"
+            f"tech_target IS NULL OR tech_target IN {TECH_TARGETS}",
+            name="ck_emergency_tech_target",
         ),
     )
 
@@ -646,7 +687,9 @@ class DatasetSetting(Base):
     dataset: Mapped[str] = mapped_column(Text, primary_key=True)
     check_from: Mapped[dt.date | None] = mapped_column(Date)  # 點檢看板起算日
     off_weekdays: Mapped[list | None] = mapped_column(JSON)  # 不生產的星期（0＝週一 … 6＝週日）
-    station_names: Mapped[dict | None] = mapped_column(JSON)  # 設備代碼 -> 現場名稱（與 KPOV 庫站名不同才存）
+    station_names: Mapped[dict | None] = mapped_column(
+        JSON
+    )  # 設備代碼 -> 現場名稱（與 KPOV 庫站名不同才存）
     station_order: Mapped[list | None] = mapped_column(JSON)  # 設備代碼的顯示順序
     updated_by: Mapped[str | None] = mapped_column(Text)
     updated_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))

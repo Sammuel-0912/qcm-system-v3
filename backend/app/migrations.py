@@ -7,6 +7,7 @@ NOT NULL 而整批失敗。
 
 這裡以冪等的方式補上，SQLite 與 PostgreSQL 皆適用，且不動既有資料。
 """
+
 from __future__ import annotations
 
 import logging
@@ -77,7 +78,9 @@ def _migrate_sqlite(engine: Engine) -> None:
                 """
             )
         )
-        conn.execute(text(f"INSERT INTO fact_kpov ({col_list}) SELECT {col_list} FROM fact_kpov__old"))
+        conn.execute(
+            text(f"INSERT INTO fact_kpov ({col_list}) SELECT {col_list} FROM fact_kpov__old")
+        )
         conn.execute(text("DROP TABLE fact_kpov__old"))
         conn.execute(
             text(
@@ -86,7 +89,10 @@ def _migrate_sqlite(engine: Engine) -> None:
             )
         )
         conn.execute(
-            text("CREATE INDEX IF NOT EXISTS ix_kpov_equipment ON fact_kpov (batch_id, equipment_code)")
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_kpov_equipment ON fact_kpov (batch_id, "
+                "equipment_code)"
+            )
         )
         conn.execute(text("PRAGMA foreign_keys=ON"))
 
@@ -210,7 +216,8 @@ def _add_missing_columns(engine: Engine) -> list[str]:
 def _widen_event_types(engine: Engine) -> list[str]:
     """v2.19：等級事件多了 PCN 類型，既有資料庫的 ck_event_type 檢查條件要放寬。
 
-    PostgreSQL 直接換掉檢查條件；SQLite 不能改檢查條件，以新的建表語法重建 fact_level_event 再搬資料。
+    PostgreSQL 直接換掉檢查條件；SQLite 不能改檢查條件，以新的建表語法重建 fact_level_event
+    再搬資料。
     """
     from .models import EVENT_TYPES
 
@@ -227,25 +234,37 @@ def _widen_event_types(engine: Engine) -> list[str]:
             ).scalar()
             if current and "PCN" in current:
                 return []
-            conn.execute(text("ALTER TABLE fact_level_event DROP CONSTRAINT IF EXISTS ck_event_type"))
-            conn.execute(text(f"ALTER TABLE fact_level_event ADD CONSTRAINT ck_event_type CHECK (event_type IN ({allowed}))"))
+            conn.execute(
+                text("ALTER TABLE fact_level_event DROP CONSTRAINT IF EXISTS ck_event_type")
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE fact_level_event ADD CONSTRAINT ck_event_type CHECK (event_type "
+                    f"IN ({allowed}))"
+                )
+            )
         return ["fact_level_event.ck_event_type 加入 PCN"]
     if engine.dialect.name != "sqlite":  # pragma: no cover - 其他方言未支援
         return []
     with engine.begin() as conn:
         sql = conn.execute(
-            text("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'fact_level_event'")
+            text(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'fact_level_event'"
+            )
         ).scalar()
         if not sql or "'PCN'" in sql:
             return []
-        new_sql, n = re.subn(r"event_type IN \([^)]*\)", f"event_type IN ({allowed})", sql, count=1)
+        new_sql, n = re.subn(
+            r"event_type IN \([^)]*\)", f"event_type IN ({allowed})", sql, count=1
+        )
         if not n:
             return []
         indexes = [
             row[0]
             for row in conn.execute(
                 text(
-                    "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'fact_level_event' "
+                    "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = "
+                    "'fact_level_event' "
                     "AND sql IS NOT NULL"
                 )
             )
@@ -254,7 +273,12 @@ def _widen_event_types(engine: Engine) -> list[str]:
         conn.execute(text("PRAGMA foreign_keys=OFF"))
         conn.execute(text("ALTER TABLE fact_level_event RENAME TO fact_level_event__old"))
         conn.execute(text(new_sql))
-        conn.execute(text(f"INSERT INTO fact_level_event ({columns}) SELECT {columns} FROM fact_level_event__old"))
+        conn.execute(
+            text(
+                f"INSERT INTO fact_level_event ({columns}) SELECT {columns} FROM "
+                "fact_level_event__old"
+            )
+        )
         conn.execute(text("DROP TABLE fact_level_event__old"))
         for index_sql in indexes:
             conn.execute(text(index_sql))
@@ -274,13 +298,19 @@ def _backfill_dataset(engine: Engine) -> list[str]:
     with engine.begin() as conn:
         if "import_batch" in tables:
             n = conn.execute(
-                text("UPDATE import_batch SET plant=:p, factory=:f, line_code=:l, dataset=:k WHERE dataset IS NULL"),
+                text(
+                    "UPDATE import_batch SET plant=:p, factory=:f, line_code=:l, dataset=:k WHERE "
+                    "dataset IS NULL"
+                ),
                 {"p": plant, "f": factory, "l": line, "k": key},
             ).rowcount
             if n:
                 applied.append(f"import_batch 既有 {n} 個批次補上資料集 {key}")
         if "check_photo_inspection" in tables:
-            n = conn.execute(text("UPDATE check_photo_inspection SET dataset=:k WHERE dataset IS NULL"), {"k": key}).rowcount
+            n = conn.execute(
+                text("UPDATE check_photo_inspection SET dataset=:k WHERE dataset IS NULL"),
+                {"k": key},
+            ).rowcount
             if n:
                 applied.append(f"check_photo_inspection 既有 {n} 筆補上資料集 {key}")
     return applied

@@ -1,6 +1,7 @@
 """四張措施表（高風險、已改善、製程問題追蹤、客訴問題追蹤）共用的列格式。
 
-欄位：高風險站別｜高風險KPOV｜Level 等級變化(原)｜緊急措施（＋緊急措施時間）｜長期措施（＋改善時間）｜
+欄位：高風險站別｜高風險KPOV｜Level 等級變化(原)｜緊急措施（＋緊急措施時間）
+｜長期措施（＋改善時間）｜
       措施層別｜Level 等級變化(變化後)｜改善時間｜客訴筆數
 
 1019 版起（spec.md v2.0）：
@@ -14,6 +15,7 @@
   - Level(原)      ＝ 改善前等級；Level(變化後) ＝ 改善前 → 改善後
   - 改善時間       ＝ 改善時間欄；沒有時以實際完成時間（未完成以預計代替並標示）
 """
+
 from __future__ import annotations
 
 import datetime as dt
@@ -44,7 +46,9 @@ def events_by_repair(session: Session, batch_id: int) -> dict[int, dict[str, Fac
     """repair_id -> {"DEGRADE": 事件, "IMPROVE": 事件}"""
     out: dict[int, dict[str, FactLevelEvent]] = {}
     for e in session.scalars(
-        select(FactLevelEvent).where(FactLevelEvent.batch_id == batch_id, FactLevelEvent.repair_id.is_not(None))
+        select(FactLevelEvent).where(
+            FactLevelEvent.batch_id == batch_id, FactLevelEvent.repair_id.is_not(None)
+        )
     ):
         out.setdefault(e.repair_id, {})[e.event_type] = e
     return out
@@ -54,7 +58,11 @@ def _change(event: FactLevelEvent | None, now: dt.datetime) -> dict | None:
     if event is None:
         return None
     at = utc(event.effective_at)
-    return {"before": event.level_before, "after": event.level_after, "planned": bool(at and at > now)}
+    return {
+        "before": event.level_before,
+        "after": event.level_after,
+        "planned": bool(at and at > now),
+    }
 
 
 def _measure(text: str | None, at: dt.datetime | None) -> dict:
@@ -94,7 +102,9 @@ def repair_row(
 
 
 def pcn_row(event: FactLevelEvent, state: KpovState | None, *, now: dt.datetime) -> dict:
-    """等級異動總覽的 PCN 列（v2.19）：PCN 切入後偵測度計入等級產生的異動，沒有維修／客訴可開明細。"""
+    """等級異動總覽的 PCN 列（v2.19）：PCN
+    切入後偵測度計入等級產生的異動，沒有維修／客訴可開明細。
+    """
     at = utc(event.effective_at)
     return {
         "station": state.kpov.station if state else None,
@@ -120,20 +130,33 @@ def pcn_row(event: FactLevelEvent, state: KpovState | None, *, now: dt.datetime)
 
 
 def layer_summary(record, prefix: str = "") -> str | None:
-    """8D 區塊的管理解／技術解欄位 -> 「管理解／技術解・KPOV：設計消除、設備攔截；KPIV：防呆防錯」。
+    """8D 區塊的管理解／技術解欄位 -> 「管理解／技術解・KPOV：設計消除、設備攔截；KPIV：防呆防錯」
+    。
 
     客訴與維修共用；維修的 8D 欄位有 d8_ 前綴。欄位有填內容（非空）即視為採用。
     """
+
     def has(field: str) -> bool:
         return bool(getattr(record, prefix + field, None))
 
     tech = []
     if has("tech_ccsc_interception"):
         tech.append("CC/SC：設備攔截")
-    kpov = [label for label, f in (("設計消除", "tech_kpov_design_elimination"), ("設備攔截", "tech_kpov_interception")) if has(f)]
+    kpov = [
+        label
+        for label, f in (
+            ("設計消除", "tech_kpov_design_elimination"),
+            ("設備攔截", "tech_kpov_interception"),
+        )
+        if has(f)
+    ]
     if kpov:
         tech.append(f"KPOV：{'、'.join(kpov)}")
-    kpiv = [label for label, f in (("防呆防錯", "tech_kpiv_foolproof"), ("智能監控", "tech_kpiv_smart")) if has(f)]
+    kpiv = [
+        label
+        for label, f in (("防呆防錯", "tech_kpiv_foolproof"), ("智能監控", "tech_kpiv_smart"))
+        if has(f)
+    ]
     if kpiv:
         tech.append(f"KPIV：{'、'.join(kpiv)}")
     parts = []
@@ -144,7 +167,9 @@ def layer_summary(record, prefix: str = "") -> str | None:
     return "／".join(parts) or None
 
 
-def complaint_row(items: list[FactComplaint], state: KpovState | None, mapped_key: bool, now: dt.datetime) -> dict:
+def complaint_row(
+    items: list[FactComplaint], state: KpovState | None, mapped_key: bool, now: dt.datetime
+) -> dict:
     """同一（設備, KPOV）或（製程單元, 產品KPOV）的客訴合併成一列，內容取最新一筆。"""
     latest = items[-1]
     improved = utc(latest.improvement_effective_at) or utc(latest.done_at)
@@ -165,7 +190,11 @@ def complaint_row(items: list[FactComplaint], state: KpovState | None, mapped_ke
         "longTerm": _measure(latest.improvement, latest.improvement_effective_at),
         "layer": {"summary": layer_summary(latest)},
         "levelChanged": (
-            {"before": latest.level_before, "after": latest.level_after, "planned": improved is None}
+            {
+                "before": latest.level_before,
+                "after": latest.level_after,
+                "planned": improved is None,
+            }
             if latest.level_after is not None
             else None
         ),

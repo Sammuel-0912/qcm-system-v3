@@ -1,0 +1,20 @@
+# 程式風格：PEP 8，以 ruff 檢查與排版。
+#   檢查：ruff check app tests
+#   排版：ruff format app tests
+# 行長上限 99：PEP 8 允許團隊把上限從 79 放寬到 99；中文註解與錯誤訊息多，79 太擠。
+[tool.ruff]
+line-length = 99
+target-version = "py311"
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.ruff.lint]
+# E/W：pycodestyle（PEP 8），F：pyflakes（未使用的 import、未定義名稱等）
+select = ["E", "W", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+# 測試檔：
+#   E402 要先設好環境變數再 import app，import 不在檔案開頭是刻意的
+#   F811 pytest fixture 以 import 帶入、再當參數名稱使用，是 pytest 的標準寫法
+"tests/*" = ["E402", "F811"]

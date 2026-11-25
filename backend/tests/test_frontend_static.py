@@ -1,4 +1,5 @@
 """Windows 安裝版由後端直接提供前端（spec §21，REQ-WIN-02）。"""
+
 from __future__ import annotations
 
 from fastapi import FastAPI
@@ -31,7 +32,7 @@ def test_serves_assets_public_files_and_spa_fallback(tmp_path):
     assert c.get("/fonts/Roboto-msdf.json").json() == {}
     for path in ("/", "/ar/dashboard", "/login"):
         r = c.get(path)
-        assert r.status_code == 200 and 'id=root' in r.text
+        assert r.status_code == 200 and "id=root" in r.text
         assert r.headers["cache-control"] == "no-cache"
 
 
@@ -45,4 +46,4 @@ def test_api_routes_win_and_unknown_api_is_404(tmp_path):
 def test_does_not_serve_files_outside_the_frontend_dir(tmp_path):
     c = _client(tmp_path)
     r = c.get("/..%2Fsecret.txt")
-    assert "no" != r.text and 'id=root' in r.text
+    assert "no" != r.text and "id=root" in r.text

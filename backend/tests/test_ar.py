@@ -1,4 +1,5 @@
 """AR 點檢 API 測試 — ar-integration-spec.md §5 / §6。"""
+
 from __future__ import annotations
 
 import io
@@ -37,7 +38,12 @@ def client():
 
     with TestClient(fastapi_app) as c:
         # 所有 API 都要登入（spec §15）：以最高權限管理者登入
-        assert c.post("/api/v1/auth/login", json={"username": "admin", "password": "admin-pass-1234"}).status_code == 200
+        assert (
+            c.post(
+                "/api/v1/auth/login", json={"username": "admin", "password": "admin-pass-1234"}
+            ).status_code
+            == 200
+        )
         yield c
     close_all_sessions()
     # engine 是模組層級、跨測試檔共用；不清掉的話，最後匯入的批次會成為
@@ -50,7 +56,13 @@ def test_history_includes_pcn_and_plant_wide_ecn(client):
     with V2.open("rb") as fh:
         client.post(
             "/api/v1/import",
-            files={"file": (DATA_NAME, fh, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            files={
+                "file": (
+                    DATA_NAME,
+                    fh,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
         )
     body = client.get("/api/v1/kpov/K00002/OT00420102/history").json()
     kinds = [c["kind"] for c in body["changes"]]
@@ -72,7 +84,13 @@ def test_photo_upload_records_inspection(client):
     with V2.open("rb") as fh:
         client.post(
             "/api/v1/import",
-            files={"file": (DATA_NAME, fh, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            files={
+                "file": (
+                    DATA_NAME,
+                    fh,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
         )
     body = client.get("/api/v1/check-items").json()
     assert "固定絕緣片" in body["stations"]
@@ -87,15 +105,21 @@ def test_photo_upload_records_inspection(client):
         "note": "治具缺角",
     }
     uploaded = client.post(
-        "/api/v1/check-inspections", data=form, files={"file": ("p.jpg", b"\xff\xd8fakejpeg", "image/jpeg")}
+        "/api/v1/check-inspections",
+        data=form,
+        files={"file": ("p.jpg", b"\xff\xd8fakejpeg", "image/jpeg")},
     )
     assert uploaded.status_code == 201, uploaded.text
     photo = uploaded.json()["photoUrl"]
     assert client.get(photo).content == b"\xff\xd8fakejpeg"
 
-    rows = client.get("/api/v1/check-monitor", params={"target": "equip:OT00420112"}).json()["items"]
+    rows = client.get("/api/v1/check-monitor", params={"target": "equip:OT00420112"}).json()[
+        "items"
+    ]
     row = next(r for r in rows if r["id"] == item["id"])
-    assert row["status"] == "warn" and row["lastPhotoUrl"] == photo and row["lastNote"] == "治具缺角"
+    assert (
+        row["status"] == "warn" and row["lastPhotoUrl"] == photo and row["lastNote"] == "治具缺角"
+    )
 
     # 項目不存在 -> 404；格式不符 -> 422，且都不留檔
     bad = client.post(
@@ -104,7 +128,9 @@ def test_photo_upload_records_inspection(client):
         files={"file": ("p.jpg", b"x", "image/jpeg")},
     )
     assert bad.status_code == 404
-    wrong = client.post("/api/v1/check-inspections", data=form, files={"file": ("p.exe", b"x", "x/y")})
+    wrong = client.post(
+        "/api/v1/check-inspections", data=form, files={"file": ("p.exe", b"x", "x/y")}
+    )
     assert wrong.status_code == 422
     from app.config import AR_UPLOAD_DIR
 
@@ -156,14 +182,21 @@ def test_photo_inspection_dashboard(client):
     _import_v3(client)
     station = client.get("/api/v1/check-items").json()["stations"][0]
     item = client.get("/api/v1/check-items", params={"station": station}).json()["items"][0]
-    form = {"equipmentCode": item["equipmentCode"], "kpovNo": item["kpovNo"], "checkContent": item["checkContent"]}
+    form = {
+        "equipmentCode": item["equipmentCode"],
+        "kpovNo": item["kpovNo"],
+        "checkContent": item["checkContent"],
+    }
     ids = []
     for status in ("ok", "warn"):
         res = client.post(
             "/api/v1/check-inspections",
             data={**form, "status": status},
-            # 正常那筆用真的 PNG（匯出時會嵌入縮圖）；異常那筆是讀不出來的假圖（匯出顯示「照片遺失」）
-            files={"file": ("p.png", _png() if status == "ok" else b"\xff\xd8broken", "image/png")},
+            # 正常那筆用真的 PNG（匯出時會嵌入縮圖）；異常那筆是讀不出來的假圖（匯出顯示「照片遺失
+            # 」）
+            files={
+                "file": ("p.png", _png() if status == "ok" else b"\xff\xd8broken", "image/png")
+            },
         )
         assert res.status_code == 201, res.text
         assert res.json()["inspectedAt"].endswith("+00:00")
@@ -179,22 +212,35 @@ def test_photo_inspection_dashboard(client):
         assert client.get(i["photoUrl"]).status_code == 200
 
     # 篩選：設備代碼、時間（帶時區）
-    assert client.get("/api/v1/check-inspections", params={"equipmentCode": "NOPE"}).json()["total"] == 0
+    assert (
+        client.get("/api/v1/check-inspections", params={"equipmentCode": "NOPE"}).json()["total"]
+        == 0
+    )
     future = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=1)).isoformat()
     past = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1)).isoformat()
     assert client.get("/api/v1/check-inspections", params={"start": future}).json()["total"] == 0
-    assert client.get("/api/v1/check-inspections", params={"start": past, "end": future}).json()["total"] == 2
+    assert (
+        client.get("/api/v1/check-inspections", params={"start": past, "end": future}).json()[
+            "total"
+        ]
+        == 2
+    )
     # 點檢結果篩選（v2.17）：正常／異常；列表與匯出都吃這個條件
     warn_only = client.get("/api/v1/check-inspections", params={"status": "warn"}).json()
     assert [i["id"] for i in warn_only["items"]] == [ids[1]]
-    assert [i["id"] for i in client.get("/api/v1/check-inspections", params={"status": "ok"}).json()["items"]] == [ids[0]]
+    assert [
+        i["id"]
+        for i in client.get("/api/v1/check-inspections", params={"status": "ok"}).json()["items"]
+    ] == [ids[0]]
     assert client.get("/api/v1/check-inspections", params={"status": "bad"}).status_code == 422
     exported = client.get("/api/v1/check-inspections/export", params={"status": "ok"})
     assert exported.status_code == 200
     assert openpyxl.load_workbook(io.BytesIO(exported.content)).active.max_row >= 2
 
     # 點檢是「現在」建立的；週日（不生產）跑測試時預設會被排除，所以關掉排除
-    stats = client.get("/api/v1/check-inspections/stats", params={"excludeOffDays": "false"}).json()
+    stats = client.get(
+        "/api/v1/check-inspections/stats", params={"excludeOffDays": "false"}
+    ).json()
     assert stats == [
         {
             "equipmentCode": item["equipmentCode"],
@@ -214,21 +260,40 @@ def test_photo_inspection_dashboard(client):
     saved = client.put(url, json={"emergencyMeasure": "  更換治具後重新點檢  "})
     assert saved.status_code == 200, saved.text
     assert saved.json()["emergencyMeasure"] == "更換治具後重新點檢"
-    assert saved.json()["emergencyMeasureBy"] and saved.json()["emergencyMeasureAt"].endswith("+00:00")
+    assert saved.json()["emergencyMeasureBy"] and saved.json()["emergencyMeasureAt"].endswith(
+        "+00:00"
+    )
     assert saved.json()["note"] == oldest["note"]  # 異常說明不受影響
     listed = {i["id"]: i for i in client.get("/api/v1/check-inspections").json()["items"]}
     assert listed[oldest["id"]]["emergencyMeasure"] == "更換治具後重新點檢"
-    assert client.put("/api/v1/check-inspections/999999/emergency-measure", json={"emergencyMeasure": "x"}).status_code == 404
+    assert (
+        client.put(
+            "/api/v1/check-inspections/999999/emergency-measure", json={"emergencyMeasure": "x"}
+        ).status_code
+        == 404
+    )
     assert client.put(url, json={"emergencyMeasure": "x" * 2001}).status_code == 422
 
-    export = client.get("/api/v1/check-inspections/export", params={"baseUrl": "https://qcm.example.com"})
+    export = client.get(
+        "/api/v1/check-inspections/export", params={"baseUrl": "https://qcm.example.com"}
+    )
     assert export.status_code == 200
     assert "filename*=UTF-8''" in export.headers["content-disposition"]
     assert "x-export-truncated" not in export.headers
     ws = openpyxl.load_workbook(io.BytesIO(export.content)).active
     assert [c.value for c in ws[1]] == [
-        "日期", "班別", "點檢時間（UTC+8）", "站別", "設備代碼", "KPOV 編號",
-        "點檢內容", "點檢結果", "異常說明", "緊急措施", "照片", "原圖連結",
+        "日期",
+        "班別",
+        "點檢時間（UTC+8）",
+        "站別",
+        "設備代碼",
+        "KPOV 編號",
+        "點檢內容",
+        "點檢結果",
+        "異常說明",
+        "緊急措施",
+        "照片",
+        "原圖連結",
     ]
     oldest = items[-1]
     exported = dt.datetime.strptime(ws.cell(2, 3).value, "%Y-%m-%d %H:%M:%S")
@@ -241,8 +306,18 @@ def test_photo_inspection_dashboard(client):
     assert ws.cell(3, 11).value == "照片遺失"
     assert ws.cell(2, 12).hyperlink.target == "https://qcm.example.com" + oldest["photoUrl"]
     # 篩選與列表相同；沒有符合的紀錄回 404；baseUrl 不是 http(s) 回 422
-    assert client.get("/api/v1/check-inspections/export", params={"equipmentCode": "NOPE"}).status_code == 404
-    assert client.get("/api/v1/check-inspections/export", params={"baseUrl": "javascript:x"}).status_code == 422
+    assert (
+        client.get(
+            "/api/v1/check-inspections/export", params={"equipmentCode": "NOPE"}
+        ).status_code
+        == 404
+    )
+    assert (
+        client.get(
+            "/api/v1/check-inspections/export", params={"baseUrl": "javascript:x"}
+        ).status_code
+        == 422
+    )
 
     # 列表帶出目前點檢項目的 KPIV 管控等級
     assert all(i["kpivControlLevel"] == item["kpivControlLevel"] for i in items)
@@ -263,7 +338,13 @@ def test_events_level_after_filter(client):
     with V2.open("rb") as fh:
         client.post(
             "/api/v1/import",
-            files={"file": (DATA_NAME, fh, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            files={
+                "file": (
+                    DATA_NAME,
+                    fh,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
         )
     full = client.get("/api/v1/events", params={"limit": 500}).json()
     counts = full["levelCounts"]
@@ -282,7 +363,13 @@ def test_level_changes_window_kind_and_paging(client):
     with V2.open("rb") as fh:
         client.post(
             "/api/v1/import",
-            files={"file": (DATA_NAME, fh, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            files={
+                "file": (
+                    DATA_NAME,
+                    fh,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
         )
     now = dt.datetime.now(dt.timezone.utc)
     events = client.get("/api/v1/events", params={"limit": 500}).json()["items"]
@@ -294,21 +381,32 @@ def test_level_changes_window_kind_and_paging(client):
 
     def expected(transition: str, days: int) -> int:
         since = now - dt.timedelta(days=days)
-        return sum(1 for e in events if e["transition"] == transition and since <= at(e["effectiveAt"]) <= now)
+        return sum(
+            1
+            for e in events
+            if e["transition"] == transition and since <= at(e["effectiveAt"]) <= now
+        )
 
     year = client.get("/api/v1/level-changes", params={"window": "year"}).json()
-    assert year["counts"] == {"escalated": expected("ESCALATED", 365), "improved": expected("IMPROVED", 365)}
+    assert year["counts"] == {
+        "escalated": expected("ESCALATED", 365),
+        "improved": expected("IMPROVED", 365),
+    }
     assert year["counts"]["escalated"] > 0
     assert {i["transition"] for i in year["items"]} == {"ESCALATED"}
 
-    improved = client.get("/api/v1/level-changes", params={"window": "year", "kind": "improved"}).json()
+    improved = client.get(
+        "/api/v1/level-changes", params={"window": "year", "kind": "improved"}
+    ).json()
     assert {i["transition"] for i in improved["items"]} <= {"IMPROVED"}
     assert all(not i["improvePlanned"] for i in improved["items"])
 
     # 分頁：每頁 2 筆，頁數 = ceil(total / 2)；超出的頁碼收斂到最後一頁
     first = client.get("/api/v1/level-changes", params={"window": "year", "pageSize": 2}).json()
     assert first["pages"] == math.ceil(first["total"] / 2) and len(first["items"]) <= 2
-    last = client.get("/api/v1/level-changes", params={"window": "year", "pageSize": 2, "page": 999}).json()
+    last = client.get(
+        "/api/v1/level-changes", params={"window": "year", "pageSize": 2, "page": 999}
+    ).json()
     assert last["page"] == last["pages"]
     seen = [
         (i["kpovNo"], i["equipmentCode"], i["effectiveAt"])
@@ -331,7 +429,13 @@ def _import_v3(client):
     with V3.open("rb") as fh:
         res = client.post(
             "/api/v1/import",
-            files={"file": (DATA_NAME, fh, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            files={
+                "file": (
+                    DATA_NAME,
+                    fh,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
         )
     assert res.status_code == 200, res.text
     return res.json()
@@ -349,20 +453,37 @@ def test_complaints_list_and_summary(client):
     assert c["complainedAt"].startswith("2026-05-11")
     # 1019 版新增：緊急措施／緊急措施時間；長期措施＝改善措施／改善時間
     assert c["emergencyMeasure"].startswith("1. 已導入使用智能電鎖")
-    assert c["emergencyMeasureAt"].startswith("2026-05-11") and c["emergencyMeasureAt"].endswith("+00:00")
+    assert c["emergencyMeasureAt"].startswith("2026-05-11") and c["emergencyMeasureAt"].endswith(
+        "+00:00"
+    )
     assert c["improvement"] == "鎖付角度DOE優化，得出最佳參數保護"
     assert c["improvementAt"].startswith("2025-12-05")
     # 8D：改善前 Level 3、改善後 Level 1；KPIV 管控等級 E -> A
     d8 = c["eightD"]
     assert (d8["before"]["level"], d8["after"]["level"]) == (3, 1)
     assert (d8["before"]["kpiv"]["level"], d8["after"]["kpiv"]["level"]) == ("E", "A")
-    assert d8["measures"]["owner"] == "劉鎮鑫" and d8["measures"]["doneAt"].startswith("2025-12-05")
+    assert d8["measures"]["owner"] == "劉鎮鑫" and d8["measures"]["doneAt"].startswith(
+        "2025-12-05"
+    )
     # 篩選（spec §17）：客訴沒有機種，第二個篩選為客戶；站別取 KPOV 對應的站別
     assert c["station"] == "鎖銅排" and listing["options"]["groups"] == ["台南廠"]
-    assert client.get("/api/v1/complaints", params={"group": "台南廠", "station": "鎖銅排", "kpov": "K00004"}).json()["total"] == 1
+    assert (
+        client.get(
+            "/api/v1/complaints", params={"group": "台南廠", "station": "鎖銅排", "kpov": "K00004"}
+        ).json()["total"]
+        == 1
+    )
     assert client.get("/api/v1/complaints", params={"station": "鎖後蓋"}).json()["total"] == 0
-    assert client.get("/api/v1/complaints", params={"occurredFrom": "2026-05-11", "occurredTo": "2026-05-11"}).json()["total"] == 1
-    assert client.get("/api/v1/complaints", params={"occurredFrom": "2026-05-12"}).json()["total"] == 0
+    assert (
+        client.get(
+            "/api/v1/complaints", params={"occurredFrom": "2026-05-11", "occurredTo": "2026-05-11"}
+        ).json()["total"]
+        == 1
+    )
+    assert (
+        client.get("/api/v1/complaints", params={"occurredFrom": "2026-05-12"}).json()["total"]
+        == 0
+    )
     # 預計 2025/12/5、實際 2025/12/5：準時完成，不進圓餅
     assert c["due"]["status"] == "ontime" and listing["dueStats"]["overdue"] == 0
     assert client.get(f"/api/v1/complaints/{c['id']}").json()["eightD"] == d8
@@ -370,9 +491,15 @@ def test_complaints_list_and_summary(client):
 
     summary = client.get("/api/v1/complaints/summary").json()
     counts = summary["levelCounts"]
-    assert {k: counts[k] for k in "0123"} == {"0": 0, "1": 1, "2": 0, "3": 0} and counts["total"] == 1
+    assert {k: counts[k] for k in "0123"} == {"0": 0, "1": 1, "2": 0, "3": 0} and counts[
+        "total"
+    ] == 1
     row = summary["items"][0]
-    assert row["mapped"] and (row["station"], row["kpovNo"], row["complaintCount"]) == ("鎖銅排", "K00004", 1)
+    assert row["mapped"] and (row["station"], row["kpovNo"], row["complaintCount"]) == (
+        "鎖銅排",
+        "K00004",
+        1,
+    )
     assert row["levelOrig"]["after"] == 3
     assert (row["levelChanged"]["before"], row["levelChanged"]["after"]) == (3, 1)
     # 措施表：緊急措施＝緊急措施欄；長期措施＝改善措施／改善時間；措施層別讀 Excel（AC、AD 欄有填）
@@ -399,29 +526,46 @@ def test_process_summary_and_repairs_list(client):
     counted = sum(summary["levelCounts"]["current"].values())
     assert counted == summary["levelCounts"]["total"]
     # 對得到 KPOV 的維修都要進到彙總（對不到 KPOV 的不列入）
-    states = {(r["kpovNo"], r["equipmentCode"]) for r in client.get("/api/v1/kpov", params={"pageSize": 500}).json()["items"]}
+    states = {
+        (r["kpovNo"], r["equipmentCode"])
+        for r in client.get("/api/v1/kpov", params={"pageSize": 500}).json()["items"]
+    }
     mapped_total = sum(1 for r in repairs["items"] if (r["kpovNo"], r["equipmentCode"]) in states)
     assert summary["levelCounts"]["total"] == mapped_total == 26
     # 每筆維修一列
     full = client.get("/api/v1/process/summary", params={"pageSize": 50}).json()
     assert full["total"] == 26 and len(full["items"]) == 26
     row = next(r for r in full["items"] if r["repairSerial"] == "ALG25B01310WB")
-    history = client.get(f"/api/v1/kpov/{row['kpovNo']}/{row['equipmentCode']}/history").json()["events"]
+    history = client.get(f"/api/v1/kpov/{row['kpovNo']}/{row['equipmentCode']}/history").json()[
+        "events"
+    ]
     mine = {e["type"]: e for e in history if e["repairSerial"] == "ALG25B01310WB"}
     # Level(原)＝該筆維修的惡化事件前→後；Level(變化後)＝該筆維修的改善事件前→後
     assert (row["levelOrig"]["before"], row["levelOrig"]["after"]) == (
-        mine["DEGRADE"]["levelBefore"], mine["DEGRADE"]["levelAfter"],
+        mine["DEGRADE"]["levelBefore"],
+        mine["DEGRADE"]["levelAfter"],
     )
     assert (row["levelChanged"]["before"], row["levelChanged"]["after"]) == (
-        mine["IMPROVE"]["levelBefore"], mine["IMPROVE"]["levelAfter"],
+        mine["IMPROVE"]["levelBefore"],
+        mine["IMPROVE"]["levelAfter"],
     )
-    # 1019 版：緊急措施＝BM／BN；長期措施＝BR 改善措施／BQ 改善時間；措施層別讀 8D 區塊（AN–AP 有填）
-    assert row["emergency"] == {"text": "下個人工站及總檢加強檢驗(異常處打點)", "at": "2025-11-17T00:00:00+00:00"}
-    assert row["longTerm"] == {"text": "鎖付角度DOE優化，得出最佳參數保護", "at": "2025-11-17T00:00:00+00:00"}
+    # 1019 版：緊急措施＝BM／BN；長期措施＝BR 改善措施／BQ 改善時間；措施層別讀 8D 區塊（AN–AP
+    # 有填）
+    assert row["emergency"] == {
+        "text": "下個人工站及總檢加強檢驗(異常處打點)",
+        "at": "2025-11-17T00:00:00+00:00",
+    }
+    assert row["longTerm"] == {
+        "text": "鎖付角度DOE優化，得出最佳參數保護",
+        "at": "2025-11-17T00:00:00+00:00",
+    }
     assert row["layer"] == {"summary": "技術解・KPOV：設備攔截；KPIV：防呆防錯、智能監控"}
     assert row["complaintCount"] == 0
     detail = client.get(f"/api/v1/repairs/{row['repairId']}").json()
-    assert detail["serialNo"] == "ALG25B01310WB" and detail["emergencyMeasure"] == row["emergency"]["text"]
+    assert (
+        detail["serialNo"] == "ALG25B01310WB"
+        and detail["emergencyMeasure"] == row["emergency"]["text"]
+    )
     assert (detail["eightD"]["before"]["level"], detail["eightD"]["after"]["level"]) == (2, 0)
     assert detail["eightD"]["measures"]["owner"] == "肖華陽"
     assert client.get("/api/v1/repairs/999999").status_code == 404
@@ -433,10 +577,17 @@ def test_layer_is_read_only_from_excel(client):
     _import_v3(client)
     gone = client.put(
         "/api/v1/emergency-measures",
-        json={"repairSerial": "x", "kpovNo": "K00004", "equipmentCode": "OT00420118", "solutionType": "management"},
+        json={
+            "repairSerial": "x",
+            "kpovNo": "K00004",
+            "equipmentCode": "OT00420118",
+            "solutionType": "management",
+        },
     )
     assert gone.status_code in (404, 405)
-    changes = client.get("/api/v1/level-changes", params={"window": "year", "kind": "escalated"}).json()
+    changes = client.get(
+        "/api/v1/level-changes", params={"window": "year", "kind": "escalated"}
+    ).json()
     assert changes["items"]
     for row in changes["items"]:
         assert set(row["layer"]) == {"summary"}
@@ -459,7 +610,9 @@ def test_station_risk_counts(client):
         for r in repairs
         if r["testedAt"] and since <= dt.datetime.fromisoformat(r["testedAt"]) <= now
     )
-    assert {code: v["repairs"] for code, v in year["stations"].items() if v["repairs"]} == dict(expected)
+    assert {code: v["repairs"] for code, v in year["stations"].items() if v["repairs"]} == dict(
+        expected
+    )
     # 1019 版客訴報表只有序號 1（OT00420118），沒有未對應站別的客訴
     assert year["stations"]["OT00420118"]["complaints"] == 1
     assert year["unmappedComplaints"] == 0
@@ -508,13 +661,17 @@ def test_station_level_charts(client):
         drawn = sum(by_code[code]["repairs"].values())
         assert drawn <= r["repairs"]
     total_repairs = sum(sum(s["repairs"].values()) for s in events["stations"])
-    assert total_repairs + events["unknownLevel"]["repairs"] == sum(r["repairs"] for r in risk["stations"].values())
+    assert total_repairs + events["unknownLevel"]["repairs"] == sum(
+        r["repairs"] for r in risk["stations"].values()
+    )
     # 序號 1 的客訴：OT00420118、改善前 Level 3
     assert by_code["OT00420118"]["complaints"]["3"] == 1
     assert events["unmappedComplaints"] == 0
 
     # 篩選：只看 OP 站時不會出現 CTP 設備
-    op = client.get("/api/v1/station-levels/events", params={"window": "year", "attribute": "OP"}).json()
+    op = client.get(
+        "/api/v1/station-levels/events", params={"window": "year", "attribute": "OP"}
+    ).json()
     assert op["stations"] and all(s["equipmentCode"].startswith("A") for s in op["stations"])
     day = client.get("/api/v1/station-levels/events", params={"window": "day"}).json()
     assert all(not any(s["repairs"].values()) for s in day["stations"])
@@ -522,7 +679,9 @@ def test_station_level_charts(client):
 
 @pytest.mark.skipif(not V3.exists(), reason="數據庫-1019.xlsx 不存在")
 def test_window_filters_quadrant_and_tracking(client):
-    """期間篩選連動：象限圖母體為全部 KPOV，start＝期間第一天當時的分佈；客訴、製程追蹤依日期篩選。"""
+    """期間篩選連動：象限圖母體為全部 KPOV，
+    start＝期間第一天當時的分佈；客訴、製程追蹤依日期篩選。
+    """
     import collections
     import datetime as dt
 
@@ -537,7 +696,8 @@ def test_window_filters_quadrant_and_tracking(client):
     assert full["scope"]["total"] == 331
     assert full["start"] is None
 
-    # 有等級事件的 KPOV（維修或計入等級的 PCN，v2.19）：以 history 逐筆推算「某時點」的 Level，作為期初分佈的獨立對照
+    # 有等級事件的 KPOV（維修或計入等級的 PCN，v2.19）：以 history 逐筆推算「某時點」的 Level，
+    # 作為期初分佈的獨立對照
     repairs = client.get("/api/v1/repairs", params={"pageSize": 50}).json()["items"]
     pcn_keys = {
         (c["kpovNo"], c["equipmentCode"])
@@ -545,14 +705,20 @@ def test_window_filters_quadrant_and_tracking(client):
         if c.get("kpovNo") and c.get("equipmentCode")
     }
     histories = []
-    for key in {(r["kpovNo"], r["equipmentCode"]) for r in repairs if r["kpovNo"] and r["equipmentCode"]} | pcn_keys:
+    for key in {
+        (r["kpovNo"], r["equipmentCode"]) for r in repairs if r["kpovNo"] and r["equipmentCode"]
+    } | pcn_keys:
         res = client.get(f"/api/v1/kpov/{key[0]}/{key[1]}/history")
         if res.status_code != 200:
             continue
         h = res.json()
         steps = [(at(e["effectiveAt"]), 1, e["levelAfter"]) for e in h["events"]]
         # PCN 與維修同時刻時 PCN 在前（rank 0）
-        steps += [(at(c["effectiveAt"]), 0, c["counted"]["levelAfter"]) for c in h["changes"] if c.get("counted")]
+        steps += [
+            (at(c["effectiveAt"]), 0, c["counted"]["levelAfter"])
+            for c in h["changes"]
+            if c.get("counted")
+        ]
         if steps:
             h["steps"] = sorted(steps, key=lambda t: (t[0], t[1]))
             histories.append(h)
@@ -570,7 +736,9 @@ def test_window_filters_quadrant_and_tracking(client):
         assert q["scope"] == full["scope"], window
         assert q["start"]["total"] == 331, window
         since = now - dt.timedelta(days=days)
-        expected = collections.Counter({f"level{i}": full["baseline"][f"level{i}"] for i in range(4)})
+        expected = collections.Counter(
+            {f"level{i}": full["baseline"][f"level{i}"] for i in range(4)}
+        )
         for h in histories:
             expected[f"level{h['baseline']['level']}"] -= 1
             expected[f"level{level_at(h, since)}"] += 1
@@ -578,14 +746,23 @@ def test_window_filters_quadrant_and_tracking(client):
 
     # Level 明細與象限圖同一母體：帶不帶 window 都是全部 KPOV
     assert client.get("/api/v1/kpov", params={"pageSize": 500}).json()["total"] == 331
-    assert client.get("/api/v1/kpov", params={"window": "day", "pageSize": 500}).json()["total"] == 331
+    assert (
+        client.get("/api/v1/kpov", params={"window": "day", "pageSize": 500}).json()["total"]
+        == 331
+    )
 
     # 客訴、製程追蹤依日期篩選
     c_all = client.get("/api/v1/complaints/summary").json()
     c_day = client.get("/api/v1/complaints/summary", params={"window": "day"}).json()
-    assert c_all["levelCounts"]["total"] == 1 and c_day["levelCounts"]["total"] == 0 and c_day["total"] == 0
+    assert (
+        c_all["levelCounts"]["total"] == 1
+        and c_day["levelCounts"]["total"] == 0
+        and c_day["total"] == 0
+    )
     p_all = client.get("/api/v1/process/summary").json()
-    p_month = client.get("/api/v1/process/summary", params={"window": "month", "pageSize": 50}).json()
+    p_month = client.get(
+        "/api/v1/process/summary", params={"window": "month", "pageSize": 50}
+    ).json()
     month_since = now - dt.timedelta(days=30)
     assert all(month_since <= at(r["occurredAt"]) for r in p_month["items"])
     assert p_month["total"] < p_all["total"]
@@ -594,7 +771,9 @@ def test_window_filters_quadrant_and_tracking(client):
 
 @pytest.mark.skipif(not DATA.exists(), reason="數據庫-1019.xlsx 不存在")
 def test_check_items_1019_control_level_and_once_per_shift(client):
-    """1019 版高風險項點檢：KPIV(x) 點檢內容與管控等級；「開線/班」每班只算 1 格，巡檢 2h 維持多格。"""
+    """1019 版高風險項點檢：KPIV(x) 點檢內容與管控等級；「開線/班」每班只算 1 格，巡檢 2h
+    維持多格。
+    """
     report = _import_v3(client)["report"]
     assert report["rowCounts"]["checkItems"] == 10
     items = client.get("/api/v1/check-monitor").json()["items"]
@@ -622,19 +801,35 @@ def test_dashboard_hides_records_of_retired_items(client):
         s.add_all(
             [
                 CheckPhotoInspection(
-                    equipment_code=item["equipmentCode"], kpov_no=item["kpovNo"], check_content=item["checkContent"],
-                    status="ok", photo_url="/api/ar/uploads/checks/new.png", dataset="WJ1-DCS-PM1",
+                    equipment_code=item["equipmentCode"],
+                    kpov_no=item["kpovNo"],
+                    check_content=item["checkContent"],
+                    status="ok",
+                    photo_url="/api/ar/uploads/checks/new.png",
+                    dataset="WJ1-DCS-PM1",
                 ),
                 CheckPhotoInspection(
-                    equipment_code=item["equipmentCode"], kpov_no=item["kpovNo"], check_content="生產時是否有進行數量管控",
-                    status="ok", photo_url="/api/ar/uploads/checks/old.png", dataset="WJ1-DCS-PM1",
+                    equipment_code=item["equipmentCode"],
+                    kpov_no=item["kpovNo"],
+                    check_content="生產時是否有進行數量管控",
+                    status="ok",
+                    photo_url="/api/ar/uploads/checks/old.png",
+                    dataset="WJ1-DCS-PM1",
                 ),
             ]
         )
         s.commit()
     listed = client.get("/api/v1/check-inspections").json()
     assert listed["total"] == 1 and listed["items"][0]["checkContent"] == item["checkContent"]
-    assert sum(r["total"] for r in client.get("/api/v1/check-inspections/stats", params={"excludeOffDays": "false"}).json()) == 1
+    assert (
+        sum(
+            r["total"]
+            for r in client.get(
+                "/api/v1/check-inspections/stats", params={"excludeOffDays": "false"}
+            ).json()
+        )
+        == 1
+    )
 
 
 @pytest.mark.skipif(not DATA.exists(), reason="數據庫-1019.xlsx 不存在")
@@ -647,7 +842,9 @@ def test_improvement_never_precedes_its_own_defect(client):
     mine = [e for e in history["events"] if e["repairSerial"] == "IOW26A00347W0"]
     degrade = next(e for e in mine if e["type"] == "DEGRADE")
     improve = next(e for e in mine if e["type"] == "IMPROVE")
-    assert dt.datetime.fromisoformat(improve["effectiveAt"]) >= dt.datetime.fromisoformat(degrade["effectiveAt"])
+    assert dt.datetime.fromisoformat(improve["effectiveAt"]) >= dt.datetime.fromisoformat(
+        degrade["effectiveAt"]
+    )
     # 前後等級要接得起來：改善前＝惡化後
     assert improve["levelBefore"] == degrade["levelAfter"] == 3 and improve["levelAfter"] == 0
     assert history["current"]["level"] == 0

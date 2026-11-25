@@ -1,11 +1,13 @@
 """請求層的權限依賴（spec §15 RBAC）。
 
-- `current_user`：從 httpOnly cookie 的 JWT 取得登入者；未登入、權杖無效、帳號停用或 token_version 不符一律 401。
+- `current_user`：從 httpOnly cookie 的 JWT 取得登入者；未登入、權杖無效、帳號停用或 token_version
+不符一律 401。
 - `require_admin`：最高權限管理者或廠管理者。
 - `current_scope`：本次請求要看的資料集（一條線）與其生效批次。
   前端以 header `X-QCM-Dataset: WJ1-DCS-PM1` 指定；未指定時用使用者可看的第一個資料集。
   非 super_admin 指定別廠的資料集回 403；該資料集還沒有資料回 404。
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -49,7 +51,11 @@ def require_super(user: User = Depends(current_user)) -> User:
 
 def visible_batches(session: Session, user: User) -> list[ImportBatch]:
     """使用者看得到的各資料集生效批次。"""
-    return [b for b in active_datasets(session) if b.plant and A.can_view_plant(user.role, user.plant, b.plant)]
+    return [
+        b
+        for b in active_datasets(session)
+        if b.plant and A.can_view_plant(user.role, user.plant, b.plant)
+    ]
 
 
 @dataclass
@@ -65,7 +71,8 @@ def current_scope(
     x_qcm_dataset: str | None = Header(None, alias=DATASET_HEADER),
     dataset: str | None = Query(None, include_in_schema=False),
 ) -> Scope:
-    # 一般 API 用 header；瀏覽器直接下載（<a href> 匯出 Excel）帶不了 header，改用 ?dataset=，權限檢查相同
+    # 一般 API 用 header；瀏覽器直接下載（<a href> 匯出 Excel）帶不了 header，改用 ?dataset=，
+    # 權限檢查相同
     batches = visible_batches(session, user)
     wanted = (x_qcm_dataset or dataset or "").strip().upper()
     if wanted:

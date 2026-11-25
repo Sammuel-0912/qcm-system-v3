@@ -1,4 +1,5 @@
 """總覽廣播（spec §16）：Level 3 個數變化、當班點檢次數、等級提升的站別。"""
+
 from __future__ import annotations
 
 import pytest
@@ -54,10 +55,18 @@ def test_broadcast_alerts_only_list_items_needing_attention(app_ctx):
     assert _import(su, V1019, "WJ1-DCS-PM1-數據庫-1019.xlsx").status_code == 200
     item = su.get("/api/v1/check-monitor").json()["items"][0]
     with SessionLocal() as s:  # 當班第一個時段點檢異常
-        s.add(CheckPhotoInspection(equipment_code=item["equipmentCode"], kpov_no=item["kpovNo"],
-                                   check_content=item["checkContent"], status="warn", photo_url="/x.png",
-                                   inspected_at=dt.datetime.fromisoformat(item["slots"][0]["start"]) + dt.timedelta(minutes=1),
-                                   dataset="WJ1-DCS-PM1"))
+        s.add(
+            CheckPhotoInspection(
+                equipment_code=item["equipmentCode"],
+                kpov_no=item["kpovNo"],
+                check_content=item["checkContent"],
+                status="warn",
+                photo_url="/x.png",
+                inspected_at=dt.datetime.fromisoformat(item["slots"][0]["start"])
+                + dt.timedelta(minutes=1),
+                dataset="WJ1-DCS-PM1",
+            )
+        )
         s.commit()
 
     b = su.get("/api/v1/broadcast", params={"window": "year"}).json()
@@ -68,7 +77,9 @@ def test_broadcast_alerts_only_list_items_needing_attention(app_ctx):
     assert set(by_kind) <= {"missed", "warn", "escalatedL3", "level3New"}
 
     warn = by_kind["warn"]
-    assert [(a["equipmentCode"], a["text"], a["count"]) for a in warn] == [(item["equipmentCode"], item["checkContent"], 1)]
+    assert [(a["equipmentCode"], a["text"], a["count"]) for a in warn] == [
+        (item["equipmentCode"], item["checkContent"], 1)
+    ]
     missed = sum(1 for r in m for slot in r["slots"] if slot["state"] == "missed")
     assert sum(a["count"] for a in by_kind.get("missed", [])) == missed
 

@@ -1,4 +1,5 @@
 """spec.md §2.4 驗證表格逐列測試 + §3.6 異動判定。"""
+
 from __future__ import annotations
 
 import pytest
@@ -42,8 +43,8 @@ def test_missing_scores_are_unrated(small_y, big_y):
 @pytest.mark.parametrize(
     "before,after,expected",
     [
-        (1, 2, "ESCALATED"),   # spec.md §3.5 K00004 的 DEGRADE
-        (2, 0, "IMPROVED"),    # spec.md §3.5 K00004 的 IMPROVE
+        (1, 2, "ESCALATED"),  # spec.md §3.5 K00004 的 DEGRADE
+        (2, 0, "IMPROVED"),  # spec.md §3.5 K00004 的 IMPROVE
         (0, 3, "ESCALATED"),
         (3, 3, "UNCHANGED"),
         (1, 1, "UNCHANGED"),

@@ -1,4 +1,5 @@
-"""產線設定（v2.25 第二階段，spec §30）：每個資料集（一條線）各自的班別、點檢起算日、不生產星期、站別顯示。
+"""產線設定（v2.25 第二階段，spec §30）：每個資料集（一條線）各自的班別、點檢起算日、不生產星期、
+站別顯示。
 
 - 沒有存過設定的線用系統預設：班別＝config.CHECK_SHIFTS、起算日＝QCM_CHECK_MISSED_FROM、
   不生產星期＝QCM_CHECK_OFF_WEEKDAYS；站名＝KPOV 庫站名、順序＝KPOV 庫列序。
@@ -7,6 +8,7 @@
   沒有版本或那天早於第一版時用系統預設班別。
 - 時區仍是整個系統一個值（QCM_SITE_UTC_OFFSET）：完成期限、匯入點檢數量等都依它換算廠區日期。
 """
+
 from __future__ import annotations
 
 import datetime as dt
@@ -37,11 +39,17 @@ class Shift:
         return f"{self.start_minute // 60:02d}:{self.start_minute % 60:02d}"
 
     def as_dict(self) -> dict:
-        return {"name": self.name, "start": self.start_text, "hours": self.hours, "exportName": self.export_name}
+        return {
+            "name": self.name,
+            "start": self.start_text,
+            "hours": self.hours,
+            "exportName": self.export_name,
+        }
 
 
 DEFAULT_SHIFTS: tuple[Shift, ...] = tuple(
-    Shift(name, hour * 60, float(length), DEFAULT_EXPORT_NAMES.get(name, name)) for name, hour, length in CHECK_SHIFTS
+    Shift(name, hour * 60, float(length), DEFAULT_EXPORT_NAMES.get(name, name))
+    for name, hour, length in CHECK_SHIFTS
 )
 
 # PM1 現場確認的站名與站序（原本寫死在前端 layoutConfig.ts）；存過設定後以存的為準
@@ -172,7 +180,9 @@ def get_settings(session: Session, dataset: str | None) -> SiteSettings:
 
 
 def order_stations(stations: list[dict], settings: SiteSettings) -> list[dict]:
-    """stations 已是 KPOV 庫列序；套用存過的順序（沒列到的站排在後面，維持原順序）或 PM1 預設對調。"""
+    """stations 已是 KPOV 庫列序；
+    套用存過的順序（沒列到的站排在後面，維持原順序）或 PM1 預設對調。
+    """
     out = list(stations)
     if settings.station_order:
         rank = {code: i for i, code in enumerate(settings.station_order)}

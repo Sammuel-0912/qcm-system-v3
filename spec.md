@@ -1687,3 +1687,6 @@ Cloudflare：`wrangler secret put`（`cloudflare/src/index.ts` 有設定才傳�
   `backend/app/security_headers.py`（API 與 Windows 本機版的前端靜態檔）、`frontend/security-headers.conf`（VM／Zeabur 的 nginx，
   每個有 `add_header` 的 location 都要 include）、`frontend/public/_headers`（Cloudflare 靜態資產）。nginx 的 `/api/` 不重複加，由後端帶。
 - **REQ-SEC-04** CSP 先以 Report-Only 觀察；各頁（含拍照點檢）確認瀏覽器 console 沒有違規後，再把標頭名稱改為 `Content-Security-Policy` 正式生效。
+- **REQ-SEC-05** 後端程式風格依 PEP 8，以 ruff 檢查與排版（`backend/pyproject.toml`）：行長上限 99（PEP 8 允許團隊放寬到 99；
+  ruff 以顯示寬度計算，中文字算 2）、啟用 E／W（pycodestyle）與 F（pyflakes）。提交前執行 `ruff check app tests` 與 `ruff format app tests`，
+  兩者都要通過。

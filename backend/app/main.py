@@ -36,16 +36,25 @@ app.include_router(auth_router)
 app.include_router(router)
 app.include_router(settings_router)
 
-# 上傳檔（拍照點檢照片；舊的 AR 設備圖檔仍在儲存區）。掛在 /api/ar/uploads 之下，前端的 /api/ 轉發規則
-# 即可涵蓋（nginx 或 Cloudflare Worker）。檔案實際存在本機磁碟或 R2，由儲存層讀出（services/storage.py）。
+
+# 上傳檔（拍照點檢照片；舊的 AR 設備圖檔仍在儲存區）。掛在 /api/ar/uploads 之下，前端的 /api/
+# 轉發規則
+# 即可涵蓋（nginx 或 Cloudflare Worker）。檔案實際存在本機磁碟或 R2，
+# 由儲存層讀出（services/storage.py）。
 # 需要登入；拍照點檢照片只給有該廠權限的人看，其餘上傳檔只給最高權限管理者。
 @app.get(AR_UPLOAD_URL_PREFIX + "/{key:path}")
-def get_upload(key: str, user: User = Depends(current_user), session: Session = Depends(get_session)) -> Response:
+def get_upload(
+    key: str, user: User = Depends(current_user), session: Session = Depends(get_session)
+) -> Response:
     if not valid_key(key):
         raise HTTPException(status_code=404, detail="找不到檔案")
-    record = session.scalar(select(CheckPhotoInspection).where(CheckPhotoInspection.photo_url == url_for(key)))
+    record = session.scalar(
+        select(CheckPhotoInspection).where(CheckPhotoInspection.photo_url == url_for(key))
+    )
     if record is not None:
-        allowed = bool(record.dataset) and can_view_plant(user.role, user.plant, dataset_plant(record.dataset))
+        allowed = bool(record.dataset) and can_view_plant(
+            user.role, user.plant, dataset_plant(record.dataset)
+        )
     else:
         allowed = user.role == ROLE_SUPER
     if not allowed:
@@ -54,7 +63,9 @@ def get_upload(key: str, user: User = Depends(current_user), session: Session = 
     if data is None:
         raise HTTPException(status_code=404, detail="找不到檔案")
     # 需登入才能看：不讓瀏覽器快取（登出或帳號停用後，共用電腦上不能再從快取看到照片）
-    return Response(data, media_type=content_type_for(key), headers={"Cache-Control": "private, no-store"})
+    return Response(
+        data, media_type=content_type_for(key), headers={"Cache-Control": "private, no-store"}
+    )
 
 
 @app.on_event("startup")

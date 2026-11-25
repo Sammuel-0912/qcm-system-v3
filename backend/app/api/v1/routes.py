@@ -1,4 +1,5 @@
 """API 端點 — spec.md §7。"""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -69,7 +70,6 @@ from ...services.level import LEVEL_COLORS, LEVEL_DESCRIPTIONS
 from ...services.lifecycle import VIEWS, build_states
 from ...services.query import (
     CHANGE_WINDOWS,
-    active_batch,
     apply_filters,
     quadrant_payload,
     trend_payload,
@@ -100,8 +100,7 @@ def _batch_info(batch: ImportBatch) -> dict:
 
 
 @router.get("/filters")
-def get_filters(scope: Scope = Depends(current_scope),
-    session: Session = Depends(get_session)):
+def get_filters(scope: Scope = Depends(current_scope), session: Session = Depends(get_session)):
     batch = scope.batch
     states = build_states(session, batch.id)
 
@@ -132,17 +131,22 @@ def get_filters(scope: Scope = Depends(current_scope),
     lines = sorted(
         {
             row.line
-            for row in session.scalars(select(DimEquipment).where(DimEquipment.batch_id == batch.id))
+            for row in session.scalars(
+                select(DimEquipment).where(DimEquipment.batch_id == batch.id)
+            )
             if row.line
         }
     )
     return {
-        "stations": sorted(stations.values(), key=lambda s: (s["attribute"] or "", s["code"] or "")),
+        "stations": sorted(
+            stations.values(), key=lambda s: (s["attribute"] or "", s["code"] or "")
+        ),
         "attributes": sorted({s.kpov.attribute1 or "UNKNOWN" for s in states}),
         "lines": [{"code": line, "label": line} for line in lines],
         "batch": _batch_info(batch),
         "levelMeta": [
-            {"level": level, "color": LEVEL_COLORS[level], **LEVEL_DESCRIPTIONS[level]} for level in range(4)
+            {"level": level, "color": LEVEL_COLORS[level], **LEVEL_DESCRIPTIONS[level]}
+            for level in range(4)
         ],
     }
 
@@ -158,14 +162,24 @@ def get_quadrant(
     scope: Scope = Depends(current_scope),
     session: Session = Depends(get_session),
 ):
-    """象限圖。母體一律為全部 KPOV；給 window 時另回 start＝期間第一天當時的 Level 分佈（期初 → 現在）。"""
+    """象限圖。母體一律為全部 KPOV；給 window 時另回 start＝期間第一天當時的 Level 分佈（期初 →
+    現在）。
+    """
     _check_view(view)
     batch = scope.batch
     states = build_states(session, batch.id)
     bounds = window_bounds(window)
     start_states = build_states(session, batch.id, as_of=bounds[0]) if bounds else None
     payload = quadrant_payload(
-        session, batch.id, states, station, line, view, attribute, target, start_states=start_states
+        session,
+        batch.id,
+        states,
+        station,
+        line,
+        view,
+        attribute,
+        target,
+        start_states=start_states,
     )
     payload["batch"] = _batch_info(batch)
     return payload
@@ -214,7 +228,9 @@ def list_kpov(
 
     # 三個欄位都要防 None：OP 站的 equipment_code 為空，部分列的 station 也可能缺，
     # 混入 None 會讓 sort 在比對時丟 TypeError。
-    scoped.sort(key=lambda s: (s.kpov.station or "", s.kpov.kpov_no or "", s.kpov.equipment_code or ""))
+    scoped.sort(
+        key=lambda s: (s.kpov.station or "", s.kpov.kpov_no or "", s.kpov.equipment_code or "")
+    )
     total = len(scoped)
     start = (page - 1) * page_size
     window = scoped[start : start + page_size]
@@ -251,12 +267,21 @@ def list_kpov(
 
 
 @router.get("/kpov/{kpov_no}/{equipment_code}/history")
-def kpov_history(kpov_no: str, equipment_code: str, scope: Scope = Depends(current_scope),
-    session: Session = Depends(get_session)):
+def kpov_history(
+    kpov_no: str,
+    equipment_code: str,
+    scope: Scope = Depends(current_scope),
+    session: Session = Depends(get_session),
+):
     batch = scope.batch
     states = build_states(session, batch.id)
     match = next(
-        (s for s in states if s.kpov.kpov_no == kpov_no and s.kpov.equipment_code == equipment_code), None
+        (
+            s
+            for s in states
+            if s.kpov.kpov_no == kpov_no and s.kpov.equipment_code == equipment_code
+        ),
+        None,
     )
     if match is None:
         raise HTTPException(status_code=404, detail="找不到該 KPOV × 設備組合")
@@ -293,7 +318,9 @@ def kpov_history(kpov_no: str, equipment_code: str, scope: Scope = Depends(curre
         "equipmentCode": match.kpov.equipment_code,
         "station": match.kpov.station,
         # 現場名稱（v2.25）：資料集有指定才與 station 不同，時間軸以小字附註
-        "displayName": get_settings(session, batch.dataset).station_names.get(match.kpov.equipment_code or "")
+        "displayName": get_settings(session, batch.dataset).station_names.get(
+            match.kpov.equipment_code or ""
+        )
         or match.kpov.station,
         "attribute": match.kpov.attribute1,
         "targetId": match.target_id,
@@ -311,7 +338,10 @@ def kpov_history(kpov_no: str, equipment_code: str, scope: Scope = Depends(curre
                 "levelAfter": e.level_after,
                 "smallY": {"method": e.small_y_method_after, "score": e.small_y_score_after},
                 "bigY": {"method": e.big_y_method_after, "score": e.big_y_score_after},
-                "smallYBefore": {"method": e.small_y_method_before, "score": e.small_y_score_before},
+                "smallYBefore": {
+                    "method": e.small_y_method_before,
+                    "score": e.small_y_score_before,
+                },
                 "bigYBefore": {"method": e.big_y_method_before, "score": e.big_y_score_before},
                 "defectDesc": e.defect_desc,
                 "improvement": e.improvement,
@@ -333,7 +363,8 @@ def _change_records(session: Session, batch_id: int, kpov, events=()) -> list[di
     v2.19 起 PCN 的切入後偵測度計入等級：對應的等級事件（note = "PCN#<id>"）放在 counted，
     帶出系統串接後的前後等級；ECN 仍只供顯示。
 
-    PCN 以 (KPOV 編號, 設備ID) 對應，沒有設備ID 時以 (KPOV 編號, 站別)；ECN 若影響站別與設備ID 皆為 NA 視為全廠，
+    PCN 以 (KPOV 編號, 設備ID) 對應，沒有設備ID 時以 (KPOV 編號, 站別)；ECN 若影響站別與設備ID
+    皆為 NA 視為全廠，
     否則依設備ID 或站別對應。
     """
     records = session.scalars(
@@ -383,7 +414,9 @@ def _change_records(session: Session, batch_id: int, kpov, events=()) -> list[di
 
 
 def _counted_pcn(event: FactLevelEvent | None) -> dict | None:
-    """PCN 計入等級後的結果：前 = 當時系統的等級（基準或之前的維修／PCN），後 = 切入後偵測度算出的等級。"""
+    """PCN 計入等級後的結果：前 = 當時系統的等級（基準或之前的維修／PCN），後 =
+    切入後偵測度算出的等級。
+    """
     if event is None:
         return None
     return {
@@ -414,9 +447,15 @@ def get_check_monitor(
         scoped, _ = apply_filters(session, batch.id, states, station, line, attribute, target)
         codes = {s.kpov.equipment_code for s in scoped if s.kpov.equipment_code}
     settings = get_settings(session, scope.dataset)
-    rows = monitor_rows(session, check_items(session, batch.id, codes), dataset=scope.dataset, settings=settings)
+    rows = monitor_rows(
+        session, check_items(session, batch.id, codes), dataset=scope.dataset, settings=settings
+    )
     rows.sort(key=lambda r: (r["station"] or "", r["kpovNo"] or "", r["checkContent"] or ""))
-    return {"items": rows, "summary": summarize_rows(rows), "shift": shift_payload(settings=settings)}
+    return {
+        "items": rows,
+        "summary": summarize_rows(rows),
+        "shift": shift_payload(settings=settings),
+    }
 
 
 @router.get("/events")
@@ -459,7 +498,11 @@ def list_events(
             continue
         if len(items) >= limit:
             continue
-        effective = e.effective_at if e.effective_at.tzinfo else e.effective_at.replace(tzinfo=dt.timezone.utc)
+        effective = (
+            e.effective_at
+            if e.effective_at.tzinfo
+            else e.effective_at.replace(tzinfo=dt.timezone.utc)
+        )
         kpov = names.get(key)
         items.append(
             {
@@ -483,7 +526,11 @@ def list_events(
     escalated_open = sum(1 for s in scoped if s.is_escalated_open)
     improved = sum(1 for s in scoped if s.is_improved)
     return {
-        "summary": {"escalatedOpen": escalated_open, "improved": improved, "totalEvents": len(items)},
+        "summary": {
+            "escalatedOpen": escalated_open,
+            "improved": improved,
+            "totalEvents": len(items),
+        },
         "levelCounts": level_counts,
         "items": items,
     }
@@ -536,7 +583,8 @@ def list_level_changes(
         if (e.kpov_no, e.equipment_code) in allowed and since <= utc(e.effective_at) <= now
     ]
     counts = {
-        key: sum(1 for e in in_window if e.transition == transition) for key, transition in CHANGE_KINDS_UI.items()
+        key: sum(1 for e in in_window if e.transition == transition)
+        for key, transition in CHANGE_KINDS_UI.items()
     }
     selected = [e for e in in_window if e.transition == CHANGE_KINDS_UI[kind]]
 
@@ -602,7 +650,8 @@ def get_broadcast(
     - level3：Level 3 個數，期初（期間第一天）→ 現在，與象限圖同一套算法
     - inspection：當班（白班／夜班）的點檢次數：已點檢／應點檢、其中異常
     - escalations：期間內等級提升的站別（ESCALATED 事件，依不良發生時間）
-    - alerts：跑馬燈只列需要關注的項目（v2.7）：當班漏點檢、當班點檢異常、期間內升到 Level 3、期間內新增的 Level 3
+    - alerts：跑馬燈只列需要關注的項目（v2.7）：當班漏點檢、當班點檢異常、期間內升到 Level 3、
+    期間內新增的 Level 3
     """
     batch = scope.batch
     now = dt.datetime.now(dt.timezone.utc)
@@ -613,14 +662,19 @@ def get_broadcast(
     level3_start = sum(1 for s in start_states if s.level_for("current") == 3)
 
     settings = get_settings(session, scope.dataset)
-    rows = monitor_rows(session, check_items(session, batch.id), now=now, dataset=scope.dataset, settings=settings)
+    rows = monitor_rows(
+        session, check_items(session, batch.id), now=now, dataset=scope.dataset, settings=settings
+    )
     slots = [slot for row in rows for slot in row["slots"]]
     shift = shift_payload(now, settings)
 
     kpovs = {(s.kpov.kpov_no, s.kpov.equipment_code): s.kpov for s in states}
     events = session.scalars(
         select(FactLevelEvent)
-        .where(FactLevelEvent.batch_id == batch.id, FactLevelEvent.transition == CHANGE_KINDS_UI["escalated"])
+        .where(
+            FactLevelEvent.batch_id == batch.id,
+            FactLevelEvent.transition == CHANGE_KINDS_UI["escalated"],
+        )
         .order_by(FactLevelEvent.effective_at.desc(), FactLevelEvent.id.desc())
     ).all()
     escalations = []
@@ -646,23 +700,51 @@ def get_broadcast(
         for kind, state in (("missed", SLOT_MISSED), ("warn", SLOT_WARN)):
             count = sum(1 for slot in row["slots"] if slot["state"] == state)
             if count:
-                alerts.append({"kind": kind, "station": row["station"], "equipmentCode": row["equipmentCode"],
-                               "kpovNo": row["kpovNo"], "text": row["checkContent"], "count": count})
+                alerts.append(
+                    {
+                        "kind": kind,
+                        "station": row["station"],
+                        "equipmentCode": row["equipmentCode"],
+                        "kpovNo": row["kpovNo"],
+                        "text": row["checkContent"],
+                        "count": count,
+                    }
+                )
     # 升到 Level 3：每個 KPOV 取期間內最近一次（escalations 已新到舊）
     to_level3 = {}
     for e in escalations:
         if e["levelAfter"] == 3:
             to_level3.setdefault((e["kpovNo"], e["equipmentCode"]), e)
     for e in to_level3.values():
-        alerts.append({"kind": "escalatedL3", "station": e["station"], "equipmentCode": e["equipmentCode"],
-                       "kpovNo": e["kpovNo"], "text": e["kpovName"], "levelBefore": e["levelBefore"], "levelAfter": 3})
+        alerts.append(
+            {
+                "kind": "escalatedL3",
+                "station": e["station"],
+                "equipmentCode": e["equipmentCode"],
+                "kpovNo": e["kpovNo"],
+                "text": e["kpovName"],
+                "levelBefore": e["levelBefore"],
+                "levelAfter": 3,
+            }
+        )
     # 新增的 Level 3：期初不是 Level 3、現在是；已在「升到 Level 3」列出的不重複
-    was_level3 = {(s.kpov.kpov_no, s.kpov.equipment_code) for s in start_states if s.level_for("current") == 3}
+    was_level3 = {
+        (s.kpov.kpov_no, s.kpov.equipment_code)
+        for s in start_states
+        if s.level_for("current") == 3
+    }
     for st in states:
         key = (st.kpov.kpov_no, st.kpov.equipment_code)
         if st.level_for("current") == 3 and key not in was_level3 and key not in to_level3:
-            alerts.append({"kind": "level3New", "station": st.kpov.station, "equipmentCode": st.kpov.equipment_code,
-                           "kpovNo": st.kpov.kpov_no, "text": st.kpov.kpov_name})
+            alerts.append(
+                {
+                    "kind": "level3New",
+                    "station": st.kpov.station,
+                    "equipmentCode": st.kpov.equipment_code,
+                    "kpovNo": st.kpov.kpov_no,
+                    "text": st.kpov.kpov_name,
+                }
+            )
 
     return {
         "window": window,
@@ -699,7 +781,8 @@ def get_station_risk(
 
     維修依測試時間、客訴依客訴日期落在區間內計數。Level 取「發生當時」：
     維修＝該筆的惡化事件後 Level；客訴＝改善前 Level。前端依 worstLevel 上卡片底色。
-    客訴未填設備ID 者無法歸到任何站，另計 unmappedComplaints。不套用上方篩選：地圖本身就是全線一覽。
+    客訴未填設備ID 者無法歸到任何站，另計 unmappedComplaints。不套用上方篩選：
+    地圖本身就是全線一覽。
     """
     batch = scope.batch
     now = dt.datetime.now(dt.timezone.utc)
@@ -727,9 +810,9 @@ def get_station_risk(
 
     unmapped = 0
     for code, complained_at, level_before in session.execute(
-        select(FactComplaint.equipment_code, FactComplaint.complained_at, FactComplaint.level_before).where(
-            FactComplaint.batch_id == batch.id
-        )
+        select(
+            FactComplaint.equipment_code, FactComplaint.complained_at, FactComplaint.level_before
+        ).where(FactComplaint.batch_id == batch.id)
     ):
         if not in_window(complained_at):
             continue
@@ -738,13 +821,21 @@ def get_station_risk(
         else:
             unmapped += 1
 
-    return {"window": window, "since": since.isoformat(), "stations": stations, "unmappedComplaints": unmapped}
+    return {
+        "window": window,
+        "since": since.isoformat(),
+        "stations": stations,
+        "unmappedComplaints": unmapped,
+    }
 
 
 @router.get("/station-levels/kpov")
-def get_station_kpov_levels(scope: Scope = Depends(current_scope),
-    session: Session = Depends(get_session)):
-    """站別 Level 分佈＋站別風險地圖：各站 KPOV 個數，含基準（counts）與現況（current）。全線一覽，不套用篩選與期間。"""
+def get_station_kpov_levels(
+    scope: Scope = Depends(current_scope), session: Session = Depends(get_session)
+):
+    """站別 Level 分佈＋站別風險地圖：各站 KPOV 個數，含基準（counts）與現況（current）。全線一覽，
+    不套用篩選與期間。
+    """
     batch = scope.batch
     return kpov_levels(session, batch.id, build_states(session, batch.id), batch.dataset)
 
@@ -760,7 +851,9 @@ def get_station_event_levels(
 ):
     """客訴／製程柱狀圖：期間內各站的客訴與維修筆數，依發生當時的 Level 分色；套用上方篩選。"""
     batch = scope.batch
-    scoped, _ = apply_filters(session, batch.id, build_states(session, batch.id), station, line, attribute)
+    scoped, _ = apply_filters(
+        session, batch.id, build_states(session, batch.id), station, line, attribute
+    )
     return event_levels(session, batch.id, window, scoped, batch.dataset)
 
 
@@ -931,10 +1024,20 @@ def _filtered_listing(rows: list[dict], f: ListFilters) -> dict:
     }
     kept = [r for r in rows if f.keep(r)]
     stats = due_stats([r["due"] for r in kept])
-    # 完成率／結案率（v2.15）：與圓餅同一組篩選結果；_done 由各清單定義（製程：8D 有實際完成；客訴：改善判定 OK）
+    # 完成率／結案率（v2.15）：與圓餅同一組篩選結果；_done 由各清單定義（製程：8D 有實際完成；
+    # 客訴：改善判定 OK）
     rate = {"done": sum(1 for r in kept if r["_done"]), "total": len(kept)}
-    listed = [{k: v for k, v in r.items() if not k.startswith("_")} for r in kept if due_matches(r["due"], f.due)]
-    return {**paginate(listed, f.page, f.page_size), "dueStats": stats, "rate": rate, "options": filter_options}
+    listed = [
+        {k: v for k, v in r.items() if not k.startswith("_")}
+        for r in kept
+        if due_matches(r["due"], f.due)
+    ]
+    return {
+        **paginate(listed, f.page, f.page_size),
+        "dueStats": stats,
+        "rate": rate,
+        "options": filter_options,
+    }
 
 
 @router.get("/complaints")
@@ -1033,8 +1136,9 @@ def list_repairs(
 
 
 @router.get("/repairs/{repair_id}")
-def get_repair(repair_id: int, scope: Scope = Depends(current_scope),
-    session: Session = Depends(get_session)):
+def get_repair(
+    repair_id: int, scope: Scope = Depends(current_scope), session: Session = Depends(get_session)
+):
     """單筆維修明細：基本資料、緊急措施、長期措施（改善措施／改善時間）與 8D 內容。"""
     batch = scope.batch
     r = session.get(FactRepair, repair_id)
@@ -1072,8 +1176,9 @@ def get_repair(repair_id: int, scope: Scope = Depends(current_scope),
 
 
 @router.delete("/repairs/{repair_id}")
-def delete_repair(repair_id: int, scope: Scope = Depends(current_scope),
-    session: Session = Depends(get_session)):
+def delete_repair(
+    repair_id: int, scope: Scope = Depends(current_scope), session: Session = Depends(get_session)
+):
     """刪除一筆維修紀錄並重算等級（v2.20，spec §26）。只有可匯入這個廠的管理者能刪。
 
     維修紀錄跨批次累積（REQ-IMP-11），在 Excel 刪列再匯入不會移除舊紀錄，要從這裡刪。
@@ -1106,7 +1211,12 @@ def delete_repair(repair_id: int, scope: Scope = Depends(current_scope),
     session.commit()
 
     state = next(
-        (s for s in build_states(session, batch.id) if (s.kpov.kpov_no, s.kpov.equipment_code) == key), None
+        (
+            s
+            for s in build_states(session, batch.id)
+            if (s.kpov.kpov_no, s.kpov.equipment_code) == key
+        ),
+        None,
     )
     return {
         "deleted": info,
@@ -1116,8 +1226,11 @@ def delete_repair(repair_id: int, scope: Scope = Depends(current_scope),
 
 
 @router.get("/complaints/{complaint_id}")
-def get_complaint(complaint_id: int, scope: Scope = Depends(current_scope),
-    session: Session = Depends(get_session)):
+def get_complaint(
+    complaint_id: int,
+    scope: Scope = Depends(current_scope),
+    session: Session = Depends(get_session),
+):
     """單筆客訴明細（含 8D 內容）。"""
     batch = scope.batch
     c = session.get(FactComplaint, complaint_id)
@@ -1143,14 +1256,20 @@ def do_import(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if not can_import(actor.role, actor.plant, dataset.plant):
-        raise HTTPException(status_code=403, detail=f"沒有匯入 {dataset.plant} 資料的權限（你屬於 {actor.plant}）")
+        raise HTTPException(
+            status_code=403, detail=f"沒有匯入 {dataset.plant} 資料的權限（你屬於 {actor.plant}）"
+        )
 
     tmp = Path(tempfile.mkdtemp()) / file.filename
     with tmp.open("wb") as fh:
         shutil.copyfileobj(file.file, fh)
     try:
         batch, report = import_workbook(
-            session, str(tmp), os.path.basename(file.filename), imported_by=actor.username, dataset=dataset
+            session,
+            str(tmp),
+            os.path.basename(file.filename),
+            imported_by=actor.username,
+            dataset=dataset,
         )
     except ImportError_ as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -1164,7 +1283,8 @@ def do_import(
 def import_history(actor: User = Depends(current_user), session: Session = Depends(get_session)):
     """匯入歷程（v2.16）：每次匯入一筆，新到舊；只列自己看得到的廠。
 
-    匯入報告存在 batch.error_log（import_workbook 寫入）；這裡回傳警告與等級事件摘要，不含逐筆等級事件。
+    匯入報告存在 batch.error_log（import_workbook 寫入）；這裡回傳警告與等級事件摘要，
+    不含逐筆等級事件。
     """
     batches = [
         b
@@ -1174,16 +1294,18 @@ def import_history(actor: User = Depends(current_user), session: Session = Depen
     out = []
     for b in batches:
         report = b.error_log or {}
-        out.append({
-            **_batch_info(b),
-            "status": b.status,
-            "isActive": b.is_active,
-            "rowCounts": b.row_counts,
-            "warnings": report.get("warnings", []),
-            "levelEventSummary": report.get("levelEventSummary"),
-            "unmatchedCount": len(report.get("unmatchedKeys", [])),
-            "skippedRepairCount": len(report.get("skippedRepairRows", [])),
-        })
+        out.append(
+            {
+                **_batch_info(b),
+                "status": b.status,
+                "isActive": b.is_active,
+                "rowCounts": b.row_counts,
+                "warnings": report.get("warnings", []),
+                "levelEventSummary": report.get("levelEventSummary"),
+                "unmatchedCount": len(report.get("unmatchedKeys", [])),
+                "skippedRepairCount": len(report.get("skippedRepairRows", [])),
+            }
+        )
     return out
 
 
@@ -1211,8 +1333,11 @@ PHOTO_SUBDIR = "checks"
 
 
 @router.get("/check-items")
-def get_check_items(station: str | None = None, scope: Scope = Depends(current_scope),
-    session: Session = Depends(get_session)):
+def get_check_items(
+    station: str | None = None,
+    scope: Scope = Depends(current_scope),
+    session: Session = Depends(get_session),
+):
     """拍照點檢頁：站別清單，與指定站別的點檢項目＋本班進度。"""
     batch = scope.batch
     items = check_items(session, batch.id)
@@ -1220,8 +1345,12 @@ def get_check_items(station: str | None = None, scope: Scope = Depends(current_s
     selected = [i for i in items if i.station == station and i.equipment_code] if station else []
     return {
         "stations": stations,
-        "items": monitor_rows(session, selected, dataset=scope.dataset,
-                              settings=(settings := get_settings(session, scope.dataset))),
+        "items": monitor_rows(
+            session,
+            selected,
+            dataset=scope.dataset,
+            settings=(settings := get_settings(session, scope.dataset)),
+        ),
         "shift": shift_payload(settings=settings),
     }
 
@@ -1273,7 +1402,6 @@ def create_check_inspection(
     key = f"{PHOTO_SUBDIR}/{uuid.uuid4().hex}{ext}"
     storage.put(key, b"".join(chunks), file.content_type)
     try:
-
         record = CheckPhotoInspection(
             equipment_code=equipment_code,
             kpov_no=kpov_no,
@@ -1299,7 +1427,8 @@ def create_check_inspection(
     }
 
 
-# --------------------------------------------------------------------------- 點檢儀表板（拍照點檢紀錄）
+# ---------------------------------------------------------------------------
+# 點檢儀表板（拍照點檢紀錄）
 # 時間一律以帶時區的 UTC 輸出（SQLite 讀回不帶時區，須以 utc() 補上），由前端轉成本地時間顯示；
 # 只有匯出的 Excel 直接換成廠區時間。
 
@@ -1329,8 +1458,13 @@ def _photo_records(
     if status:
         stmt = stmt.where(CheckPhotoInspection.status == status)
     records = session.scalars(stmt).all()
-    current = {item_key(i.equipment_code, i.kpov_no, i.check_content) for i in check_items(session, batch.id)}
-    records = [r for r in records if item_key(r.equipment_code, r.kpov_no, r.check_content) in current]
+    current = {
+        item_key(i.equipment_code, i.kpov_no, i.check_content)
+        for i in check_items(session, batch.id)
+    }
+    records = [
+        r for r in records if item_key(r.equipment_code, r.kpov_no, r.check_content) in current
+    ]
     # 時間篩選在 Python 端做：SQLite 存的是不帶時區的 UTC，直接在 SQL 比較帶時區的參數不可靠
     if start is not None:
         records = [r for r in records if utc(r.inspected_at) >= utc(start)]
@@ -1341,17 +1475,24 @@ def _photo_records(
 
 def _control_levels(session: Session, batch: ImportBatch) -> dict[tuple, str | None]:
     """目前點檢項目的 KPIV(x) 管控等級，以（設備, KPOV, 點檢內容）對應。"""
-    return {item_key(i.equipment_code, i.kpov_no, i.check_content): i.kpiv_control_level for i in check_items(session, batch.id)}
+    return {
+        item_key(i.equipment_code, i.kpov_no, i.check_content): i.kpiv_control_level
+        for i in check_items(session, batch.id)
+    }
 
 
-def _photo_out(record: CheckPhotoInspection, names: dict[str, str], levels: dict[tuple, str | None]) -> dict:
+def _photo_out(
+    record: CheckPhotoInspection, names: dict[str, str], levels: dict[tuple, str | None]
+) -> dict:
     return {
         "id": record.id,
         "equipmentCode": record.equipment_code,
         "station": names.get(record.equipment_code, record.equipment_code),
         "kpovNo": record.kpov_no,
         "checkContent": record.check_content,
-        "kpivControlLevel": levels.get(item_key(record.equipment_code, record.kpov_no, record.check_content)),
+        "kpivControlLevel": levels.get(
+            item_key(record.equipment_code, record.kpov_no, record.check_content)
+        ),
         "status": record.status,
         "note": record.note,
         "emergencyMeasure": record.emergency_measure,
@@ -1383,7 +1524,9 @@ def save_check_emergency_measure(
     record.emergency_measure_by = scope.user.display_name if text_ else None
     record.emergency_measure_at = dt.datetime.now(dt.timezone.utc) if text_ else None
     session.commit()
-    return _photo_out(record, _station_names(session, scope.batch), _control_levels(session, scope.batch))
+    return _photo_out(
+        record, _station_names(session, scope.batch), _control_levels(session, scope.batch)
+    )
 
 
 @router.get("/check-inspections")
@@ -1400,7 +1543,10 @@ def list_check_inspections(
     records = _photo_records(session, scope.batch, equipment_code, start, end, status)
     names = _station_names(session, scope.batch)
     levels = _control_levels(session, scope.batch)
-    return {"total": len(records), "items": [_photo_out(r, names, levels) for r in records[:limit]]}
+    return {
+        "total": len(records),
+        "items": [_photo_out(r, names, levels) for r in records[:limit]],
+    }
 
 
 @router.get("/check-inspections/stats")
@@ -1432,8 +1578,11 @@ def check_inspection_stats(
         )
         entry["total"] += 1
         entry["okCount" if record.status == "ok" else "warnCount"] += 1
-    # 匯入的歷史點檢數量（spec §19）：只累加卡片，不受「目前點檢項目」過濾（舊點檢內容的文字可能已改）
-    for row in session.scalars(select(CheckCountImport).where(CheckCountImport.dataset == scope.dataset)):
+    # 匯入的歷史點檢數量（spec §19）：只累加卡片，不受「目前點檢項目」
+    # 過濾（舊點檢內容的文字可能已改）
+    for row in session.scalars(
+        select(CheckCountImport).where(CheckCountImport.dataset == scope.dataset)
+    ):
         if not counts_on(row.inspected_at, exclude_off_days, settings):
             continue
         entry = stats.setdefault(
@@ -1450,7 +1599,10 @@ def check_inspection_stats(
         entry["okCount" if row.status == "ok" else "warnCount"] += 1
         entry["importedCount"] = entry.get("importedCount", 0) + 1
     order = {code: i for i, code in enumerate(names)}
-    rows = sorted(stats.values(), key=lambda s: (order.get(s["equipmentCode"], len(order)), s["equipmentCode"]))
+    rows = sorted(
+        stats.values(),
+        key=lambda s: (order.get(s["equipmentCode"], len(order)), s["equipmentCode"]),
+    )
     for row in rows:
         row["okRate"] = round(row["okCount"] / row["total"], 4)
         row.setdefault("importedCount", 0)
@@ -1465,19 +1617,38 @@ def check_inspection_trend(
     session: Session = Depends(get_session),
 ):
     """點檢看板：每日異常次數與漏點檢數、KPIV 點檢內容的異常分布（spec §18）。"""
-    imported = session.scalars(select(CheckCountImport).where(CheckCountImport.dataset == scope.dataset)).all()
+    imported = session.scalars(
+        select(CheckCountImport).where(CheckCountImport.dataset == scope.dataset)
+    ).all()
     return check_trend(
-        check_items(session, scope.batch.id), _photo_records(session, scope.batch), days,
-        imported=imported, exclude_off_days=exclude_off_days, settings=get_settings(session, scope.dataset),
+        check_items(session, scope.batch.id),
+        _photo_records(session, scope.batch),
+        days,
+        imported=imported,
+        exclude_off_days=exclude_off_days,
+        settings=get_settings(session, scope.dataset),
     )
 
 
 def _count_import_summary(session: Session, dataset: str) -> dict:
-    rows = session.scalars(select(CheckCountImport).where(CheckCountImport.dataset == dataset)).all()
+    rows = session.scalars(
+        select(CheckCountImport).where(CheckCountImport.dataset == dataset)
+    ).all()
     files: dict[str, dict] = {}
     for r in rows:
-        f = files.setdefault(r.source or "", {"source": r.source, "count": 0, "okCount": 0, "warnCount": 0,
-                                               "from": None, "to": None, "importedAt": None, "importedBy": r.imported_by})
+        f = files.setdefault(
+            r.source or "",
+            {
+                "source": r.source,
+                "count": 0,
+                "okCount": 0,
+                "warnCount": 0,
+                "from": None,
+                "to": None,
+                "importedAt": None,
+                "importedBy": r.imported_by,
+            },
+        )
         at, imported = utc(r.inspected_at), utc(r.imported_at)
         f["count"] += 1
         f["okCount" if r.status == "ok" else "warnCount"] += 1
@@ -1492,7 +1663,9 @@ def _count_import_summary(session: Session, dataset: str) -> dict:
 
 @router.get("/check-inspections/count-import")
 def count_import_summary(
-    _: User = Depends(require_super), scope: Scope = Depends(current_scope), session: Session = Depends(get_session)
+    _: User = Depends(require_super),
+    scope: Scope = Depends(current_scope),
+    session: Session = Depends(get_session),
 ):
     """這條線已匯入的歷史點檢數量（依檔案彙總）。"""
     return _count_import_summary(session, scope.dataset)
@@ -1506,10 +1679,12 @@ def import_check_counts(
     scope: Scope = Depends(current_scope),
     session: Session = Depends(get_session),
 ):
-    """匯入歷史點檢數量（spec §19，最高權限管理者）：只累加點檢看板卡片的正常／異常次數，不建立點檢紀錄。
+    """匯入歷史點檢數量（spec §19，最高權限管理者）：只累加點檢看板卡片的正常／異常次數，
+    不建立點檢紀錄。
 
     以（設備代碼, 點檢內容, 點檢時間）去重：已匯入過、或系統內已有同一筆拍照點檢的都略過。
-    拍照點檢只比對卡片有算到的（目前點檢項目底下的，見 _photo_records）：點檢內容改版後舊文字的紀錄不會出現在卡片，
+    拍照點檢只比對卡片有算到的（目前點檢項目底下的，見 _photo_records）：
+    點檢內容改版後舊文字的紀錄不會出現在卡片，
     匯入時要能補回，否則卡片會少算（v2.9）。
     """
     if not file.filename or not file.filename.lower().endswith((".xlsx", ".xlsm")):
@@ -1528,7 +1703,8 @@ def import_check_counts(
     def key(code, content, at):
         return (code, (content or "").strip(), utc(at).replace(microsecond=0))
 
-    # 覆蓋（v2.10）：檔案解析成功後，先清掉這條線先前匯入的數量，再以這份檔案為準；同一交易，失敗就整個不生效
+    # 覆蓋（v2.10）：檔案解析成功後，先清掉這條線先前匯入的數量，再以這份檔案為準；同一交易，
+    # 失敗就整個不生效
     replaced = 0
     if replace:
         replaced = session.execute(
@@ -1536,7 +1712,9 @@ def import_check_counts(
         ).rowcount
     existing = {
         key(r.equipment_code, r.check_content, r.inspected_at)
-        for r in session.scalars(select(CheckCountImport).where(CheckCountImport.dataset == scope.dataset))
+        for r in session.scalars(
+            select(CheckCountImport).where(CheckCountImport.dataset == scope.dataset)
+        )
     } | {
         key(r.equipment_code, r.check_content, r.inspected_at)
         for r in _photo_records(session, scope.batch)
@@ -1553,17 +1731,29 @@ def import_check_counts(
             duplicates += 1
             continue
         existing.add(k)
-        session.add(CheckCountImport(
-            dataset=scope.dataset, equipment_code=row.equipment_code, station=row.station,
-            check_content=row.check_content, status=row.status, inspected_at=row.inspected_at,
-            source=source, imported_by=actor.username, imported_at=now,
-        ))
+        session.add(
+            CheckCountImport(
+                dataset=scope.dataset,
+                equipment_code=row.equipment_code,
+                station=row.station,
+                check_content=row.check_content,
+                status=row.status,
+                inspected_at=row.inspected_at,
+                source=source,
+                imported_by=actor.username,
+                imported_at=now,
+            )
+        )
         added[row.status] += 1
-        st = stations.setdefault(row.equipment_code, {
-            "equipmentCode": row.equipment_code,
-            "station": names.get(row.equipment_code) or row.station or row.equipment_code,
-            "okCount": 0, "warnCount": 0,
-        })
+        st = stations.setdefault(
+            row.equipment_code,
+            {
+                "equipmentCode": row.equipment_code,
+                "station": names.get(row.equipment_code) or row.station or row.equipment_code,
+                "okCount": 0,
+                "warnCount": 0,
+            },
+        )
         st["okCount" if row.status == "ok" else "warnCount"] += 1
     session.commit()
     return {
@@ -1583,10 +1773,14 @@ def import_check_counts(
 
 @router.delete("/check-inspections/count-import")
 def clear_check_counts(
-    _: User = Depends(require_super), scope: Scope = Depends(current_scope), session: Session = Depends(get_session)
+    _: User = Depends(require_super),
+    scope: Scope = Depends(current_scope),
+    session: Session = Depends(get_session),
 ):
     """清除這條線匯入的歷史點檢數量（誤匯時用）；不影響拍照點檢紀錄。"""
-    rows = session.scalars(select(CheckCountImport).where(CheckCountImport.dataset == scope.dataset)).all()
+    rows = session.scalars(
+        select(CheckCountImport).where(CheckCountImport.dataset == scope.dataset)
+    ).all()
     for r in rows:
         session.delete(r)
     session.commit()
@@ -1664,8 +1858,18 @@ def export_check_inspections(
     ws = wb.active
     ws.title = "點檢紀錄"
     headers = [
-        "日期", "班別", f"點檢時間（{offset}）", "站別", "設備代碼", "KPOV 編號",
-        "點檢內容", "點檢結果", "異常說明", "緊急措施", "照片", "原圖連結",
+        "日期",
+        "班別",
+        f"點檢時間（{offset}）",
+        "站別",
+        "設備代碼",
+        "KPOV 編號",
+        "點檢內容",
+        "點檢結果",
+        "異常說明",
+        "緊急措施",
+        "照片",
+        "原圖連結",
     ]
     widths = [12, 8, 20, 18, 13, 12, 36, 10, 24, 24, 35, 14]
     photo_col, link_col = headers.index("照片") + 1, headers.index("原圖連結") + 1
@@ -1730,7 +1934,9 @@ def export_check_inspections(
     filename = f"點檢紀錄_{dt.datetime.now(site):%Y%m%d_%H%M%S}.xlsx"
     headers_out = {
         # 中文檔名：filename* 為 RFC 5987 編碼，filename 給不支援的舊瀏覽器
-        "Content-Disposition": f"attachment; filename=\"check_inspections.xlsx\"; filename*=UTF-8''{quote(filename)}",
+        "Content-Disposition": (
+            'attachment; filename="check_inspections.xlsx"; ' f"filename*=UTF-8''{quote(filename)}"
+        ),
         "Access-Control-Expose-Headers": "X-Export-Truncated",
     }
     if truncated:

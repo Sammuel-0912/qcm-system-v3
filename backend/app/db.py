@@ -21,7 +21,8 @@ if DATABASE_URL.startswith("sqlite"):
     def _sqlite_pragmas(dbapi_conn, _record):  # pragma: no cover - 連線層設定
         dbapi_conn.execute("PRAGMA foreign_keys=ON")
         # WAL：Cloudflare 部署以 Litestream 把 SQLite 持續備份到 R2，Litestream 需要 WAL 模式；
-        # busy_timeout：Litestream 做 checkpoint 時短暫持有鎖，寫入改為等待而不是立刻報 database is locked
+        # busy_timeout：Litestream 做 checkpoint 時短暫持有鎖，寫入改為等待而不是立刻報 database
+        # is locked
         dbapi_conn.execute("PRAGMA journal_mode=WAL")
         dbapi_conn.execute("PRAGMA busy_timeout=5000")
 

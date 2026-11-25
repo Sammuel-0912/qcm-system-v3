@@ -1,4 +1,5 @@
 """製程柱狀圖的「現況（KPOV 項數）」檢視（v2.21，spec §27）：各站加總要與四象限的現況分佈一致。"""
+
 from __future__ import annotations
 
 from tests.test_rbac import ADMIN, V1026, XLSX, app_ctx, needs_data  # noqa: F401  (app_ctx 為 fixture)
@@ -24,7 +25,10 @@ def _assert_matches_quadrant(su, **filters):
 @needs_data
 def test_current_view_matches_quadrant(app_ctx):
     su = app_ctx(ADMIN)
-    res = su.post("/api/v1/import", files={"file": ("WJ1-DCS-PM1-數據庫-1026.xlsx", V1026.read_bytes(), XLSX)})
+    res = su.post(
+        "/api/v1/import",
+        files={"file": ("WJ1-DCS-PM1-數據庫-1026.xlsx", V1026.read_bytes(), XLSX)},
+    )
     assert res.status_code == 200, res.text
 
     year = _assert_matches_quadrant(su)
@@ -48,7 +52,10 @@ def test_current_view_matches_quadrant(app_ctx):
 def test_kpov_map_current_matches_quadrant(app_ctx):
     """站別 Level 分佈／風險地圖的「現況」（v2.22，spec §28）：全線加總＝四象限現況；基準照舊。"""
     su = app_ctx(ADMIN)
-    res = su.post("/api/v1/import", files={"file": ("WJ1-DCS-PM1-數據庫-1026.xlsx", V1026.read_bytes(), XLSX)})
+    res = su.post(
+        "/api/v1/import",
+        files={"file": ("WJ1-DCS-PM1-數據庫-1026.xlsx", V1026.read_bytes(), XLSX)},
+    )
     assert res.status_code == 200, res.text
 
     kpov = su.get("/api/v1/station-levels/kpov").json()

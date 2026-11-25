@@ -3,6 +3,7 @@
 這是全系統唯一計算等級的地方。任何其他模組都必須呼叫 compute_level()，
 不得自行以分數比大小推導等級。
 """
+
 from __future__ import annotations
 
 from ..config import DETECTION_THRESHOLD

@@ -3,6 +3,7 @@
 依表頭名稱找欄位（不看順序），本系統「匯出紀錄（含照片）」與舊版（v2）匯出的檔案都能用。
 點檢時間一律視為廠區當地時間，轉成 UTC。
 """
+
 from __future__ import annotations
 
 import datetime as dt
@@ -84,8 +85,13 @@ def _find_header(rows: list[tuple]) -> tuple[int, dict[str, int]]:
                 columns[key] = hit
         if all(k in columns for k in REQUIRED):
             return index, columns
-    need = "、".join(aliases[0] if len(aliases) == 1 else "／".join(aliases) for aliases in REQUIRED.values())
-    raise CountImportError(f"找不到表頭：前 {HEADER_SCAN_ROWS} 列內需要有 {need} 欄。可直接使用點檢看板「匯出紀錄（含照片）」的檔案")
+    need = "、".join(
+        aliases[0] if len(aliases) == 1 else "／".join(aliases) for aliases in REQUIRED.values()
+    )
+    raise CountImportError(
+        f"找不到表頭：前 {HEADER_SCAN_ROWS} 列內需要有 {need} 欄。"
+        "可直接使用點檢看板「匯出紀錄（含照片）」的檔案"
+    )
 
 
 def parse_count_workbook(path: str) -> ParseResult:
@@ -121,7 +127,13 @@ def parse_count_workbook(path: str) -> ParseResult:
         if at is None:
             result.skip(offset, f"點檢時間「{_text(cell(row, 'inspected_at'))}」無法辨識")
             continue
-        parsed = ParsedRow(code, _text(cell(row, "station")) or None, _text(cell(row, "check_content")), status, at)
+        parsed = ParsedRow(
+            code,
+            _text(cell(row, "station")) or None,
+            _text(cell(row, "check_content")),
+            status,
+            at,
+        )
         key = (parsed.equipment_code, parsed.check_content, parsed.inspected_at)
         if key in seen:  # 同一份檔案內重複的列只算一次
             continue

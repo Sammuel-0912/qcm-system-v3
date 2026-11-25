@@ -1,4 +1,5 @@
 """線上人數（presence）測試。"""
+
 from __future__ import annotations
 
 import os
@@ -30,7 +31,12 @@ def _clean():
 def client():
     # 線上人數也需要登入（spec §15）：進 context manager 讓 startup 建立管理者後登入
     with TestClient(fastapi_app) as c:
-        assert c.post("/api/v1/auth/login", json={"username": "admin", "password": "admin-pass-1234"}).status_code == 200
+        assert (
+            c.post(
+                "/api/v1/auth/login", json={"username": "admin", "password": "admin-pass-1234"}
+            ).status_code
+            == 200
+        )
         yield c
 
 

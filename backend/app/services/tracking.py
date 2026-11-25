@@ -5,6 +5,7 @@
   客訴筆數為該組實際筆數。
 - 製程：修護報表每筆維修一列（新欄位沒有筆數欄，合併會失去資訊）；客訴筆數先固定 0。
 """
+
 from __future__ import annotations
 
 import datetime as dt
@@ -62,7 +63,11 @@ def complaint_summary(
         if c.level_after is not None:
             counts[str(c.level_after)] += 1
         mapped = bool(c.kpov_no and c.equipment_code)
-        key = ("kpov", c.equipment_code, c.kpov_no) if mapped else ("unmapped", c.process_unit, c.product_kpov)
+        key = (
+            ("kpov", c.equipment_code, c.kpov_no)
+            if mapped
+            else ("unmapped", c.process_unit, c.product_kpov)
+        )
         groups.setdefault(key, []).append(c)
 
     now = dt.datetime.now(dt.timezone.utc)

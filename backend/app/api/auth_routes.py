@@ -1,4 +1,5 @@
 """登入、帳號與資料集清單（spec §15 RBAC）。"""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -64,7 +65,9 @@ def _secure(request: Request) -> bool:
 
 
 @router.post("/auth/login")
-def login(data: LoginIn, request: Request, response: Response, session: Session = Depends(get_session)):
+def login(
+    data: LoginIn, request: Request, response: Response, session: Session = Depends(get_session)
+):
     user = session.scalar(select(User).where(User.username == data.username.strip()))
     # 帳號不存在與密碼錯誤回同一個訊息，避免被拿來探測帳號
     if user is None or not A.verify_password(data.password, user.password_hash):
@@ -93,7 +96,10 @@ def logout(response: Response):
 
 @router.get("/auth/me")
 def me(user: User = Depends(current_user), session: Session = Depends(get_session)):
-    return {**user_out(user), "datasets": [_dataset_out(b) for b in visible_batches(session, user)]}
+    return {
+        **user_out(user),
+        "datasets": [_dataset_out(b) for b in visible_batches(session, user)],
+    }
 
 
 class PasswordIn(BaseModel):
@@ -102,8 +108,13 @@ class PasswordIn(BaseModel):
 
 
 @router.post("/auth/password")
-def change_password(data: PasswordIn, response: Response, request: Request, user: User = Depends(current_user),
-                    session: Session = Depends(get_session)):
+def change_password(
+    data: PasswordIn,
+    response: Response,
+    request: Request,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+):
     if not A.verify_password(data.oldPassword, user.password_hash):
         raise HTTPException(status_code=400, detail="舊密碼錯誤")
     try:
@@ -114,8 +125,15 @@ def change_password(data: PasswordIn, response: Response, request: Request, user
     user.token_version += 1
     session.commit()
     # 自己改密碼後換發新權杖，維持登入；其他裝置上的舊權杖失效
-    response.set_cookie(A.COOKIE_NAME, A.issue_token(user.id, user.token_version), max_age=A.TOKEN_HOURS * 3600,
-                        httponly=True, samesite="lax", secure=_secure(request), path="/")
+    response.set_cookie(
+        A.COOKIE_NAME,
+        A.issue_token(user.id, user.token_version),
+        max_age=A.TOKEN_HOURS * 3600,
+        httponly=True,
+        samesite="lax",
+        secure=_secure(request),
+        path="/",
+    )
     return {"ok": True}
 
 
@@ -167,17 +185,26 @@ def _get_manageable(session: Session, actor: User, user_id: int) -> User:
 
 @router.get("/users")
 def list_users(actor: User = Depends(require_admin), session: Session = Depends(get_session)):
-    users = session.scalars(select(User).order_by(User.plant.is_(None).desc(), User.plant, User.role, User.username)).all()
+    users = session.scalars(
+        select(User).order_by(User.plant.is_(None).desc(), User.plant, User.role, User.username)
+    ).all()
     if actor.role != A.ROLE_SUPER:
         users = [u for u in users if u.plant == actor.plant]
     return [user_out(u) for u in users]
 
 
 @router.post("/users", status_code=201)
-def create_user(data: UserCreate, actor: User = Depends(require_admin), session: Session = Depends(get_session)):
-    role, plant = _normalize_target(data.role, data.plant if actor.role == A.ROLE_SUPER else actor.plant)
+def create_user(
+    data: UserCreate, actor: User = Depends(require_admin), session: Session = Depends(get_session)
+):
+    role, plant = _normalize_target(
+        data.role, data.plant if actor.role == A.ROLE_SUPER else actor.plant
+    )
     if not A.can_manage_user(actor.role, actor.plant, role, plant):
-        raise HTTPException(status_code=403, detail="廠管理者只能新增自己廠的一般使用者；廠管理者由最高權限管理者指派")
+        raise HTTPException(
+            status_code=403,
+            detail="廠管理者只能新增自己廠的一般使用者；廠管理者由最高權限管理者指派",
+        )
     try:
         A.check_password_policy(data.password)
     except ValueError as exc:
@@ -198,15 +225,21 @@ def create_user(data: UserCreate, actor: User = Depends(require_admin), session:
 
 
 @router.patch("/users/{user_id}")
-def update_user(user_id: int, data: UserUpdate, actor: User = Depends(require_admin),
-                session: Session = Depends(get_session)):
+def update_user(
+    user_id: int,
+    data: UserUpdate,
+    actor: User = Depends(require_admin),
+    session: Session = Depends(get_session),
+):
     target = _get_manageable(session, actor, user_id)
     if data.role is not None or data.plant is not None:
         if actor.role != A.ROLE_SUPER:
             raise HTTPException(status_code=403, detail="只有最高權限管理者可以變更角色或廠別")
         if target.id == actor.id:
             raise HTTPException(status_code=400, detail="不能變更自己的角色或廠別")
-        role, plant = _normalize_target(data.role or target.role, data.plant if data.plant is not None else target.plant)
+        role, plant = _normalize_target(
+            data.role or target.role, data.plant if data.plant is not None else target.plant
+        )
         if (role, plant) != (target.role, target.plant):
             target.role, target.plant = role, plant
             target.token_version += 1
@@ -222,8 +255,12 @@ def update_user(user_id: int, data: UserUpdate, actor: User = Depends(require_ad
 
 
 @router.post("/users/{user_id}/reset-password")
-def reset_password(user_id: int, data: PasswordReset, actor: User = Depends(require_admin),
-                   session: Session = Depends(get_session)):
+def reset_password(
+    user_id: int,
+    data: PasswordReset,
+    actor: User = Depends(require_admin),
+    session: Session = Depends(get_session),
+):
     target = _get_manageable(session, actor, user_id)
     try:
         A.check_password_policy(data.password)
@@ -253,15 +290,25 @@ def ensure_bootstrap_admin(session: Session) -> None:
     if session.scalar(select(func.count()).select_from(User).where(User.role == A.ROLE_SUPER)):
         return
     if not username or not password:
-        log.warning("尚無最高權限管理者：請設定 QCM_ADMIN_USERNAME 與 QCM_ADMIN_PASSWORD 後重啟，系統才能登入")
+        log.warning(
+            "尚無最高權限管理者：請設定 QCM_ADMIN_USERNAME 與 QCM_ADMIN_PASSWORD 後重啟，"
+            "系統才能登入"
+        )
         return
     try:
         A.check_password_policy(password)
     except ValueError as exc:
         log.error("QCM_ADMIN_PASSWORD 不符規則（%s），未建立管理者", exc)
         return
-    session.add(User(username=username, display_name="系統管理員", password_hash=A.hash_password(password),
-                     role=A.ROLE_SUPER, plant=None))
+    session.add(
+        User(
+            username=username,
+            display_name="系統管理員",
+            password_hash=A.hash_password(password),
+            role=A.ROLE_SUPER,
+            plant=None,
+        )
+    )
     session.commit()
     log.warning("已建立最高權限管理者帳號：%s", username)
 
@@ -277,12 +324,23 @@ def _reset_admin(session: Session, username: str, password: str) -> None:
         return
     user = session.scalar(select(User).where(User.username == username))
     if user is None:
-        session.add(User(username=username, display_name="系統管理員", password_hash=A.hash_password(password),
-                         role=A.ROLE_SUPER, plant=None))
+        session.add(
+            User(
+                username=username,
+                display_name="系統管理員",
+                password_hash=A.hash_password(password),
+                role=A.ROLE_SUPER,
+                plant=None,
+            )
+        )
         log.warning("QCM_ADMIN_RESET：已建立最高權限管理者帳號：%s", username)
     else:
         user.password_hash = A.hash_password(password)
         user.role, user.plant, user.is_active = A.ROLE_SUPER, None, True
         user.token_version += 1  # 舊的登入一律失效
-        log.warning("QCM_ADMIN_RESET：已重設 %s 的密碼並設為最高權限管理者；請移除 QCM_ADMIN_RESET 後重新部署", username)
+        log.warning(
+            "QCM_ADMIN_RESET：已重設 %s 的密碼並設為最高權限管理者；請移除 QCM_ADMIN_RESET "
+            "後重新部署",
+            username,
+        )
     session.commit()

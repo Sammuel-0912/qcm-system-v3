@@ -3,6 +3,7 @@
 其他廠反應：匯入自己的表後，站別風險地圖顯示的仍是 PM1 的 18 站（前端寫死）。
 改為後端依該資料集的 KPOV 庫產生站別，PM1 的現場名稱、站序對調、設備ID 修正只在 WJ1-DCS-PM1 生效。
 """
+
 from __future__ import annotations
 
 import datetime as dt
@@ -17,9 +18,16 @@ from tests.test_rbac import ADMIN, V1026, _import, app_ctx, needs_data  # noqa: 
 WJ2 = "WJ2-DCS-PM1"
 
 _DICTIONARY = [
-    ("未建立", 10), ("隨機稽查", 9), ("人工檢測(未證實可靠)", 8), ("機器偵測(未證實可靠)", 7),
-    ("人工檢測(已證實可靠)", 6), ("機器偵測(已證實可靠)", 5), ("機器自動偵測(製程下游)", 4),
-    ("機器自動偵測(站內)", 3), ("機器偵測可偵測出失效原因且預防失效模式發生", 2), ("失效模式不會實際發生", 1),
+    ("未建立", 10),
+    ("隨機稽查", 9),
+    ("人工檢測(未證實可靠)", 8),
+    ("機器偵測(未證實可靠)", 7),
+    ("人工檢測(已證實可靠)", 6),
+    ("機器偵測(已證實可靠)", 5),
+    ("機器自動偵測(製程下游)", 4),
+    ("機器自動偵測(站內)", 3),
+    ("機器偵測可偵測出失效原因且預防失效模式發生", 2),
+    ("失效模式不會實際發生", 1),
 ]
 
 
@@ -41,8 +49,17 @@ def _minimal_workbook(path: pathlib.Path) -> pathlib.Path:
 
     rp = wb.create_sheet("修護報表")
     rp.append(["序號", "測試時間", "站別", "設備ID", "KPOV 编号", "小y偵測方式", "大y偵測方式"])
-    rp.append(["SN1", dt.datetime(2026, 11, 3, 9, 30), "鎖銅排", "OT20000001", "K00001",
-               "機器偵測(未證實可靠)", "機器偵測(已證實可靠)"])
+    rp.append(
+        [
+            "SN1",
+            dt.datetime(2026, 11, 3, 9, 30),
+            "鎖銅排",
+            "OT20000001",
+            "K00001",
+            "機器偵測(未證實可靠)",
+            "機器偵測(已證實可靠)",
+        ]
+    )
     for i, (name, score) in enumerate(_DICTIONARY, 2):
         rp.cell(row=i, column=16, value=name)
         rp.cell(row=i, column=17, value=score)
@@ -61,8 +78,14 @@ def test_presets_only_for_pm1():
     assert line_rules(PM1_DATASET).default_op_equipment
     for other in (WJ2, "WJ1-DCS-PM2", None):
         rules = line_rules(other)
-        assert not rules.equipment_overrides and not rules.default_op_equipment and not rules.station_aliases_op
-        assert not default_settings(other).station_names and not default_settings(other).order_swaps
+        assert (
+            not rules.equipment_overrides
+            and not rules.default_op_equipment
+            and not rules.station_aliases_op
+        )
+        assert (
+            not default_settings(other).station_names and not default_settings(other).order_swaps
+        )
 
 
 def test_other_plant_sees_its_own_stations(app_ctx, tmp_path):
@@ -98,7 +121,9 @@ def test_pm1_keeps_site_names_and_order(app_ctx):
     assert _import(su, V1026, "WJ1-DCS-PM1-數據庫-1026.xlsx").status_code == 200
     assert _import(su, V1026, f"{WJ2}-數據庫-1026.xlsx").status_code == 200
 
-    pm1 = su.get("/api/v1/station-levels/kpov", headers={"X-QCM-Dataset": PM1_DATASET}).json()["stations"]
+    pm1 = su.get("/api/v1/station-levels/kpov", headers={"X-QCM-Dataset": PM1_DATASET}).json()[
+        "stations"
+    ]
     names = {s["equipmentCode"]: s["displayName"] for s in pm1}
     assert names["OT00420112"] == "鎖PWB板機1" and names["A0003"] == "鎖後蓋（人工三）"
     codes = [s["equipmentCode"] for s in pm1]

@@ -9,11 +9,14 @@
   與整班沒有任何點檢紀錄的班別（視為沒開線）都不算漏點檢。
 - KPIV 點檢內容分布：期間內各點檢項目的異常次數與佔全部點檢的比例（前端只畫有異常的項目）。
 - 最高權限管理者「匯入歷史點檢數量」的資料（spec §19）也算進每日異常次數與分布；
-  v2.11 起也算進點檢時段：時段內有匯入的點檢就不算漏點檢（依設備代碼＋點檢內容對回點檢項目，對不到的不算）。
+  v2.11 起也算進點檢時段：時段內有匯入的點檢就不算漏點檢（依設備代碼＋點檢內容對回點檢項目，
+  對不到的不算）。
   起算點仍是第一筆拍照點檢所在的班，匯入的舊資料不會讓起算點提前。
-- v2.15：異常次數、分布與站別卡片也從起算日算（counts_on）；不生產的星期可由看板勾選是否排除（預設排除），
+- v2.15：異常次數、分布與站別卡片也從起算日算（counts_on）；
+不生產的星期可由看板勾選是否排除（預設排除），
   排除時異常次數與漏點檢都不算那幾天。
 """
+
 from __future__ import annotations
 
 import datetime as dt
@@ -38,16 +41,27 @@ def _shifts_of_day(day: dt.date, settings: SiteSettings) -> list[dict]:
     shifts = []
     for i, shift in enumerate(settings.shifts_on(day)):
         start, end = shift_bounds(day, shift)
-        shifts.append({"name": shift.name, "hours": shift.hours, "first": i == 0,
-                       "start": start.astimezone(dt.timezone.utc), "end": end.astimezone(dt.timezone.utc)})
+        shifts.append(
+            {
+                "name": shift.name,
+                "hours": shift.hours,
+                "first": i == 0,
+                "start": start.astimezone(dt.timezone.utc),
+                "end": end.astimezone(dt.timezone.utc),
+            }
+        )
     return shifts
 
 
-def counts_on(at: dt.datetime, exclude_off_days: bool = True, settings: SiteSettings | None = None) -> bool:
+def counts_on(
+    at: dt.datetime, exclude_off_days: bool = True, settings: SiteSettings | None = None
+) -> bool:
     """這筆點檢（拍照或匯入）是否算進點檢看板：所屬班的開班日不早於起算日，且（排除時）不是不生產的星期。"""
     settings = settings or default_settings()
     day = shift_of(utc(at), settings)["date"]
-    return day >= settings.check_from and not (exclude_off_days and day.weekday() in settings.off_weekdays)
+    return day >= settings.check_from and not (
+        exclude_off_days and day.weekday() in settings.off_weekdays
+    )
 
 
 def check_trend(
@@ -83,11 +97,17 @@ def check_trend(
     for r in sorted([*records, *imported], key=lambda r: utc(r.inspected_at), reverse=True):
         by_item.setdefault(_key(r), []).append(r)
     # 漏點檢從第一筆拍照點檢所在的班開始算，且不早於起算日
-    tracking_from = current_shift(utc(records[-1].inspected_at), settings)["start"] if records else None
+    tracking_from = (
+        current_shift(utc(records[-1].inspected_at), settings)["start"] if records else None
+    )
     if tracking_from is not None:
-        tracking_from = max(tracking_from, _shifts_of_day(settings.check_from, settings)[0]["start"])
+        tracking_from = max(
+            tracking_from, _shifts_of_day(settings.check_from, settings)[0]["start"]
+        )
     # 有點檢紀錄（拍照或匯入，不限目前點檢項目）的班別；整班都沒有紀錄視為沒開線
-    worked_shifts = {current_shift(utc(r.inspected_at), settings)["start"] for r in [*records, *imported]}
+    worked_shifts = {
+        current_shift(utc(r.inspected_at), settings)["start"] for r in [*records, *imported]
+    }
 
     series = []
     for offset in range(days):
@@ -96,22 +116,40 @@ def check_trend(
         for shift in _shifts_of_day(day, settings):
             if shift["start"] > now or tracking_from is None or shift["start"] < tracking_from:
                 continue
-            if (exclude_off_days and day.weekday() in off_weekdays) or shift["start"] not in worked_shifts:
+            if (exclude_off_days and day.weekday() in off_weekdays) or shift[
+                "start"
+            ] not in worked_shifts:
                 continue
             for item in items:
                 if not due_this_shift(item, shift):
                     continue  # 每日一次只算當天第一班
                 interval = item_interval(item, shift)
-                slots = _slots(by_item.get(item_key(item.equipment_code, item.kpov_no, item.check_content), []),
-                               shift, interval, now)
+                slots = _slots(
+                    by_item.get(
+                        item_key(item.equipment_code, item.kpov_no, item.check_content), []
+                    ),
+                    shift,
+                    interval,
+                    now,
+                )
                 expected += len(slots)
                 missed += sum(1 for s in slots if s["state"] == SLOT_MISSED)
-        series.append({"date": day.isoformat(), "warn": 0, "inspected": 0, "missed": missed, "expected": expected})
+        series.append(
+            {
+                "date": day.isoformat(),
+                "warn": 0,
+                "inspected": 0,
+                "missed": missed,
+                "expected": expected,
+            }
+        )
 
     index = {row["date"]: row for row in series}
     in_range = [
-        r for r in [*records, *imported]
-        if since <= utc(r.inspected_at) <= now and counts_on(r.inspected_at, exclude_off_days, settings)
+        r
+        for r in [*records, *imported]
+        if since <= utc(r.inspected_at) <= now
+        and counts_on(r.inspected_at, exclude_off_days, settings)
     ]
     for r in in_range:
         row = index.get(shift_of(utc(r.inspected_at), settings)["date"].isoformat())
@@ -126,15 +164,20 @@ def check_trend(
     for r in in_range:
         key = _key(r)
         item = meta.get(key)
-        entry = dist.setdefault(key, {
-            "station": item.station if item else (getattr(r, "station", None) or r.equipment_code),
-            "equipmentCode": r.equipment_code,
-            "kpovNo": item.kpov_no if item else getattr(r, "kpov_no", None),
-            "checkContent": r.check_content,
-            "kpivControlLevel": item.kpiv_control_level if item else None,
-            "total": 0,
-            "warn": 0,
-        })
+        entry = dist.setdefault(
+            key,
+            {
+                "station": item.station
+                if item
+                else (getattr(r, "station", None) or r.equipment_code),
+                "equipmentCode": r.equipment_code,
+                "kpovNo": item.kpov_no if item else getattr(r, "kpov_no", None),
+                "checkContent": r.check_content,
+                "kpivControlLevel": item.kpiv_control_level if item else None,
+                "total": 0,
+                "warn": 0,
+            },
+        )
         entry["total"] += 1
         entry["warn"] += r.status == "warn"
     total = len(in_range)
@@ -148,7 +191,14 @@ def check_trend(
         "excludeOffDays": exclude_off_days,
         "trackingFrom": tracking_from.isoformat() if tracking_from else None,
         "series": series,
-        "items": sorted(dist.values(), key=lambda e: (-e["warn"], -e["total"], e["station"] or "")),
-        "totals": {"total": total, "ok": total - warn, "warn": warn,
-                   "missed": sum(row["missed"] for row in series), "imported": imported_in_range},
+        "items": sorted(
+            dist.values(), key=lambda e: (-e["warn"], -e["total"], e["station"] or "")
+        ),
+        "totals": {
+            "total": total,
+            "ok": total - warn,
+            "warn": warn,
+            "missed": sum(row["missed"] for row in series),
+            "imported": imported_in_range,
+        },
     }

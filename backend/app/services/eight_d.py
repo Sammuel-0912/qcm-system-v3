@@ -2,6 +2,7 @@
 
 欄位定義見 importer/mapping.EIGHT_D_COLUMNS；維修的 8D 欄位有 d8_ 前綴。
 """
+
 from __future__ import annotations
 
 import datetime as dt

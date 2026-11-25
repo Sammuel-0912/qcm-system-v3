@@ -1,4 +1,5 @@
 """點檢頻率（v2.26，spec §31）：範本下拉選項都讀得懂；每日一次只算當天第一班（使用者選 A）。"""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -27,15 +28,28 @@ def _site(day: int, hour: int) -> dt.datetime:
 
 def _item(code: str | None, frequency: str):
     return SimpleNamespace(
-        id=1, station="站", attribute1="OP", equipment_code=code, kpov_no="K1", kpov_name="KPOV", level_source="Level 3",
-        check_content=f"點檢{frequency}", kpiv_control_level=None, frequency=frequency,
+        id=1,
+        station="站",
+        attribute1="OP",
+        equipment_code=code,
+        kpov_no="K1",
+        kpov_name="KPOV",
+        level_source="Level 3",
+        check_content=f"點檢{frequency}",
+        kpiv_control_level=None,
+        frequency=frequency,
         interval_hours=read_interval_hours(frequency) or 2,
     )
 
 
 def _rec(item, at: dt.datetime, status: str = "ok"):
-    return SimpleNamespace(equipment_code=item.equipment_code, kpov_no="K1", check_content=item.check_content,
-                           inspected_at=at, status=status)
+    return SimpleNamespace(
+        equipment_code=item.equipment_code,
+        kpov_no="K1",
+        check_content=item.check_content,
+        inspected_at=at,
+        status=status,
+    )
 
 
 def test_dropdown_options_are_all_readable():
@@ -56,25 +70,40 @@ def test_dropdown_options_are_all_readable():
 
 
 def test_daily_only_due_in_first_shift_of_day():
-    daily, per_shift, hourly = _item(None, "每日一次"), _item(None, "每班一次"), _item(None, "每 2 小時")
+    daily, per_shift, hourly = (
+        _item(None, "每日一次"),
+        _item(None, "每班一次"),
+        _item(None, "每 2 小時"),
+    )
     items = [daily, per_shift, hourly]
 
-    day = {r["frequency"]: r for r in monitor_rows(None, items, now=_site(20, 9))}  # 日班（當天第一班）
+    day = {
+        r["frequency"]: r for r in monitor_rows(None, items, now=_site(20, 9))
+    }  # 日班（當天第一班）
     assert day["每日一次"]["dueThisShift"] and len(day["每日一次"]["slots"]) == 1
     assert len(day["每班一次"]["slots"]) == 1 and len(day["每 2 小時"]["slots"]) == 5
 
-    night = {r["frequency"]: r for r in monitor_rows(None, items, now=_site(20, 21))}  # 夜班：每日一次免點
+    night = {
+        r["frequency"]: r for r in monitor_rows(None, items, now=_site(20, 21))
+    }  # 夜班：每日一次免點
     assert night["每日一次"]["dueThisShift"] is False
     assert night["每日一次"]["slots"] == [] and night["每日一次"]["progress"] == 100
     assert len(night["每班一次"]["slots"]) == 1
 
     # 三班制：第一班是 06:00 的早班；中班、晚班不檢查每日一次
     settings = default_settings()
-    settings.shift_versions = [(dt.date(2026, 1, 1), parse_shifts([
-        {"name": "早班", "start": "06:00", "hours": 8},
-        {"name": "中班", "start": "14:00", "hours": 8},
-        {"name": "晚班", "start": "22:00", "hours": 8},
-    ]))]
+    settings.shift_versions = [
+        (
+            dt.date(2026, 1, 1),
+            parse_shifts(
+                [
+                    {"name": "早班", "start": "06:00", "hours": 8},
+                    {"name": "中班", "start": "14:00", "hours": 8},
+                    {"name": "晚班", "start": "22:00", "hours": 8},
+                ]
+            ),
+        )
+    ]
     early = monitor_rows(None, [daily], now=_site(20, 7), settings=settings)[0]
     middle = monitor_rows(None, [daily], now=_site(20, 15), settings=settings)[0]
     assert early["dueThisShift"] and len(early["slots"]) == 1 and not middle["dueThisShift"]

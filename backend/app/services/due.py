@@ -6,6 +6,7 @@
 - 沒有預計完成：不列入
 日期一律換成廠區當地日期再比，天數為日曆天。
 """
+
 from __future__ import annotations
 
 import datetime as dt
@@ -44,7 +45,9 @@ def overdue_bucket(days: int) -> str:
     return BUCKET_GT14
 
 
-def due_status(planned: dt.datetime | None, done: dt.datetime | None, today: dt.date) -> dict | None:
+def due_status(
+    planned: dt.datetime | None, done: dt.datetime | None, today: dt.date
+) -> dict | None:
     """→ {status, overdueDays, bucket, plannedAt, doneAt}；沒有預計完成時為 None。"""
     planned_d = site_date(planned)
     if planned_d is None:

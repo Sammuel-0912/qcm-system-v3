@@ -13,8 +13,10 @@
 
 PCN（v2.19，spec §25）：PCN 紀錄的「切入後」小y／大Y 也產生一筆事件，生效時間 = 切入時間，
 與維修事件一起依時間排序串接前後等級，現況取最後一筆。事件的 note 記 "PCN#<變更紀錄 id>"，
-時間軸用它把事件對回 PCN 紀錄。同一時刻的排序：PCN → DEGRADE → IMPROVE（變更先切入，之後才觀察到不良）。
+時間軸用它把事件對回 PCN 紀錄。同一時刻的排序：PCN → DEGRADE → IMPROVE（變更先切入，
+之後才觀察到不良）。
 """
+
 from __future__ import annotations
 
 import datetime as dt
@@ -44,7 +46,9 @@ def _resolve(method: str | None, method_scores: dict[str, int]) -> tuple[str, in
 _EVENT_RANK = {"PCN": 0, "DEGRADE": 1, "IMPROVE": 2}
 
 
-def _pcn_axis(value: str | None, method_scores: dict[str, int], by_score: dict[int, list[str]]) -> tuple[str, int] | None:
+def _pcn_axis(
+    value: str | None, method_scores: dict[str, int], by_score: dict[int, list[str]]
+) -> tuple[str, int] | None:
     """PCN 的偵測度欄：通常是分數（"5.0"），也接受偵測方式名稱。回傳（顯示用方式名稱, 分數）。"""
     if value is None or str(value).strip() == "":
         return None
@@ -64,8 +68,12 @@ def _pcn_level_text(value: str | None) -> int | None:
     return int(match.group()) if match else None
 
 
-def _pcn_targets(record: FactChangeRecord, baseline: dict[tuple[str, str], FactKpov]) -> list[tuple[str, str]]:
-    """PCN 對應的 KPOV：有設備ID 以（KPOV 編號, 設備ID），沒有則以（KPOV 編號, 站別）——與時間軸相同（§13.8）。"""
+def _pcn_targets(
+    record: FactChangeRecord, baseline: dict[tuple[str, str], FactKpov]
+) -> list[tuple[str, str]]:
+    """PCN 對應的 KPOV：有設備ID 以（KPOV 編號, 設備ID），沒有則以（KPOV 編號, 站別）
+    ——與時間軸相同（§13.8）。
+    """
     if not record.kpov_no:
         return []
     if record.equipment_code:
@@ -73,7 +81,8 @@ def _pcn_targets(record: FactChangeRecord, baseline: dict[tuple[str, str], FactK
         return [key] if key in baseline else []
     if not record.station:
         return []
-    # 沒有設備代碼的 KPOV（OP 站在「設備對應參考」查不到代碼，已列入對不到清單）無法記等級事件，略過
+    # 沒有設備代碼的 KPOV（OP 站在「設備對應參考」查不到代碼，已列入對不到清單）無法記等級事件，
+    # 略過
     return [
         key
         for key, kpov in baseline.items()
@@ -125,19 +134,38 @@ def derive_level_events(
             continue
 
         plan = [
-            ("DEGRADE", repair.small_y_method_after, repair.big_y_method_after, repair.tested_at or batch_time),
+            (
+                "DEGRADE",
+                repair.small_y_method_after,
+                repair.big_y_method_after,
+                repair.tested_at or batch_time,
+            ),
         ]
-        improve_at = repair.improvement_effective_at or (batch_time if improve_time_fallback else None)
+        improve_at = repair.improvement_effective_at or (
+            batch_time if improve_time_fallback else None
+        )
         degrade_at = repair.tested_at
-        if improve_at is not None and degrade_at is not None and _aware(improve_at) < _aware(degrade_at):
+        if (
+            improve_at is not None
+            and degrade_at is not None
+            and _aware(improve_at) < _aware(degrade_at)
+        ):
             # 改善時間多半只填日期（00:00），當天稍晚才發現的不良會排到改善之後，
             # 現況就停在惡化後的等級。同一筆維修的改善不可能早於它的不良，以不良時間為下限。
             improve_at = degrade_at
         if improve_at is not None:
-            plan.append(("IMPROVE", repair.small_y_method_improved, repair.big_y_method_improved, improve_at))
+            plan.append(
+                (
+                    "IMPROVE",
+                    repair.small_y_method_improved,
+                    repair.big_y_method_improved,
+                    improve_at,
+                )
+            )
         elif repair.small_y_method_improved or repair.big_y_method_improved:
             report.warnings.append(
-                f"維修紀錄 {repair.serial_no or '（無序號）'} · {repair.kpov_no} 有改善後偵測方式但未填改善時間，"
+                f"維修紀錄 {repair.serial_no or '（無序號）'} · {repair.kpov_no} "
+                "有改善後偵測方式但未填改善時間，"
                 "未產生改善事件"
             )
 
@@ -199,7 +227,8 @@ def derive_level_events(
         big = _pcn_axis(record.big_y_after, method_scores, by_score)
         if small is None or big is None:
             report.warnings.append(
-                f"{_pcn_label(record, baseline.get(targets[0]))}：切入後偵測度未填或無法辨識，未計入等級"
+                f"{_pcn_label(record, baseline.get(targets[0]))}：切入後偵測度未填或無法辨識，"
+                "未計入等級"
             )
             continue
         level_after = compute_level(small[1], big[1])
@@ -270,7 +299,9 @@ def derive_level_events(
             label = _pcn_label(pcn, baseline.get(key))
             stated = candidate["stated_before"]
             if stated is not None and before["level"] is not None and stated != before["level"]:
-                stated_mismatch.append(f"{label}（PCN 填 Level {stated}，系統 Level {before['level']}）")
+                stated_mismatch.append(
+                    f"{label}（PCN 填 Level {stated}，系統 Level {before['level']}）"
+                )
             if transition == "ESCALATED":
                 report.warnings.append(
                     f"{label}：切入後 Level {level_after} 比當時的 Level {before['level']} 差，"
@@ -332,28 +363,38 @@ def derive_level_events(
         examples = "；".join(stated_mismatch[:5])
         more = f"…等 {len(stated_mismatch)} 筆" if len(stated_mismatch) > 5 else ""
         report.warnings.append(
-            f"有 {len(stated_mismatch)} 筆 PCN 的「切入前」等級與系統當時的等級（KPOV 庫基準或之前的維修／PCN）不同，"
+            f"有 {len(stated_mismatch)} 筆 PCN 的「切入前」等級與系統當時的等級（KPOV "
+            "庫基準或之前的維修／PCN）不同，"
             f"前後等級以系統為準：{examples}{more}"
         )
 
     session.flush()
 
 
-def rederive_batch_events(session: Session, batch: ImportBatch, report, *, drop: FactRepair | None = None) -> int:
-    """刪除維修紀錄（v2.20，spec §26）：移除 drop 後，以批次中剩下的維修與 PCN 重新推導全部等級事件。
+def rederive_batch_events(
+    session: Session, batch: ImportBatch, report, *, drop: FactRepair | None = None
+) -> int:
+    """刪除維修紀錄（v2.20，spec §26）：移除 drop 後，以批次中剩下的維修與 PCN
+    重新推導全部等級事件。
 
     匯入時的 improve_time_fallback（修護報表沒有「改善時間」欄的舊檔）沒有存下來，由既有事件反推：
     有 IMPROVE 事件的維修卻沒有改善時間，就是當時用了匯入時間代替。回傳重算後的事件數。
     """
     from ..models import DimDetectionMethod
 
-    events = session.scalars(select(FactLevelEvent).where(FactLevelEvent.batch_id == batch.id)).all()
+    events = session.scalars(
+        select(FactLevelEvent).where(FactLevelEvent.batch_id == batch.id)
+    ).all()
     repairs = list(
-        session.scalars(select(FactRepair).where(FactRepair.batch_id == batch.id).order_by(FactRepair.id))
+        session.scalars(
+            select(FactRepair).where(FactRepair.batch_id == batch.id).order_by(FactRepair.id)
+        )
     )
     by_id = {r.id: r for r in repairs}
     fallback = any(
-        e.event_type == "IMPROVE" and e.repair_id in by_id and by_id[e.repair_id].improvement_effective_at is None
+        e.event_type == "IMPROVE"
+        and e.repair_id in by_id
+        and by_id[e.repair_id].improvement_effective_at is None
         for e in events
     )
     for event in events:
@@ -365,7 +406,11 @@ def rederive_batch_events(session: Session, batch: ImportBatch, report, *, drop:
         repairs = [r for r in repairs if r.id != drop.id]
     method_scores = {
         m.method_name: m.score
-        for m in session.scalars(select(DimDetectionMethod).where(DimDetectionMethod.batch_id == batch.id))
+        for m in session.scalars(
+            select(DimDetectionMethod).where(DimDetectionMethod.batch_id == batch.id)
+        )
     }
-    derive_level_events(session, batch, repairs, method_scores, report, improve_time_fallback=fallback)
+    derive_level_events(
+        session, batch, repairs, method_scores, report, improve_time_fallback=fallback
+    )
     return len(report.level_events)

@@ -3,6 +3,7 @@
 開發預設使用 SQLite（零安裝），正式部署以環境變數 QCM_DATABASE_URL 指向 PostgreSQL。
 兩者共用同一套 SQLAlchemy 模型與查詢邏輯（見 spec.md §10）。
 """
+
 from __future__ import annotations
 
 import datetime as dt
@@ -49,9 +50,7 @@ def _validate(url: str) -> str:
     try:
         parsed = make_url(url)
     except Exception as exc:  # pragma: no cover - 設定錯誤路徑
-        raise RuntimeError(
-            f"QCM_DATABASE_URL 格式無法解析：{exc}。{_URL_FORMAT_HINT}"
-        ) from exc
+        raise RuntimeError(f"QCM_DATABASE_URL 格式無法解析：{exc}。{_URL_FORMAT_HINT}") from exc
 
     host = parsed.host or ""
     if not host or "" in host.split("."):
@@ -100,7 +99,10 @@ STATIC_DIR = os.getenv("QCM_STATIC_DIR", "").strip() or None
 SITE_UTC_OFFSET_HOURS = float(os.getenv("QCM_SITE_UTC_OFFSET", "8"))
 # (班別名稱, 開始時, 時長小時)。夜班跨午夜。兩班之間的空檔顯示剛結束的那一班。
 CHECK_SHIFTS: tuple[tuple[str, int, int], ...] = (("日班", 8, 10), ("夜班", 20, 10))
-# 點檢看板的起算日（spec §18，v2.12；v2.15 起漏點檢、異常次數、分布、站別卡片都從這天算，之前為試運行）
+# 點檢看板的起算日（spec §18，v2.12；v2.15 起漏點檢、異常次數、分布、站別卡片都從這天算，
+# 之前為試運行）
 # 與不生產的星期（0＝週一 … 6＝週日，逗號分隔；看板可勾選是否排除）
 CHECK_MISSED_FROM = dt.date.fromisoformat(os.getenv("QCM_CHECK_MISSED_FROM", "2026-10-21"))
-CHECK_OFF_WEEKDAYS = frozenset(int(d) for d in os.getenv("QCM_CHECK_OFF_WEEKDAYS", "6").split(",") if d.strip())
+CHECK_OFF_WEEKDAYS = frozenset(
+    int(d) for d in os.getenv("QCM_CHECK_OFF_WEEKDAYS", "6").split(",") if d.strip()
+)

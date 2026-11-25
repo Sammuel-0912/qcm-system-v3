@@ -1,4 +1,5 @@
 """表頭簡繁體／空白不同也要對得到（1106 版 KPOV-by 站 整列表頭變簡體，高風險項點檢反而變繁體）。"""
+
 from __future__ import annotations
 
 from app.importer import mapping as M
@@ -12,10 +13,25 @@ def test_header_key_ignores_script_and_spaces():
 
 
 def test_simplified_kpov_header_maps_all_required_columns():
-    header = [M.normalize(h) for h in (
-        "SPU流水号", "制程类别", "站别", "属性1", "站别", "分类", "KPOV", "KPOV 编号",
-        "设备告警代码", "设备ID", "小y侦测度", "CC/SC原因", "大Y侦测度", "品控力等级",
-    )]
+    header = [
+        M.normalize(h)
+        for h in (
+            "SPU流水号",
+            "制程类别",
+            "站别",
+            "属性1",
+            "站别",
+            "分类",
+            "KPOV",
+            "KPOV 编号",
+            "设备告警代码",
+            "设备ID",
+            "小y侦测度",
+            "CC/SC原因",
+            "大Y侦测度",
+            "品控力等级",
+        )
+    ]
     idx, matched = _map_header(header, M.KPOV_COLUMNS, {"station": "station_slot"}, ())
     assert set(M.KPOV_REQUIRED) <= matched
     # 兩個「站别」：最後一個才是原站別

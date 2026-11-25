@@ -1,4 +1,5 @@
 """客訴報表序號欄可填 13 碼英數產品序號（v2.17），數字流水號照舊。"""
+
 from __future__ import annotations
 
 import io
@@ -28,7 +29,11 @@ def _with_serials(path: pathlib.Path, serials: list[str]) -> bytes:
 
     wb = openpyxl.load_workbook(path)
     sheet = next(ws for ws in wb.worksheets if "客訴" in M.header_key(ws.title))
-    rows = [r for r in sheet.iter_rows(min_row=M.COMPLAINT_HEADER_ROWS - 1) if isinstance(r[0].value, (int, float))]
+    rows = [
+        r
+        for r in sheet.iter_rows(min_row=M.COMPLAINT_HEADER_ROWS - 1)
+        if isinstance(r[0].value, (int, float))
+    ]
     assert len(rows) >= len(serials)
     for row, serial in zip(rows, serials):
         row[0].value = serial
@@ -43,14 +48,22 @@ def test_complaint_import_accepts_product_serial(app_ctx):
 
     def imported(serials):
         content = _with_serials(V1026, serials)
-        res = su.post("/api/v1/import", files={"file": ("WJ1-DCS-PM1-數據庫-1026.xlsx", content, XLSX)})
+        res = su.post(
+            "/api/v1/import", files={"file": ("WJ1-DCS-PM1-數據庫-1026.xlsx", content, XLSX)}
+        )
         assert res.status_code == 200, res.text
         return res.json()["report"]
 
-    plain = su.post("/api/v1/import", files={"file": ("WJ1-DCS-PM1-數據庫-1026.xlsx", V1026.read_bytes(), XLSX)})
+    plain = su.post(
+        "/api/v1/import",
+        files={"file": ("WJ1-DCS-PM1-數據庫-1026.xlsx", V1026.read_bytes(), XLSX)},
+    )
     before = plain.json()["report"]["rowCounts"]["complaints"]
     assert before >= 1
-    assert all(isinstance(c["seq"], int) and c["serialNo"] is None for c in su.get("/api/v1/complaints").json()["items"])
+    assert all(
+        isinstance(c["seq"], int) and c["serialNo"] is None
+        for c in su.get("/api/v1/complaints").json()["items"]
+    )
 
     # 13 碼產品序號：照常匯入，序號存在 serialNo
     report = imported(["IOV25C75081W0"])

@@ -9,6 +9,7 @@ CSP 目前是 Report-Only：違規只會在瀏覽器 console 出現警告，不�
 確認各頁（含拍照點檢）都沒有違規後，再把標頭名稱改成
 Content-Security-Policy 正式生效。
 """
+
 from __future__ import annotations
 
 CSP = "; ".join(

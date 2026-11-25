@@ -5,6 +5,7 @@ app.db 的 engine 是模組層級物件，第一次 import 時就依環境變數
 engine 會指到開發用的 backend/data/qcm.db，接著 drop_all 就會清掉開發資料。
 conftest 比所有測試檔都先載入，在這裡設定才保證不會碰到真正的資料庫。
 """
+
 from __future__ import annotations
 
 import os
@@ -27,7 +28,8 @@ import pytest  # noqa: E402
 
 @pytest.fixture()
 def pm1_template_everywhere(monkeypatch):
-    """把 PM1 的數據庫匯入成別條線／別廠時，也套用 PM1 的匯入修正規則（v2.25 起正式只套用在 WJ1-DCS-PM1）。
+    """把 PM1 的數據庫匯入成別條線／別廠時，也套用 PM1 的匯入修正規則（v2.25 起正式只套用在
+    WJ1-DCS-PM1）。
 
     權限隔離、刪除維修等測試拿同一份 PM1 檔案匯入成多個資料集做對照，需要各資料集的結果相同。
     """

@@ -8,6 +8,7 @@
 對外網址一律是 `/api/ar/uploads/<key>`，由後端讀出後回傳，前端不必知道檔案實際存在哪裡。
 key 只允許「子目錄/檔名」形式，不得有 `..` 或絕對路徑，避免讀寫到上傳區以外。
 """
+
 from __future__ import annotations
 
 import mimetypes
@@ -30,7 +31,9 @@ def valid_key(key: str) -> bool:
 
 
 def key_from_url(url: str | None) -> str | None:
-    """`/api/ar/uploads/checks/abc.jpg` -> `checks/abc.jpg`；不是上傳網址或 key 不合法時回 None。"""
+    """`/api/ar/uploads/checks/abc.jpg` ->
+    `checks/abc.jpg`；不是上傳網址或 key 不合法時回 None。
+    """
     prefix = f"{AR_UPLOAD_URL_PREFIX}/"
     if not url or not url.startswith(prefix):
         return None
@@ -71,7 +74,9 @@ class LocalStorage:
 class S3Storage:
     """Cloudflare R2（或任何 S3 相容儲存，例：本機測試用的 MinIO）。"""
 
-    def __init__(self, endpoint: str, bucket: str, access_key: str, secret_key: str, region: str = "auto"):
+    def __init__(
+        self, endpoint: str, bucket: str, access_key: str, secret_key: str, region: str = "auto"
+    ):
         import boto3
         from botocore.config import Config
 
@@ -82,14 +87,19 @@ class S3Storage:
             aws_access_key_id=access_key,
             aws_secret_access_key=secret_key,
             region_name=region,
-            config=Config(signature_version="s3v4", retries={"max_attempts": 3, "mode": "standard"}),
+            config=Config(
+                signature_version="s3v4", retries={"max_attempts": 3, "mode": "standard"}
+            ),
         )
 
     def put(self, key: str, data: bytes, content_type: str | None = None) -> None:
         if not valid_key(key):
             raise StorageError(f"不合法的檔案路徑：{key}")
         self.client.put_object(
-            Bucket=self.bucket, Key=key, Body=data, ContentType=content_type or content_type_for(key)
+            Bucket=self.bucket,
+            Key=key,
+            Body=data,
+            ContentType=content_type or content_type_for(key),
         )
 
     def get(self, key: str) -> bytes | None:

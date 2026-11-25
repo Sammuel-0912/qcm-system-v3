@@ -1,4 +1,5 @@
 """結構遷移測試 — create_all 不會修改既有表，遷移必須補上。"""
+
 from __future__ import annotations
 
 import pathlib

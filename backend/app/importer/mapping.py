@@ -3,6 +3,7 @@
 匯入一律以「名稱」定位，不依賴工作表順序或欄位位置（REQ-IMP-01 / REQ-IMP-02），
 因為來源檔經過 Power Query 處理，欄位會增減。
 """
+
 from __future__ import annotations
 
 import re
@@ -19,15 +20,25 @@ def normalize(value) -> str:
 
 
 # 簡體 → 繁體（只涵蓋表頭與工作表名稱會出現的字）。來源檔的表頭有時整列被轉成簡體或繁體
-#（1106 版：KPOV-by 站 變成「站别／设备ID／小y侦测度」，高風險項點檢反而變成「KPOV 編號」），
-# 比對時兩邊都轉成繁體，兩種寫法都對得到。
-_SIMPLIFIED = "号编别设备侦测属级类制单体码报护库录换时间内现务认组产线区场处门应对头选项种问题质点检频观实际业员维责负动态机厂车长变后发结论总计记档载输适关联标准确签审订启续损坏误阶统据灯显视觉纠摄败异样碍障缺陷图码诉销营户户运输场评价议确认响"
-_TRADITIONAL = "號編別設備偵測屬級類製單體碼報護庫錄換時間內現務認組產線區場處門應對頭選項種問題質點檢頻觀實際業員維責負動態機廠車長變後發結論總計記檔載輸適關聯標準確簽審訂啟續損壞誤階統據燈顯視覺糾攝敗異樣礙障缺陷圖碼訴銷營戶戶運輸場評價議確認響"
+# （1106 版：KPOV-by 站 變成「站别／设备ID／小y侦测度」，高風險項點檢反而變成「KPOV 編號」），
+# 比對時兩邊都轉成繁體，兩種寫法都對得到。兩個字串逐字對應，每列 40 字、上下對齊。
+_SIMPLIFIED = (
+    "号编别设备侦测属级类制单体码报护库录换时间内现务认组产线区场处门应对头选项种问题"
+    "质点检频观实际业员维责负动态机厂车长变后发结论总计记档载输适关联标准确签审订启续"
+    "损坏误阶统据灯显视觉纠摄败异样碍障缺陷图码诉销营户户运输场评价议确认响"
+)
+_TRADITIONAL = (
+    "號編別設備偵測屬級類製單體碼報護庫錄換時間內現務認組產線區場處門應對頭選項種問題"
+    "質點檢頻觀實際業員維責負動態機廠車長變後發結論總計記檔載輸適關聯標準確簽審訂啟續"
+    "損壞誤階統據燈顯視覺糾攝敗異樣礙障缺陷圖碼訴銷營戶戶運輸場評價議確認響"
+)
 _TO_TRADITIONAL = str.maketrans(dict(zip(_SIMPLIFIED, _TRADITIONAL)))
 
 
 def header_key(value) -> str:
-    """表頭比對用的鍵：normalize 後轉繁體並去掉所有空白（「KPOV 编号」＝「KPOV編號」）。只用於比對，不改資料。"""
+    """表頭比對用的鍵：normalize 後轉繁體並去掉所有空白（「KPOV 编号」＝「KPOV編號」）。
+    只用於比對，不改資料。
+    """
     return re.sub(r"\s+", "", normalize(value).translate(_TO_TRADITIONAL))
 
 
@@ -200,7 +211,8 @@ REPAIR_COLUMNS_V2: dict[str, str] = {
 REPAIR_V1_MARKER = "(提升後)"
 REPAIR_REQUIRED = ("KPOV 编号",)
 
-# 「設備對應參考」：左區 CTP（MES站別/站別/屬性/設備名稱/設備ID）、右區 OP（站別/屬性/設備名稱/設備代碼）
+# 「設備對應參考」：左區 CTP（MES站別/站別/屬性/設備名稱/設備ID）、右區
+# OP（站別/屬性/設備名稱/設備代碼）
 EQUIPMENT_REF_NAME = "設備名稱"
 EQUIPMENT_REF_CODES = ("設備ID", "設備代碼")
 
@@ -292,7 +304,8 @@ EIGHT_D_COLUMNS: dict[str, str] = {
     "V": "kpiv_level_before",
     "W": "cause_occur",
     "X": "cause_escape",
-    # 改善對策：管理解（流程卡控）與技術解（CC/SC 設備攔截；KPOV 設計消除／設備攔截；KPIV 防呆防錯／智能監控）
+    # 改善對策：管理解（流程卡控）與技術解（CC/SC 設備攔截；KPOV 設計消除／設備攔截；KPIV
+    # 防呆防錯／智能監控）
     "Y": "mgmt_verdict",
     "Z": "mgmt_measure",
     "AA": "tech_ccsc_interception",
@@ -321,7 +334,12 @@ EIGHT_D_COLUMNS: dict[str, str] = {
     "AW": "kpiv_level_after",
     "AX": "verdict",
 }
-EIGHT_D_INT_FIELDS = ("big_y_score_before", "small_y_score_before", "small_y_score_after", "big_y_score_after")
+EIGHT_D_INT_FIELDS = (
+    "big_y_score_before",
+    "small_y_score_before",
+    "small_y_score_after",
+    "big_y_score_after",
+)
 EIGHT_D_LEVEL_FIELDS = ("level_before", "level_after")
 # 驗證 8D 區塊位置的表頭文字（客訴報表欄位）
 EIGHT_D_HEADER_CHECKS: dict[str, str] = {
