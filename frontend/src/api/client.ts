@@ -639,6 +639,125 @@ export type DatasetInfo = {
 
 export const PLANTS = ['WJ1', 'WJ2', 'WJ3', 'WJ4', 'WJ5', 'WJ6', 'WJ7', 'WJ8'] as const
 
+// ── 風險優先分數（v2.28，spec §33）──
+export type RiskTier = 'must' | 'priority' | 'watch'
+
+export type RiskFactors = {
+  level: number
+  smallY: number | null
+  bigY: number | null
+  depth: number
+  repairs: number
+  complaints: number
+  checkWarn: number
+  checkMissed: number
+  overdueDays: number
+  changes: number
+  escalation: { from: number | null; to: number; at: string } | null
+}
+
+export type RiskItem = {
+  key: string
+  kpovNo: string | null
+  kpovName: string
+  station: string
+  equipmentCode: string | null
+  attribute: string | null
+  factors: RiskFactors
+  score: number
+  points: Record<'level' | 'depth' | 'repair' | 'complaint' | 'check' | 'overdue' | 'pcn', number>
+  forced: string[]
+  reasons: string[]
+  tier: RiskTier
+  overflow: boolean
+}
+
+export type RiskCounts = Record<RiskTier, number> & { below: number; total: number }
+
+export type RiskWeights = Record<string, number>
+
+export type RiskPriority = {
+  dataset: string
+  generatedAt: string
+  weights: RiskWeights
+  maxScore: number
+  tierLabels: Record<RiskTier, string>
+  counts: RiskCounts
+  items: RiskItem[]
+  snapshot: { week: string; takenAt: string | null }
+}
+
+export type RiskParam = {
+  key: string
+  group: string
+  label: string
+  default: number
+  min: number
+  max: number
+  unit: string
+  hint: string
+}
+
+export type RiskSettings = {
+  groups: Record<string, string>
+  params: RiskParam[]
+  weights: RiskWeights
+  defaults: RiskWeights
+  maxScore: number
+  editable: boolean
+  updatedBy: string | null
+  updatedAt: string | null
+  judgements: { total: number; mine: number; minForSearch: number }
+  snapshots: { week: string; takenAt: string | null; count: number }[]
+}
+
+export type RiskPreview = {
+  dataset: string
+  maxScore: number
+  before: RiskCounts
+  after: RiskCounts
+  diff: {
+    key: string
+    kpovNo: string | null
+    kpovName: string
+    station: string
+    fromTier: RiskTier | null
+    toTier: RiskTier | null
+    fromScore: number | null
+    toScore: number
+  }[]
+}
+
+export type RiskPairSide = {
+  key: string
+  kpovNo: string | null
+  kpovName: string
+  station: string
+  equipmentCode: string | null
+  factors: RiskFactors
+  facts: string[]
+  forced: string[]
+}
+
+export type RiskPair = {
+  a: RiskPairSide | null
+  b: RiskPairSide | null
+  progress: { mine: number; total: number; minForSearch: number }
+}
+
+export type GridSearchResult = {
+  judgements: number
+  minJudgements: number
+  enough: boolean
+  evaluated: number
+  current: { agree: number; rate: number | null }
+  best: { agree: number; rate: number | null }
+  tied: number
+  changes: { key: string; label: string; from: number; to: number }[]
+  ranges: { key: string; label: string; current: number; min: number; max: number }[]
+  suggested: RiskWeights
+}
+
 async function send<T>(method: string, path: string, body: unknown, fallback: string): Promise<T> {
   const res = await apiFetch(`${BASE}${path}`, {
     method,
@@ -838,6 +957,17 @@ export const api = {
   clearCountImport: () => send<{ deleted: number }>('DELETE', '/check-inspections/count-import', undefined, '清除失敗'),
   /** 匯入歷程（v2.16）：每次匯入數據庫 Excel 一筆，新到舊 */
   importHistory: () => get<ImportHistoryRow[]>('/import/history'),
+  /** 風險優先分數（v2.28，spec §33） */
+  riskPriority: () => get<RiskPriority>('/risk/priority'),
+  riskSettings: () => get<RiskSettings>('/risk/settings'),
+  previewRiskWeights: (weights: RiskWeights) => send<RiskPreview>('POST', '/risk/preview', { weights }, '預覽失敗'),
+  saveRiskWeights: (weights: RiskWeights) => send<RiskSettings>('PUT', '/risk/settings', { weights }, '儲存失敗'),
+  riskPair: () => get<RiskPair>('/risk/pair'),
+  judgeRiskPair: (aKey: string, bKey: string, choice: 'a' | 'b') =>
+    send<{ id: number }>('POST', '/risk/judgements', { aKey, bKey, choice }, '記錄失敗'),
+  undoRiskJudgement: () => send<{ deleted: number }>('DELETE', '/risk/judgements/last', undefined, '收回失敗'),
+  riskGridSearch: (weights?: RiskWeights) =>
+    send<GridSearchResult>('POST', '/risk/grid-search', { weights: weights ?? {} }, '網格搜尋失敗'),
   /** 產線設定（v2.25，spec §30）：目前選的線 */
   lineSettings: () => get<LineSettings>('/settings'),
   saveLineSettings: (body: LineSettingsIn) => send<LineSettings>('PUT', '/settings', body, '儲存失敗'),

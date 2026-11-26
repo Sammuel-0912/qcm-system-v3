@@ -74,6 +74,35 @@ def check_trend(
     settings: SiteSettings | None = None,
 ) -> dict:
     """items：目前的點檢項目；records：這條線的拍照點檢紀錄（任意順序）；imported：這條線匯入的歷史點檢數量。"""
+    payload, _ = _trend(items, records, days, now, imported, exclude_off_days, settings)
+    return payload
+
+
+def item_check_counts(
+    items: list[FactCheckItem],
+    records: list[CheckPhotoInspection],
+    days: int,
+    now: dt.datetime | None = None,
+    imported: list[CheckCountImport] = (),
+    settings: SiteSettings | None = None,
+) -> dict[tuple, dict[str, int]]:
+    """近 days 天各點檢項目的異常次數與漏點檢格數（風險優先分數用，spec §33）。
+
+    鍵為 check_monitor.item_key；算法與點檢看板相同（排除不生產的星期）。
+    """
+    _, per_item = _trend(items, records, days, now, imported, True, settings)
+    return per_item
+
+
+def _trend(
+    items: list[FactCheckItem],
+    records: list[CheckPhotoInspection],
+    days: int,
+    now: dt.datetime | None,
+    imported: list[CheckCountImport],
+    exclude_off_days: bool,
+    settings: SiteSettings | None,
+) -> tuple[dict, dict[tuple, dict[str, int]]]:
     settings = settings or default_settings()
     off_weekdays = settings.off_weekdays
     now = utc(now or dt.datetime.now(dt.timezone.utc))
@@ -109,6 +138,7 @@ def check_trend(
         current_shift(utc(r.inspected_at), settings)["start"] for r in [*records, *imported]
     }
 
+    per_item: dict[tuple, dict[str, int]] = {}
     series = []
     for offset in range(days):
         day = first_day + dt.timedelta(days=offset)
@@ -124,16 +154,14 @@ def check_trend(
                 if not due_this_shift(item, shift):
                     continue  # 每日一次只算當天第一班
                 interval = item_interval(item, shift)
-                slots = _slots(
-                    by_item.get(
-                        item_key(item.equipment_code, item.kpov_no, item.check_content), []
-                    ),
-                    shift,
-                    interval,
-                    now,
-                )
+                key = item_key(item.equipment_code, item.kpov_no, item.check_content)
+                slots = _slots(by_item.get(key, []), shift, interval, now)
                 expected += len(slots)
-                missed += sum(1 for s in slots if s["state"] == SLOT_MISSED)
+                item_missed = sum(1 for s in slots if s["state"] == SLOT_MISSED)
+                missed += item_missed
+                if item_missed:
+                    entry = per_item.setdefault(key, {"warn": 0, "missed": 0})
+                    entry["missed"] += item_missed
         series.append(
             {
                 "date": day.isoformat(),
@@ -180,11 +208,13 @@ def check_trend(
         )
         entry["total"] += 1
         entry["warn"] += r.status == "warn"
+        if r.status == "warn":
+            per_item.setdefault(key, {"warn": 0, "missed": 0})["warn"] += 1
     total = len(in_range)
     warn = sum(1 for r in in_range if r.status == "warn")
     imported_ids = {id(r) for r in imported}
     imported_in_range = sum(1 for r in in_range if id(r) in imported_ids)
-    return {
+    payload = {
         "days": days,
         "since": since.isoformat(),
         "countFrom": settings.check_from.isoformat(),
@@ -202,3 +232,4 @@ def check_trend(
             "imported": imported_in_range,
         },
     }
+    return payload, per_item

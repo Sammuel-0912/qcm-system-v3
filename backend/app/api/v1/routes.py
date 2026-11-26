@@ -68,6 +68,7 @@ from ...services.due import (
 )
 from ...services.level import LEVEL_COLORS, LEVEL_DESCRIPTIONS
 from ...services.lifecycle import VIEWS, build_states
+from ...services.risk import change_applies
 from ...services.query import (
     CHANGE_WINDOWS,
     apply_filters,
@@ -375,24 +376,8 @@ def _change_records(session: Session, batch_id: int, kpov, events=()) -> list[di
     counted = {e.note: e for e in events if e.event_type == "PCN" and e.note}
     out = []
     for r in records:
-        if r.kind == "PCN":
-            if r.kpov_no != kpov.kpov_no:
-                continue
-            # 有設備ID 以設備比對；OP 站的 PCN 若匯入時未補上設備ID（舊批次），退回以站別比對
-            if r.equipment_code:
-                if r.equipment_code != kpov.equipment_code:
-                    continue
-            elif not r.station or r.station != kpov.station:
-                continue
-        else:
-            plant_wide = not r.equipment_code and not r.station
-            hits = (r.equipment_code and r.equipment_code == kpov.equipment_code) or (
-                r.station and r.station == kpov.station
-            )
-            if not plant_wide and not hits:
-                continue
-            if r.kpov_no and r.kpov_no != kpov.kpov_no:
-                continue
+        if not change_applies(r, kpov):
+            continue
         out.append(
             {
                 "kind": r.kind,

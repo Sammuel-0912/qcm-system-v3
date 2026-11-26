@@ -11,6 +11,9 @@ import LoginPage from './pages/LoginPage'
 import UsersPage from './pages/UsersPage'
 import ImportHistoryPage from './pages/ImportHistoryPage'
 import LineSettingsPage from './pages/LineSettingsPage'
+import RiskPriorityPage from './pages/RiskPriorityPage'
+import RiskSettingsPage from './pages/RiskSettingsPage'
+import RiskComparePage from './pages/RiskComparePage'
 
 /** 需要登入的頁面；切換資料集（線別）時以 key 重新掛載，各頁自然重抓資料 */
 function Protected({ children, admin = false }: { children: ReactNode; admin?: boolean }) {
@@ -41,6 +44,9 @@ export default function App() {
       <Route path="/admin/users" element={<Protected admin><UsersPage /></Protected>} />
       <Route path="/admin/imports" element={<Protected admin><ImportHistoryPage /></Protected>} />
       <Route path="/admin/settings" element={<Protected admin><LineSettingsPage /></Protected>} />
+      <Route path="/admin/risk" element={<Protected admin><RiskSettingsPage /></Protected>} />
+      <Route path="/admin/risk-compare" element={<Protected admin><RiskComparePage /></Protected>} />
+      <Route path="/risk" element={<Protected><RiskPriorityPage /></Protected>} />
       <Route path="/quality" element={<Protected><QualityPage /></Protected>} />
       <Route path="/complaints" element={<Protected><ComplaintsPage /></Protected>} />
       <Route path="/process" element={<Protected><ProcessPage /></Protected>} />

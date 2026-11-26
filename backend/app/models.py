@@ -714,3 +714,65 @@ class DatasetShiftVersion(Base):
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: dt.datetime.now(dt.timezone.utc)
     )
+
+
+# ---------------------------------------------------------------------------
+# 風險優先分數（v2.28，spec §33）
+# ---------------------------------------------------------------------------
+
+RISK_CHOICES = ("a", "b")
+
+
+class RiskSetting(Base):
+    """風險優先分數的權重：全廠共用一套（id 固定為 1）。
+    沒有這筆時用 services/risk.DEFAULT_WEIGHTS。
+
+    不掛 batch_id：主管在網頁維護的設定，重新匯入 Excel 不可洗掉。
+    """
+
+    __tablename__ = "risk_setting"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    weights: Mapped[dict] = mapped_column(JSON, nullable=False)
+    updated_by: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RiskSnapshot(Base):
+    """每週清單快照（REQ-RISK-07）：每條線每週一份，存當時的權重與每個 Level 2／3 KPOV 的計分明細。
+
+    第二階段以「之後 30 天實際出事」回測權重時，用這份快照還原當時的清單。
+    """
+
+    __tablename__ = "risk_snapshot"
+    __table_args__ = (UniqueConstraint("dataset", "week", name="uq_risk_snapshot_week"),)
+
+    id: Mapped[int] = _pk()
+    dataset: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    week: Mapped[str] = mapped_column(String(10), nullable=False)  # 廠區日期的 ISO 週，例 2026-W48
+    taken_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    batch_id: Mapped[int | None] = mapped_column(Integer)
+    weights: Mapped[dict] = mapped_column(JSON, nullable=False)
+    items: Mapped[list] = mapped_column(JSON, nullable=False)
+
+
+class RiskJudgement(Base):
+    """主管成對比較（REQ-RISK-09）：A、B 兩個 KPOV 哪個該先處理。
+
+    存下判斷當時兩邊的計分因子，之後資料變了，網格搜尋仍以當時看到的內容校準權重。
+    """
+
+    __tablename__ = "risk_judgement"
+    __table_args__ = (CheckConstraint(f"choice IN {RISK_CHOICES}", name="ck_risk_choice"),)
+
+    id: Mapped[int] = _pk()
+    dataset: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    judged_by: Mapped[str] = mapped_column(Text, nullable=False)
+    judged_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: dt.datetime.now(dt.timezone.utc)
+    )
+    a_key: Mapped[str] = mapped_column(Text, nullable=False)
+    b_key: Mapped[str] = mapped_column(Text, nullable=False)
+    a_factors: Mapped[dict] = mapped_column(JSON, nullable=False)
+    b_factors: Mapped[dict] = mapped_column(JSON, nullable=False)
+    choice: Mapped[str] = mapped_column(String(1), nullable=False)

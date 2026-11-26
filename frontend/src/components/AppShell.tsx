@@ -16,6 +16,7 @@ const NAV: NavGroup[] = [
       { to: '/quality', label: '總覽', hint: 'Overview' },
       { to: '/process', label: '製程風險管理', hint: 'Process Risk Mgmt' },
       { to: '/complaints', label: '客訴案件管理', hint: 'RMA Event' },
+      { to: '/risk', label: '本週優先處理清單', hint: 'Risk Priority' },
     ],
   },
   {
@@ -36,6 +37,8 @@ const ADMIN_NAV: NavGroup = {
     { to: '/admin/users', label: '使用者管理', hint: 'Users & Roles' },
     { to: '/admin/imports', label: '匯入歷程', hint: 'Import History' },
     { to: '/admin/settings', label: '產線設定', hint: 'Line Settings' },
+    { to: '/admin/risk', label: '風險權重設定', hint: 'Risk Weights' },
+    { to: '/admin/risk-compare', label: '主管成對比較', hint: 'Pairwise Judgement' },
   ],
 }
 
