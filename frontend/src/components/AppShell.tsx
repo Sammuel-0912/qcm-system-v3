@@ -17,6 +17,7 @@ const NAV: NavGroup[] = [
       { to: '/process', label: '製程風險管理', hint: 'Process Risk Mgmt' },
       { to: '/complaints', label: '客訴案件管理', hint: 'RMA Event' },
       { to: '/risk', label: '本週優先處理清單', hint: 'Risk Priority' },
+      { to: '/import-check', label: 'Excel 填寫檢查', hint: 'Data Check' },
     ],
   },
   {

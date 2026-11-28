@@ -23,6 +23,7 @@ from ...db import get_session
 from ..deps import Scope, current_scope, current_user, require_admin, require_super
 from ...services.auth import can_import, can_view_plant, parse_dataset_filename
 from ...importer.excel import ImportError_, ImportReport, import_workbook
+from ...importer.precheck import precheck_workbook
 from ...importer.level_events import rederive_batch_events
 from ...models import (
     CheckCountImport,
@@ -1262,6 +1263,28 @@ def do_import(
         shutil.rmtree(tmp.parent, ignore_errors=True)
 
     return {"batchId": batch.id, "batch": _batch_info(batch), "report": report.as_dict()}
+
+
+@router.post("/import/check")
+def check_import(file: UploadFile = File(...)):
+    """Excel 填寫檢查（v2.29，spec §34）：匯進暫存資料庫看缺了什麼，不動正式資料。
+
+    不寫入任何資料，所以登入的人都能用（填表的單位多半不是管理者；router 已要求登入）。
+    """
+    if not file.filename or not file.filename.lower().endswith((".xlsx", ".xlsm")):
+        raise HTTPException(status_code=400, detail="請上傳 .xlsx 檔案")
+    tmp = Path(tempfile.mkdtemp()) / os.path.basename(file.filename)
+    try:
+        with tmp.open("wb") as fh:
+            shutil.copyfileobj(file.file, fh)
+        try:
+            return precheck_workbook(str(tmp), os.path.basename(file.filename))
+        except Exception as exc:  # openpyxl 讀不了的檔案（加密、損毀、不是 Excel）
+            raise HTTPException(
+                status_code=422, detail=f"讀不了這個檔案，請確認是正常的 Excel 檔：{exc}"
+            ) from exc
+    finally:
+        shutil.rmtree(tmp.parent, ignore_errors=True)
 
 
 @router.get("/import/history")

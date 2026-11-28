@@ -42,6 +42,21 @@ def header_key(value) -> str:
     return re.sub(r"\s+", "", normalize(value).translate(_TO_TRADITIONAL))
 
 
+# 偵測方式字典（spec §2.5）：偵測方式 ↔ 偵測度分數。全廠固定一套（v2.29，spec §34），
+# 各廠的 Excel 不必再放；以前放在修護報表 BW:BX 無表頭的兩欄，匯入時不再讀取。
+# 分數 4（機器自動偵測(製程下游)）只出現在最早的 raw_data.xlsx，之後的範本都已拿掉。
+DETECTION_DICTIONARY: tuple[tuple[str, int], ...] = (
+    ("未建立", 10),
+    ("隨機稽查", 9),
+    ("人工檢測(未證實可靠)", 8),
+    ("機器偵測(未證實可靠)", 7),
+    ("人工檢測(已證實可靠)", 6),
+    ("機器偵測(已證實可靠)", 5),
+    ("機器自動偵測(站內)", 3),
+    ("機器偵測可偵測出失效原因且預防失效模式發生", 2),
+    ("失效模式不會實際發生", 1),
+)
+
 # 工作表角色 -> 名稱比對前綴（皆以 normalize 後比對）
 SHEET_PREFIXES: dict[str, tuple[str, ...]] = {
     # 新版（1008）工作表名稱為「KPOV-by 站 」，沒有「库/庫」

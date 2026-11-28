@@ -640,6 +640,41 @@ export type DatasetInfo = {
 export const PLANTS = ['WJ1', 'WJ2', 'WJ3', 'WJ4', 'WJ5', 'WJ6', 'WJ7', 'WJ8'] as const
 
 // ── 風險優先分數（v2.28，spec §33）──
+/** Excel 填寫檢查結果（v2.29，spec §34） */
+export type CheckLevel = 'error' | 'warn' | 'info'
+export type CheckIssue = {
+  id: number
+  level: CheckLevel
+  sheet: string | null
+  title: string
+  detail: string
+  where: string
+  fix: string
+  features: string[]
+  items: string[]
+  moreItems: number
+}
+export type CheckFeature = {
+  key: string
+  label: string
+  needs: string
+  status: 'ok' | 'note' | 'partial' | 'blocked' | 'nodata'
+  issues: number[]
+}
+export type ImportCheck = {
+  filename: string
+  dataset: string | null
+  checkedAt: string
+  importable: boolean
+  summary: Record<CheckLevel, number>
+  features: CheckFeature[]
+  issues: CheckIssue[]
+  rowCounts: Record<string, number>
+  levelEvents: { total: number; escalated: number; improved: number; unchanged: number } | null
+  /** 全廠固定的偵測方式字典（系統內建） */
+  dictionary: { method: string; score: number }[]
+}
+
 export type RiskTier = 'must' | 'priority' | 'watch'
 
 export type RiskFactors = {
@@ -975,6 +1010,15 @@ export const api = {
     send<LineSettings>('POST', '/settings/shift-versions', { effectiveFrom, shifts }, '儲存班別失敗'),
   deleteShiftVersion: (effectiveFrom: string) =>
     send<LineSettings>('DELETE', `/settings/shift-versions/${effectiveFrom}`, undefined, '刪除失敗'),
+  /** Excel 填寫檢查（v2.29，spec §34）：匯進暫存資料庫看缺了什麼，不動正式資料 */
+  async checkImport(file: File): Promise<ImportCheck> {
+    const form = new FormData()
+    form.append('file', file)
+    const res = await apiFetch(`${BASE}/import/check`, { method: 'POST', body: form })
+    const body = await res.json().catch(() => ({ detail: res.statusText }))
+    if (!res.ok) throw new ApiError(typeof body.detail === 'string' ? body.detail : '檢查失敗')
+    return body as ImportCheck
+  },
   async import(file: File) {
     const form = new FormData()
     form.append('file', file)

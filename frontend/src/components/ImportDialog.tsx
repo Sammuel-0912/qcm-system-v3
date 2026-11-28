@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 
 import { api } from '../api/client'
 
@@ -70,6 +71,13 @@ export function ImportDialog({ onClose }: Props) {
               檔名格式：<code className="rounded bg-white px-1">廠-產品廠-線別-數據庫-月日.xlsx</code>
               ，例：<code className="rounded bg-white px-1">WJ1-DCS-PM1-數據庫-1026.xlsx</code>
               。系統依檔名判斷資料屬於哪個廠、哪條線；廠管理者只能匯入自己廠的檔案。
+            </p>
+            <p className="mb-4 text-xs text-slate-600">
+              不確定檔案填完整了嗎？先用{' '}
+              <Link to="/import-check" className="text-[#0086DB] hover:underline" onClick={close}>
+                Excel 填寫檢查
+              </Link>
+              ，會列出沒填的欄位與受影響的功能，不會匯入。
             </p>
             <input
               type="file"

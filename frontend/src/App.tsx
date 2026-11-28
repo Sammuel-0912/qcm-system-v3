@@ -12,6 +12,7 @@ import UsersPage from './pages/UsersPage'
 import ImportHistoryPage from './pages/ImportHistoryPage'
 import LineSettingsPage from './pages/LineSettingsPage'
 import RiskPriorityPage from './pages/RiskPriorityPage'
+import ImportCheckPage from './pages/ImportCheckPage'
 import RiskSettingsPage from './pages/RiskSettingsPage'
 import RiskComparePage from './pages/RiskComparePage'
 
@@ -47,6 +48,7 @@ export default function App() {
       <Route path="/admin/risk" element={<Protected admin><RiskSettingsPage /></Protected>} />
       <Route path="/admin/risk-compare" element={<Protected admin><RiskComparePage /></Protected>} />
       <Route path="/risk" element={<Protected><RiskPriorityPage /></Protected>} />
+      <Route path="/import-check" element={<Protected><ImportCheckPage /></Protected>} />
       <Route path="/quality" element={<Protected><QualityPage /></Protected>} />
       <Route path="/complaints" element={<Protected><ComplaintsPage /></Protected>} />
       <Route path="/process" element={<Protected><ProcessPage /></Protected>} />

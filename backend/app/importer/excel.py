@@ -107,7 +107,18 @@ def _to_float(value: Any) -> float | None:
         return None
 
 
-_DATE_FORMATS = ("%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M:%S", "%Y-%m-%d", "%Y/%m/%d")
+# 「2025.12.01」這種點分隔的日期也常見（WJ4 的 PCN 切入時間，v2.29）
+_DATE_FORMATS = (
+    "%Y-%m-%d %H:%M:%S",
+    "%Y/%m/%d %H:%M:%S",
+    "%Y.%m.%d %H:%M:%S",
+    "%Y-%m-%d %H:%M",
+    "%Y/%m/%d %H:%M",
+    "%Y.%m.%d %H:%M",
+    "%Y-%m-%d",
+    "%Y/%m/%d",
+    "%Y.%m.%d",
+)
 
 
 def _to_datetime(value: Any) -> dt.datetime | None:
@@ -241,12 +252,20 @@ def _read_table(
             col for col in required if not any(alt in matched_specs for alt in col.split("|"))
         ]
         if not missing:
-            return field_index, rows[header_row + 1 :], header
+            return field_index, _Rows(rows[header_row + 1 :], header_row + 2), header
         if best_missing is None or len(missing) < len(best_missing):
             best_missing = missing
 
     missing_text = "、".join(col.replace("|", "／") for col in (best_missing or required))
     raise ImportError_(f"工作表「{sheet.title}」缺少必要欄位：{missing_text}")
+
+
+class _Rows(list):
+    """資料列，另記第一列在 Excel 的列號（表頭不一定在第 1 列，警告的列號要對得上 Excel）。"""
+
+    def __init__(self, rows, start: int):
+        super().__init__(rows)
+        self.start = start
 
 
 def _row_to_dict(row: tuple, field_index: dict[str, int]) -> dict:
@@ -347,53 +366,6 @@ def _repair_key(values: dict) -> tuple:
         return (values["serial_no"], values["kpov_no"], values["equipment_code"])
     # 沒有序號就無法辨識是否為同一筆，只把內容完全相同的視為同一筆
     return ("", *(str(values[f]) for f in REPAIR_FIELDS))
-
-
-# --------------------------------------------------------------------------- 偵測方式字典
-
-
-def _dictionary_rank(pairs: list[tuple[str, int]]) -> tuple[int, int]:
-    return (len({score for _, score in pairs}), len(pairs))
-
-
-def parse_detection_dictionary(sheet) -> list[tuple[str, int]]:
-    """從「修護報表」工作表解析偵測方式字典（spec.md §2.5 / REQ-IMP-05）。
-
-    字典停在無表頭的欄位（現況為第 27–28 欄），與左側維修紀錄無關，
-    因此不能用表頭對應來讀。作法：找出所有「無表頭」的相鄰欄位配對，
-    其中左欄為文字、右欄為 1–10 的整數。
-    """
-    rows = list(sheet.iter_rows(values_only=True))
-    if not rows:
-        return []
-    header = [M.normalize(cell) for cell in rows[0]]
-    width = max(len(r) for r in rows)
-    unnamed = {i for i in range(width) if i >= len(header) or not header[i]}
-
-    best: list[tuple[str, int]] = []
-    for col in sorted(unnamed):
-        if col + 1 not in unnamed:
-            continue
-        pairs: list[tuple[str, int]] = []
-        for row in rows:
-            name = _to_text(row[col]) if col < len(row) else None
-            score = _to_int(row[col + 1]) if col + 1 < len(row) else None
-            if name and score is not None and 1 <= score <= 10:
-                pairs.append((name, score))
-        # 1019 版的修護報表多了 8D 區塊，裡面也有「偵測方式＋偵測度」的相鄰欄位（例：「直流轉換器
-        # 電流不平衡關機｜5」），筆數還比字典多。真正的字典是 1–10 分各一種方式，分數幾乎不重複；
-        # 8D 區塊則是同一分數重複出現。因此先比「不同分數的個數」，再比筆數。
-        if _dictionary_rank(pairs) > _dictionary_rank(best):
-            best = pairs
-
-    # 去重，保留首次出現
-    seen: set[str] = set()
-    result: list[tuple[str, int]] = []
-    for name, score in best:
-        if name not in seen:
-            seen.add(name)
-            result.append((name, score))
-    return result
 
 
 # --------------------------------------------------------------------------- 主流程
@@ -583,10 +555,8 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
     if repair_sheet is None:
         raise ImportError_("找不到「修護報表」工作表")
 
-    # 1) 偵測方式字典（其他步驟相依於它）
-    dictionary = parse_detection_dictionary(repair_sheet)
-    if not dictionary:
-        raise ImportError_("在「修護報表」中找不到偵測方式字典（偵測方式 ↔ 1–10 分數對照）")
+    # 1) 偵測方式字典（其他步驟相依於它）：全廠固定一套，Excel 裡的字典欄不再讀（v2.29，spec §34）
+    dictionary = list(M.DETECTION_DICTIONARY)
     for name, score in dictionary:
         session.add(DimDetectionMethod(batch_id=batch.id, method_name=name, score=score))
     method_scores = dict(dictionary)
@@ -703,7 +673,7 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
         kpov_count = 0
         seen_kpov: set[tuple[str, str, str]] = set()
         op_count = 0
-        for row_no, row in enumerate(rows, start=2):
+        for row_no, row in enumerate(rows, start=rows.start):
             data = _row_to_dict(row, idx)
             # OP 站原本沒有設備代碼，只要有站別就是有效列——不可用 equipment_code 當存在性判斷。
             # 沒有 KPOV 名稱的是小計列（例：「ACME 導入 / 8站」），略過。
@@ -749,7 +719,8 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
             mismatch = False
             if source and level is not None:
                 expected = f"Level {level}"
-                if M.normalize(source) != expected:
+                # 「Level1」「level 1」只是寫法不同，不算不一致（v2.29）
+                if re.sub(r"\s+", "", M.normalize(source)).lower() != f"level{level}":
                     mismatch = True
                     report.level_mismatches.append(
                         {
@@ -841,7 +812,7 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
         report.warnings.append("修護報表沒有「改善時間」欄，改善事件暫以匯入時間代替（舊版檔案）")
     incoming: dict[tuple, dict] = {}
     incoming_rows: dict[tuple, int] = {}  # 維修鍵 -> Excel 列號（對不到 KPOV 庫的警告用）
-    for row_no, row in enumerate(rows, start=2):
+    for row_no, row in enumerate(rows, start=rows.start):
         data = _row_to_dict(row, idx)
         if not data.get("equipment_code") and not data.get("kpov_no"):
             continue  # 字典區的列，不是維修紀錄
@@ -1086,7 +1057,7 @@ def _import_check_items(
     unreadable: dict[
         str, list[int]
     ] = {}  # 讀不懂的頻率文字 -> Excel 列號（v2.25：不再默默當 2 小時）
-    for row_no, row in enumerate(rows, start=3):
+    for row_no, row in enumerate(rows, start=rows.start):
         data = _row_to_dict(row, idx)
         if not data.get("check_content") or not data.get("kpov_no"):
             continue
