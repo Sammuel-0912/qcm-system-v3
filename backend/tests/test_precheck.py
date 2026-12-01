@@ -228,3 +228,22 @@ def test_check_api_does_not_touch_real_data(app_ctx, tmp_path):
         ).status_code
         == 400
     )
+
+
+def test_consecutive_checks_do_not_affect_each_other(tmp_path):
+    """多條線輪流檢查：每次都是全新的暫存資料庫，後一份的結果與單獨檢查時完全相同。"""
+    first = tmp_path / NAME
+    build(first)
+    second_name = "WJ7-MS-AT02-數據庫-1124.xlsx"
+    second = tmp_path / second_name
+    build(second, dictionary=False, shifted_check=False)
+
+    def strip(r):
+        return {k: v for k, v in r.items() if k != "checkedAt"}
+
+    alone = strip(precheck_workbook(str(second), second_name))
+    precheck_workbook(str(first), NAME)
+    after_first = strip(precheck_workbook(str(second), second_name))
+    assert after_first == alone
+    assert after_first["dataset"] == "WJ7-MS-AT02"
+    assert strip(precheck_workbook(str(first), NAME))["dataset"] == "WJ8-MS-AT01"

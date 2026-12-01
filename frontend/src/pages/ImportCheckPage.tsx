@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 
 import { api, type CheckFeature, type CheckIssue, type CheckLevel, type ImportCheck } from '../api/client'
 import { AppShell } from '../components/AppShell'
@@ -96,18 +96,26 @@ export default function ImportCheckPage() {
   const [result, setResult] = useState<ImportCheck | null>(null)
   const [feature, setFeature] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  // 每份檔案一個編號：結果區以它為 key 整個重建，上一份檔案的展開、篩選狀態不會留到下一份；
+  // 晚到的舊回應也會被丟掉，畫面只顯示最後選的那份檔案。
+  const [runId, setRunId] = useState(0)
+  const latestRun = useRef(0)
 
   async function handleFile(file: File) {
+    const run = ++latestRun.current
+    setRunId(run)
     setBusy(true)
     setError(null)
     setResult(null)
     setFeature(null)
+    setCopied(false)
     try {
-      setResult(await api.checkImport(file))
+      const checked = await api.checkImport(file)
+      if (run === latestRun.current) setResult(checked)
     } catch (err) {
-      setError(err instanceof Error ? err.message : '檢查失敗')
+      if (run === latestRun.current) setError(err instanceof Error ? err.message : '檢查失敗')
     } finally {
-      setBusy(false)
+      if (run === latestRun.current) setBusy(false)
     }
   }
 
@@ -168,7 +176,7 @@ export default function ImportCheckPage() {
         {error && <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
 
         {result && (
-          <>
+          <div key={runId} className="space-y-5">
             <section className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-slate-200 bg-white p-4">
               <div className="min-w-0">
                 <div className="truncate font-medium text-slate-800">{result.filename}</div>
@@ -266,7 +274,7 @@ export default function ImportCheckPage() {
                 系統內建，Excel 不用再放字典。修護報表的小y／大y 偵測方式要照這裡的寫法填（括號是半形）。
               </p>
             </section>
-          </>
+          </div>
         )}
       </main>
     </AppShell>
