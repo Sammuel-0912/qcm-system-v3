@@ -22,9 +22,34 @@ function errorText(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback
 }
 
-function maxScore(w: RiskWeights): number {
-  return w.level3 + w.depthCap + w.repairCap + w.complaintCap + w.checkCap + w.overdueHigh + w.pcnPoints
+/** 各計分群組的上限合計（每項都拿到上限）；強制上榜、分級不計分，沒有合計。 */
+const GROUP_MAX: Record<string, (w: RiskWeights) => number> = {
+  severity: (w) => w.level3 + w.depthCap,
+  events: (w) => w.repairCap + w.complaintCap,
+  execution: (w) => w.checkCap + w.overdueHigh + w.pcnPoints,
 }
+
+function maxScore(w: RiskWeights): number {
+  return Object.values(GROUP_MAX).reduce((sum, f) => sum + f(w), 0)
+}
+
+/** 權重表各區塊的配色，與「本週優先處理清單怎麼排」說明頁一致：嚴重度紫、實際發生藍、管理執行綠、強制上榜紅。 */
+const GROUP_STYLE: Record<string, { panel: string; title: string; badge: string }> = {
+  severity: {
+    panel: 'border-violet-200 border-l-violet-500 bg-violet-50/60',
+    title: 'text-violet-800',
+    badge: 'bg-violet-100 text-violet-800',
+  },
+  events: { panel: 'border-sky-200 border-l-sky-500 bg-sky-50/60', title: 'text-sky-800', badge: 'bg-sky-100 text-sky-800' },
+  execution: {
+    panel: 'border-emerald-200 border-l-emerald-500 bg-emerald-50/60',
+    title: 'text-emerald-800',
+    badge: 'bg-emerald-100 text-emerald-800',
+  },
+  forced: { panel: 'border-red-200 border-l-red-500 bg-red-50/60', title: 'text-red-700', badge: 'bg-red-100 text-red-700' },
+  tiers: { panel: 'border-slate-200 border-l-slate-500 bg-slate-50', title: 'text-slate-800', badge: 'bg-slate-200 text-slate-700' },
+}
+const GROUP_NOTE: Record<string, string> = { forced: '符合就直接列入必處理，不看分數', tiers: '依分數分級' }
 
 function pct(rate: number | null): string {
   return rate === null ? '—' : `${Math.round(rate * 100)}%`
@@ -114,38 +139,53 @@ export default function RiskSettingsPage() {
                   {total !== 100 && '，建議維持 100，分級門檻才好對照'}
                 </span>
               </div>
-              <div className="mt-4 space-y-5">
-                {Object.entries(data.groups).map(([group, label]) => (
-                  <div key={group}>
-                    <h4 className="mb-2 text-sm font-medium text-slate-600">{label}</h4>
-                    <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
-                      {data.params
-                        .filter((p) => p.group === group)
-                        .map((p) => (
-                          <label key={p.key} className="flex items-center justify-between gap-3 text-sm">
-                            <span className="text-slate-700">
-                              {p.label}
-                              {p.hint && <span className="block text-xs text-slate-400">{p.hint}</span>}
-                            </span>
-                            <span className="flex items-center gap-1 whitespace-nowrap">
-                              <input
-                                type="number"
-                                min={p.min}
-                                max={p.max}
-                                value={form[p.key] ?? ''}
-                                disabled={!editable || busy}
-                                onChange={(e) => set(p.key, e.target.value)}
-                                className={`w-20 rounded-md border px-2 py-1 text-right text-sm tabular-nums ${
-                                  form[p.key] !== data.weights[p.key] ? 'border-[#0086DB] bg-sky-50' : 'border-slate-300'
-                                }`}
-                              />
-                              <span className="w-6 text-xs text-slate-500">{p.unit}</span>
-                            </span>
-                          </label>
-                        ))}
+              <div className="mt-4 space-y-4">
+                {Object.entries(data.groups).map(([group, label]) => {
+                  const style = GROUP_STYLE[group] ?? GROUP_STYLE.tiers
+                  const groupMax = GROUP_MAX[group]
+                  return (
+                    <div key={group} className={`rounded-lg border border-l-4 p-4 ${style.panel}`}>
+                      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <h4 className={`text-base font-bold ${style.title}`}>{label}</h4>
+                        {groupMax ? (
+                          <span className={`rounded px-2 py-0.5 text-xs font-medium tabular-nums ${style.badge}`}>
+                            上限合計 {groupMax(form)} 分
+                          </span>
+                        ) : (
+                          GROUP_NOTE[group] && (
+                            <span className={`rounded px-2 py-0.5 text-xs ${style.badge}`}>{GROUP_NOTE[group]}</span>
+                          )
+                        )}
+                      </div>
+                      <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+                        {data.params
+                          .filter((p) => p.group === group)
+                          .map((p) => (
+                            <label key={p.key} className="flex items-center justify-between gap-3 text-sm">
+                              <span className="text-slate-700">
+                                {p.label}
+                                {p.hint && <span className="block text-xs text-slate-500">{p.hint}</span>}
+                              </span>
+                              <span className="flex items-center gap-1 whitespace-nowrap">
+                                <input
+                                  type="number"
+                                  min={p.min}
+                                  max={p.max}
+                                  value={form[p.key] ?? ''}
+                                  disabled={!editable || busy}
+                                  onChange={(e) => set(p.key, e.target.value)}
+                                  className={`w-20 rounded-md border px-2 py-1 text-right text-sm tabular-nums ${
+                                    form[p.key] !== data.weights[p.key] ? 'border-[#0086DB] bg-sky-50' : 'border-slate-300 bg-white'
+                                  }`}
+                                />
+                                <span className="w-6 text-xs text-slate-500">{p.unit}</span>
+                              </span>
+                            </label>
+                          ))}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
               {editable && (
                 <div className="mt-5 flex flex-wrap gap-2">
