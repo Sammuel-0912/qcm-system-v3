@@ -776,3 +776,33 @@ class RiskJudgement(Base):
     a_factors: Mapped[dict] = mapped_column(JSON, nullable=False)
     b_factors: Mapped[dict] = mapped_column(JSON, nullable=False)
     choice: Mapped[str] = mapped_column(String(1), nullable=False)
+
+
+class AgentRun(Base):
+    """AI 風險助理（試用）的一次執行（REQ-AGT-06，spec §35）。
+
+    steps 逐筆記下模型要求的工具呼叫：名稱、參數、是否被白名單拒絕、回傳摘要與耗時；
+    verification 為回答中數字與工具回傳值的比對結果（L1）。
+    """
+
+    __tablename__ = "agent_run"
+
+    id: Mapped[int] = _pk()
+    dataset: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    username: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)  # weekly_explain／question
+    question: Mapped[str | None] = mapped_column(Text)
+    # running／done／failed／stopped_limit
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="running")
+    answer: Mapped[str | None] = mapped_column(Text)
+    steps: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    verification: Mapped[dict | None] = mapped_column(JSON)
+    model: Mapped[str] = mapped_column(Text, nullable=False)
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: dt.datetime.now(dt.timezone.utc)
+    )
+    finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 
+import { api } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { usePresence } from '../hooks/usePresence'
 import { DatasetSelect, UserMenu } from './SessionControls'
@@ -64,10 +65,35 @@ function NavLinkItem({ item, active }: { item: NavItem; active: boolean }) {
   )
 }
 
+// AI 風險助理（試用，spec §35）：只有後端啟用的環境才出現在選單。整個分頁只查一次。
+const AGENT_ITEM: NavItem = { to: '/agent', label: 'AI 風險助理（試用）', hint: 'AI Risk Assistant' }
+let agentEnabledCache: Promise<boolean> | null = null
+
+function useAgentEnabled() {
+  const [enabled, setEnabled] = useState(false)
+  useEffect(() => {
+    agentEnabledCache ??= api
+      .agentStatus()
+      .then((s) => s.enabled)
+      .catch(() => {
+        agentEnabledCache = null // 查詢失敗（例如尚未登入）下次換頁再查
+        return false
+      })
+    let alive = true
+    agentEnabledCache.then((v) => alive && setEnabled(v))
+    return () => {
+      alive = false
+    }
+  }, [])
+  return enabled
+}
+
 function SideNav() {
   const { pathname } = useLocation()
   const { isAdmin } = useAuth()
-  const groups = isAdmin ? [...NAV, ADMIN_NAV] : NAV
+  const agent = useAgentEnabled()
+  const main = agent ? [{ ...NAV[0], items: [...NAV[0].items, AGENT_ITEM] }, ...NAV.slice(1)] : NAV
+  const groups = isAdmin ? [...main, ADMIN_NAV] : main
   return (
     <nav aria-label="主要導覽" className="space-y-4 px-3 py-4">
       {groups.map((group, gi) => (

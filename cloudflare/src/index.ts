@@ -21,13 +21,18 @@ export interface Env {
   QCM_ADMIN_PASSWORD?: string
   /** 一次性：設為 1 時容器啟動會把 QCM_ADMIN_USERNAME 的密碼重設為 QCM_ADMIN_PASSWORD；用完要刪除 */
   QCM_ADMIN_RESET?: string
+  // AI 風險助理（試用，spec §35）：只在 --env agent 的測試環境設定；正式環境不設，功能維持關閉
+  /** 機密：Gemini API 金鑰（wrangler secret put QCM_AGENT_GEMINI_API_KEY --env agent） */
+  QCM_AGENT_GEMINI_API_KEY?: string
+  QCM_AGENT_MODEL?: string
+  QCM_AGENT_DAILY_LIMIT?: string
 }
 
 export class Backend extends Container<Env> {
   defaultPort = 8000
   // 閒置 30 分鐘後休眠省資源；下次請求時重開，Litestream 會先從 R2 還原資料庫（首次約數秒到數十秒）
   sleepAfter = '30m'
-  enableInternet = true // 要連 R2（S3 API）
+  enableInternet = true // 要連 R2（S3 API）；agent 測試環境另外要連 Gemini API
 
   constructor(ctx: DurableObjectState<{}>, env: Env) {
     super(ctx, env)
@@ -48,6 +53,9 @@ export class Backend extends Container<Env> {
       ...(env.QCM_ADMIN_USERNAME ? { QCM_ADMIN_USERNAME: env.QCM_ADMIN_USERNAME } : {}),
       ...(env.QCM_ADMIN_PASSWORD ? { QCM_ADMIN_PASSWORD: env.QCM_ADMIN_PASSWORD } : {}),
       ...(env.QCM_ADMIN_RESET ? { QCM_ADMIN_RESET: env.QCM_ADMIN_RESET } : {}),
+      ...(env.QCM_AGENT_GEMINI_API_KEY ? { QCM_AGENT_GEMINI_API_KEY: env.QCM_AGENT_GEMINI_API_KEY } : {}),
+      ...(env.QCM_AGENT_MODEL ? { QCM_AGENT_MODEL: env.QCM_AGENT_MODEL } : {}),
+      ...(env.QCM_AGENT_DAILY_LIMIT ? { QCM_AGENT_DAILY_LIMIT: env.QCM_AGENT_DAILY_LIMIT } : {}),
     }
   }
 

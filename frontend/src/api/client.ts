@@ -780,6 +780,65 @@ export type RiskPair = {
   progress: { mine: number; total: number; minForSearch: number }
 }
 
+/** AI 風險助理（試用，v2.30，spec §35） */
+export type AgentStatus =
+  | { enabled: false }
+  | {
+      enabled: true
+      model: string
+      fake: boolean
+      maxSteps: number
+      dailyLimit: number
+      remainingToday: number
+      tools: { name: string; description: string }[]
+    }
+
+export type AgentRunStatus = 'running' | 'done' | 'failed' | 'stopped_limit'
+
+export type AgentStep = {
+  n: number
+  round: number
+  tool: string
+  args: Record<string, unknown>
+  status: 'ok' | 'rejected' | 'error'
+  summary: string
+  ms: number
+}
+
+export type AgentVerifyItem = { text: string; start: number; end: number; verified: boolean }
+
+export type AgentVerification = {
+  items: AgentVerifyItem[]
+  checked: number
+  verified: number
+  unverified: number
+  skipped: number
+  rate: number | null
+}
+
+export type AgentRunSummary = {
+  id: number
+  dataset: string
+  username: string
+  kind: 'weekly_explain' | 'question'
+  question: string | null
+  status: AgentRunStatus
+  model: string
+  createdAt: string
+  finishedAt: string | null
+  stepCount: number
+  verifiedRate: number | null
+}
+
+export type AgentRun = AgentRunSummary & {
+  answer: string | null
+  error: string | null
+  verification: AgentVerification | null
+  steps: AgentStep[]
+  inputTokens: number
+  outputTokens: number
+}
+
 export type GridSearchResult = {
   judgements: number
   minJudgements: number
@@ -1003,6 +1062,11 @@ export const api = {
   undoRiskJudgement: () => send<{ deleted: number }>('DELETE', '/risk/judgements/last', undefined, '收回失敗'),
   riskGridSearch: (weights?: RiskWeights) =>
     send<GridSearchResult>('POST', '/risk/grid-search', { weights: weights ?? {} }, '網格搜尋失敗'),
+  agentStatus: () => get<AgentStatus>('/agent/status'),
+  agentRuns: () => get<AgentRunSummary[]>('/agent/runs'),
+  agentRun: (id: number) => get<AgentRun>(`/agent/runs/${id}`),
+  startAgentRun: (kind: 'weekly_explain' | 'question', question?: string) =>
+    send<{ id: number }>('POST', '/agent/runs', { kind, question }, '無法開始執行'),
   /** 產線設定（v2.25，spec §30）：目前選的線 */
   lineSettings: () => get<LineSettings>('/settings'),
   saveLineSettings: (body: LineSettingsIn) => send<LineSettings>('PUT', '/settings', body, '儲存失敗'),

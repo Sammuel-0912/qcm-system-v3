@@ -234,6 +234,68 @@ Dashboard → **Workers & Pages → qcm-v3 → Settings → Domains & Routes →
 
 ---
 
+## AI 風險助理測試環境（選用，spec §35）
+
+另開一個**獨立**的測試環境 `qcm-v3-agent`：Worker、容器、R2 bucket、資料庫和照片都和正式的 `qcm-v3` 分開，正式環境不受影響。
+這個環境多了「AI 風險助理（試用）」頁面，以 Google Gemini 模型讀取系統資料、回答問題（唯讀，不會修改資料）。
+
+> **前提：Gemini API 要用付費層。** 免費層的條款允許 Google 使用輸入內容改進產品，也可能有人工審閱。
+> 申請金鑰的 Google Cloud 專案**必須先啟用計費**（Google AI Studio → 該金鑰的專案 → Set up billing）。
+> 送給模型的資料已去掉客戶名稱、負責人與產品序號，但仍包含 KPOV、站別、不良描述與對策等品質資料。
+
+**費用控制**：全站每日執行次數上限 `QCM_AGENT_DAILY_LIMIT`（預設 50 次），每次最多 8 輪工具呼叫，用量記在你的 Google 帳號。
+建議在 Google Cloud 的 Billing → Budgets & alerts 另設預算警示。
+
+### A-1：取得 Gemini API 金鑰
+
+1. 到 <https://aistudio.google.com/apikey> → **Create API key**，選一個**已啟用計費**的 Google Cloud 專案。
+2. 複製金鑰（只會完整顯示一次）。
+
+### A-2：建立測試環境的 R2 bucket 與金鑰
+
+```bash
+npx wrangler r2 bucket create qcm-v3-agent
+```
+
+再照步驟 3 建一組 R2 API token，**Specify bucket(s) 只勾 `qcm-v3-agent`**（不要沿用正式環境的金鑰，兩邊權限分開）。
+
+### A-3：設定 secret（每一個都要加 `--env agent`）
+
+```bash
+npx wrangler secret put QCM_S3_ACCESS_KEY_ID --env agent       # A-2 的 Access Key ID（32 字元）
+npx wrangler secret put QCM_S3_SECRET_ACCESS_KEY --env agent   # A-2 的 Secret Access Key（64 字元）
+npx wrangler secret put QCM_JWT_SECRET --env agent             # 另產生一組，不要和正式環境相同
+npx wrangler secret put QCM_ADMIN_USERNAME --env agent
+npx wrangler secret put QCM_ADMIN_PASSWORD --env agent
+npx wrangler secret put QCM_AGENT_GEMINI_API_KEY --env agent   # A-1 的 Gemini 金鑰
+```
+
+> 第一次執行時 wrangler 會問是否先建立 `qcm-v3-agent`，回答 **Y**。
+> 沒設 `QCM_AGENT_GEMINI_API_KEY` 時，這個環境就跟正式版一樣，不會出現 AI 頁面。
+
+模型與每日上限是一般設定，在 `cloudflare/wrangler.jsonc` 的 `env.agent.vars` 修改（`QCM_AGENT_MODEL`、`QCM_AGENT_DAILY_LIMIT`）。
+Google 停用舊模型時只要改 `QCM_AGENT_MODEL` 再部署。
+
+### A-4：部署與驗證
+
+確認 Docker Desktop 已開啟：
+
+```bash
+npm run build:frontend
+npx wrangler deploy --env agent
+```
+
+> 注意：`npm run deploy` 部署的是**正式環境**；測試環境一定要加 `--env agent`。
+
+1. 打開 `https://qcm-v3-agent.<你的子網域>.workers.dev`，用 A-3 的帳號登入，匯入 `WJ1-DCS-PM1-數據庫-1019.xlsx`。
+2. 左側選單出現「**AI 風險助理（試用）**」。先打開一次「本週優先處理清單」（存下本週快照），再到 AI 頁按「產生本週上榜原因說明」。
+3. 回答中的數字會標示「✓」（已核對）或「⚠ 找不到來源」；展開「執行紀錄」可看到每次工具呼叫的參數、回傳摘要與 token 用量。
+
+**停用**：`npx wrangler secret delete QCM_AGENT_GEMINI_API_KEY --env agent`（容器下次重開後生效）。
+**整個移除**：`npx wrangler delete --env agent`，再到 Dashboard 刪除 `qcm-v3-agent` bucket。
+
+---
+
 ## 注意事項
 
 - **後端只能 1 個執行個體**（`wrangler.jsonc` 的 `max_instances: 1`）：SQLite 只能有一個寫入者，線上人數也存在程序記憶體。不要調高。

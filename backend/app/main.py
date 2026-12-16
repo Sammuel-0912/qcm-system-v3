@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from .api.auth_routes import ensure_bootstrap_admin
 from .api.auth_routes import router as auth_router
 from .api.deps import current_user
+from .api.v1.agent_routes import router as agent_router
 from .api.v1.risk_routes import router as risk_router
 from .api.v1.routes import router
 from .api.v1.settings_routes import router as settings_router
@@ -37,6 +38,7 @@ app.include_router(auth_router)
 app.include_router(router)
 app.include_router(settings_router)
 app.include_router(risk_router)
+app.include_router(agent_router)
 
 
 # 上傳檔（拍照點檢照片；舊的 AR 設備圖檔仍在儲存區）。掛在 /api/ar/uploads 之下，前端的 /api/
