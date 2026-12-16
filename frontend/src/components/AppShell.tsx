@@ -6,7 +6,8 @@ import { useAuth } from '../auth/AuthContext'
 import { usePresence } from '../hooks/usePresence'
 import { DatasetSelect, UserMenu } from './SessionControls'
 
-type NavItem = { to: string; label: string; hint?: string }
+/** superOnly：只有最高權限管理者看得到 */
+type NavItem = { to: string; label: string; hint?: string; superOnly?: boolean }
 /** title 為空：第一層直接列項目；有 title：顯示為第一層標題，items 縮排成第二層 */
 type NavGroup = { title?: string; hint?: string; items: NavItem[] }
 
@@ -18,6 +19,7 @@ const NAV: NavGroup[] = [
       { to: '/process', label: '製程風險管理', hint: 'Process Risk Mgmt' },
       { to: '/complaints', label: '客訴案件管理', hint: 'RMA Event' },
       { to: '/risk', label: '本週優先處理清單', hint: 'Risk Priority' },
+      { to: '/kpov-dictionary', label: 'KPOV 字典', hint: 'KPOV Dictionary' },
       { to: '/import-check', label: 'Excel 填寫檢查', hint: 'Data Check' },
     ],
   },
@@ -38,6 +40,7 @@ const ADMIN_NAV: NavGroup = {
   items: [
     { to: '/admin/users', label: '使用者管理', hint: 'Users & Roles' },
     { to: '/admin/imports', label: '匯入歷程', hint: 'Import History' },
+    { to: '/admin/kpov-master', label: 'KPOV 總表', hint: 'KPOV Master Import', superOnly: true },
     { to: '/admin/settings', label: '產線設定', hint: 'Line Settings' },
     { to: '/admin/risk', label: '風險權重設定', hint: 'Risk Weights' },
     { to: '/admin/risk-compare', label: '主管成對比較', hint: 'Pairwise Judgement' },
@@ -90,7 +93,7 @@ function useAgentEnabled() {
 
 function SideNav() {
   const { pathname } = useLocation()
-  const { isAdmin } = useAuth()
+  const { isAdmin, isSuper } = useAuth()
   const agent = useAgentEnabled()
   const main = agent ? [{ ...NAV[0], items: [...NAV[0].items, AGENT_ITEM] }, ...NAV.slice(1)] : NAV
   const groups = isAdmin ? [...main, ADMIN_NAV] : main
@@ -105,7 +108,7 @@ function SideNav() {
             </div>
           )}
           <ul className={`space-y-0.5 ${group.title ? 'ml-3 border-l border-slate-200 pl-2' : ''}`}>
-            {group.items.map((item) => (
+            {group.items.filter((item) => isSuper || !item.superOnly).map((item) => (
               <li key={item.to}>
                 <NavLinkItem item={item} active={isActive(pathname, item.to)} />
               </li>

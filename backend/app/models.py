@@ -806,3 +806,57 @@ class AgentRun(Base):
         DateTime(timezone=True), nullable=False, default=lambda: dt.datetime.now(dt.timezone.utc)
     )
     finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# ---------------------------------------------------------------------------
+# KPOV 字典（v2.31，spec §36）
+# ---------------------------------------------------------------------------
+
+
+class KpovMasterVersion(Base):
+    """KPOV 總表的一次匯入。全公司共用一份，同時只有一個生效版本，舊版本保留。
+
+    不掛 batch_id：各廠重新匯入數據庫 Excel 不影響字典。
+    """
+
+    __tablename__ = "kpov_master_version"
+
+    id: Mapped[int] = _pk()
+    label: Mapped[str] = mapped_column(Text, nullable=False)  # 從檔名取，例：20260806 F00
+    filename: Mapped[str] = mapped_column(Text, nullable=False)
+    row_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    diff_summary: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    imported_by: Mapped[str | None] = mapped_column(Text)
+    imported_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: dt.datetime.now(dt.timezone.utc)
+    )
+
+
+class KpovMasterItem(Base):
+    """KPOV 字典的一個編號（總表 A～L 欄）。
+
+    總表沒有站別、設備ID、偵測度，算不出 Level；各線的 Level 仍以 fact_kpov 為準。
+    """
+
+    __tablename__ = "kpov_master_item"
+    __table_args__ = (UniqueConstraint("version_id", "kpov_no", name="uq_kpov_master_no"),)
+
+    id: Mapped[int] = _pk()
+    version_id: Mapped[int] = mapped_column(
+        ForeignKey("kpov_master_version.id", ondelete="CASCADE"), nullable=False
+    )
+    kpov_no: Mapped[str] = mapped_column(Text, nullable=False)
+    kpov_name: Mapped[str] = mapped_column(Text, nullable=False)
+    category: Mapped[str | None] = mapped_column(Text)
+    spu_seq: Mapped[str | None] = mapped_column(Text)
+    spu_edms: Mapped[str | None] = mapped_column(Text)
+    process_category: Mapped[str | None] = mapped_column(Text)
+    process_nature: Mapped[str | None] = mapped_column(Text)
+    attribute: Mapped[str | None] = mapped_column(Text)
+    attribute1: Mapped[str | None] = mapped_column(Text)
+    process_unit_zh: Mapped[str | None] = mapped_column(Text)
+    process_unit_cn: Mapped[str | None] = mapped_column(Text)
+    process_unit_en: Mapped[str | None] = mapped_column(Text)
+    # 可搜尋欄位折疊簡繁後以換行相接（services/zh_fold.fold），換行讓關鍵字不會跨欄比對到
+    search_text: Mapped[str] = mapped_column(Text, nullable=False)

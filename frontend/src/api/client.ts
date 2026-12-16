@@ -661,6 +661,83 @@ export type CheckFeature = {
   status: 'ok' | 'note' | 'partial' | 'blocked' | 'nodata'
   issues: number[]
 }
+/** KPOV 字典（v2.31，spec §36）：全公司共用的 KPOV 總表 */
+export type KpovMasterCounts = { added: number; removed: number; renamed: number; changed: number }
+export type KpovMasterVersion = {
+  id: number
+  label: string
+  filename: string
+  rowCount: number
+  counts: KpovMasterCounts
+  isActive: boolean
+  importedBy: string | null
+  importedAt: string
+}
+/** 匯入前的差異；各類明細最多 detailLimit 筆，總數看 counts */
+export type KpovMasterDiff = {
+  label: string
+  filename: string
+  rowCount: number
+  currentLabel: string | null
+  unchanged: boolean
+  counts: KpovMasterCounts
+  detailLimit: number
+  added: { kpovNo: string; kpovName: string; processUnit: string | null }[]
+  /** usedBy：生效資料還在用這個編號的線 */
+  removed: { kpovNo: string; kpovName: string; processUnit: string | null; usedBy: string[] }[]
+  /** variantOnly：只是簡繁或空白寫法不同 */
+  renamed: { kpovNo: string; before: string; after: string; variantOnly: boolean }[]
+  changed: { kpovNo: string; kpovName: string; fields: { field: string; before: string | null; after: string | null }[] }[]
+}
+export type KpovMasterInfo = {
+  version: KpovMasterVersion | null
+  processCategories: {
+    name: string | null
+    count: number
+    processUnits: { name: string | null; nameCn: string | null; nameEn: string | null; count: number }[]
+  }[]
+}
+export type KpovMasterUsage = {
+  station: string | null
+  equipmentCode: string | null
+  attribute1: string | null
+  kpovName: string | null
+  levelBaseline: number | null
+  levelCurrent: number | null
+}
+export type KpovMasterItem = {
+  kpovNo: string
+  kpovName: string
+  category: string | null
+  processCategory: string | null
+  processUnit: string | null
+  processUnitCn: string | null
+  processUnitEn: string | null
+  processNature: string | null
+  attribute: string | null
+  attribute1: string | null
+  spuSeq: string | null
+  spuEdms: string | null
+  /** null＝沒有線別資料，不知道；空陣列＝這條線沒有用到 */
+  usage: KpovMasterUsage[] | null
+}
+export type KpovMasterSearch = {
+  version: { id: number; label: string } | null
+  dataset: string | null
+  total: number
+  page: number
+  pageSize: number
+  items: KpovMasterItem[]
+}
+/** 匯入時才發現有編號消失（預覽之後字典又被更新過）；diff 是最新的差異 */
+export class KpovMasterRemovedError extends ApiError {
+  diff: KpovMasterDiff
+  constructor(message: string, diff: KpovMasterDiff) {
+    super(message)
+    this.diff = diff
+  }
+}
+
 export type ImportCheck = {
   filename: string
   dataset: string | null
@@ -1082,6 +1159,31 @@ export const api = {
     const body = await res.json().catch(() => ({ detail: res.statusText }))
     if (!res.ok) throw new ApiError(typeof body.detail === 'string' ? body.detail : '檢查失敗')
     return body as ImportCheck
+  },
+  /** KPOV 字典（spec §36）：查詢登入者都可用，匯入限最高權限管理者 */
+  kpovMaster: () => get<KpovMasterInfo>('/kpov-master'),
+  searchKpovMaster: (p: { q?: string; processCategory?: string; processUnit?: string; page?: string; pageSize?: string }) =>
+    get<KpovMasterSearch>('/kpov-master/search', p),
+  kpovMasterVersions: () => get<KpovMasterVersion[]>('/kpov-master/versions'),
+  async checkKpovMaster(file: File) {
+    const form = new FormData()
+    form.append('file', file)
+    const res = await apiFetch(`${BASE}/kpov-master/check`, { method: 'POST', body: form })
+    const body = await res.json().catch(() => ({ detail: res.statusText }))
+    if (!res.ok) throw new ApiError(typeof body.detail === 'string' ? body.detail : '檢查失敗')
+    return body as KpovMasterDiff
+  },
+  async importKpovMaster(file: File, confirmRemoved: boolean) {
+    const form = new FormData()
+    form.append('file', file)
+    form.append('confirmRemoved', String(confirmRemoved))
+    const res = await apiFetch(`${BASE}/kpov-master/import`, { method: 'POST', body: form })
+    const body = await res.json().catch(() => ({ detail: res.statusText }))
+    if (res.status === 409 && body.detail?.diff) {
+      throw new KpovMasterRemovedError('字典剛被更新過，差異已重新計算，請再確認一次', body.detail.diff as KpovMasterDiff)
+    }
+    if (!res.ok) throw new ApiError(typeof body.detail === 'string' ? body.detail : '匯入失敗')
+    return body as KpovMasterDiff & { versionId: number }
   },
   async import(file: File) {
     const form = new FormData()
