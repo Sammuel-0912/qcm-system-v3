@@ -776,3 +776,87 @@ class RiskJudgement(Base):
     a_factors: Mapped[dict] = mapped_column(JSON, nullable=False)
     b_factors: Mapped[dict] = mapped_column(JSON, nullable=False)
     choice: Mapped[str] = mapped_column(String(1), nullable=False)
+
+
+class AgentRun(Base):
+    """AI 風險助理（試用）的一次執行（REQ-AGT-06，spec §35）。
+
+    steps 逐筆記下模型要求的工具呼叫：名稱、參數、是否被白名單拒絕、回傳摘要與耗時；
+    verification 為回答中數字與工具回傳值的比對結果（L1）。
+    """
+
+    __tablename__ = "agent_run"
+
+    id: Mapped[int] = _pk()
+    dataset: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    username: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)  # weekly_explain／question
+    question: Mapped[str | None] = mapped_column(Text)
+    # running／done／failed／stopped_limit
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="running")
+    answer: Mapped[str | None] = mapped_column(Text)
+    steps: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    verification: Mapped[dict | None] = mapped_column(JSON)
+    model: Mapped[str] = mapped_column(Text, nullable=False)
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: dt.datetime.now(dt.timezone.utc)
+    )
+    finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# ---------------------------------------------------------------------------
+# KPOV 字典（v2.31，spec §36）
+# ---------------------------------------------------------------------------
+
+
+class KpovMasterVersion(Base):
+    """KPOV 總表的一次匯入。全公司共用一份，同時只有一個生效版本，舊版本保留。
+
+    不掛 batch_id：各廠重新匯入數據庫 Excel 不影響字典。
+    """
+
+    __tablename__ = "kpov_master_version"
+
+    id: Mapped[int] = _pk()
+    label: Mapped[str] = mapped_column(Text, nullable=False)  # 從檔名取，例：20260806 F00
+    filename: Mapped[str] = mapped_column(Text, nullable=False)
+    row_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    diff_summary: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    imported_by: Mapped[str | None] = mapped_column(Text)
+    imported_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: dt.datetime.now(dt.timezone.utc)
+    )
+
+
+class KpovMasterItem(Base):
+    """KPOV 字典的一個編號（總表 A～L 欄）。
+
+    總表沒有站別、設備ID、偵測度，算不出 Level；各線的 Level 仍以 fact_kpov 為準。
+    """
+
+    __tablename__ = "kpov_master_item"
+    __table_args__ = (UniqueConstraint("version_id", "kpov_no", name="uq_kpov_master_no"),)
+
+    id: Mapped[int] = _pk()
+    version_id: Mapped[int] = mapped_column(
+        ForeignKey("kpov_master_version.id", ondelete="CASCADE"), nullable=False
+    )
+    kpov_no: Mapped[str] = mapped_column(Text, nullable=False)
+    kpov_name: Mapped[str] = mapped_column(Text, nullable=False)
+    category: Mapped[str | None] = mapped_column(Text)
+    spu_seq: Mapped[str | None] = mapped_column(Text)
+    spu_edms: Mapped[str | None] = mapped_column(Text)
+    process_category: Mapped[str | None] = mapped_column(Text)
+    process_nature: Mapped[str | None] = mapped_column(Text)
+    attribute: Mapped[str | None] = mapped_column(Text)
+    attribute1: Mapped[str | None] = mapped_column(Text)
+    process_unit_zh: Mapped[str | None] = mapped_column(Text)
+    process_unit_cn: Mapped[str | None] = mapped_column(Text)
+    process_unit_en: Mapped[str | None] = mapped_column(Text)
+    # 可搜尋欄位折疊簡繁後以換行相接（services/zh_fold.fold），換行讓關鍵字不會跨欄比對到
+    search_text: Mapped[str] = mapped_column(Text, nullable=False)

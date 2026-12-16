@@ -15,14 +15,25 @@ import RiskPriorityPage from './pages/RiskPriorityPage'
 import ImportCheckPage from './pages/ImportCheckPage'
 import RiskSettingsPage from './pages/RiskSettingsPage'
 import RiskComparePage from './pages/RiskComparePage'
+import AgentPage from './pages/AgentPage'
+import KpovMasterPage from './pages/KpovMasterPage'
+import KpovDictionaryPage from './pages/KpovDictionaryPage'
 
 /** 需要登入的頁面；切換資料集（線別）時以 key 重新掛載，各頁自然重抓資料 */
-function Protected({ children, admin = false }: { children: ReactNode; admin?: boolean }) {
-  const { user, isAdmin, dataset } = useAuth()
+function Protected({
+  children,
+  admin = false,
+  superOnly = false,
+}: {
+  children: ReactNode
+  admin?: boolean
+  superOnly?: boolean
+}) {
+  const { user, isAdmin, isSuper, dataset } = useAuth()
   const location = useLocation()
   if (user === undefined) return <div className="p-10 text-center text-sm text-slate-500">載入中…</div>
   if (user === null) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
-  if (admin && !isAdmin) return <Navigate to="/quality" replace />
+  if ((admin && !isAdmin) || (superOnly && !isSuper)) return <Navigate to="/quality" replace />
   return <div key={dataset ?? 'none'}>{children}</div>
 }
 
@@ -44,11 +55,14 @@ export default function App() {
       <Route path="/" element={<Navigate to="/quality" replace />} />
       <Route path="/admin/users" element={<Protected admin><UsersPage /></Protected>} />
       <Route path="/admin/imports" element={<Protected admin><ImportHistoryPage /></Protected>} />
+      <Route path="/admin/kpov-master" element={<Protected superOnly><KpovMasterPage /></Protected>} />
       <Route path="/admin/settings" element={<Protected admin><LineSettingsPage /></Protected>} />
       <Route path="/admin/risk" element={<Protected admin><RiskSettingsPage /></Protected>} />
       <Route path="/admin/risk-compare" element={<Protected admin><RiskComparePage /></Protected>} />
       <Route path="/risk" element={<Protected><RiskPriorityPage /></Protected>} />
+      <Route path="/agent" element={<Protected><AgentPage /></Protected>} />
       <Route path="/import-check" element={<Protected><ImportCheckPage /></Protected>} />
+      <Route path="/kpov-dictionary" element={<Protected><KpovDictionaryPage /></Protected>} />
       <Route path="/quality" element={<Protected><QualityPage /></Protected>} />
       <Route path="/complaints" element={<Protected><ComplaintsPage /></Protected>} />
       <Route path="/process" element={<Protected><ProcessPage /></Protected>} />

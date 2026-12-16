@@ -101,6 +101,25 @@ KPOV_COLUMNS: dict[str, str] = {
 }
 KPOV_REQUIRED = ("站別", "KPOV", "設備ID", "小y偵測度", "大Y偵測度")
 
+# KPOV 總表（全公司字典，v2.31，spec §36）。只收 A～L 欄，後面的 WJ1～WJ8 標記不讀。
+# 工作表名稱要完全相同：各廠檔案的「KPOV库-by 站」開頭一樣，不能用前綴比對。
+KPOV_MASTER_SHEET = "KPOV库"
+KPOV_MASTER_COLUMNS: dict[str, str] = {
+    "SPU流水號": "spu_seq",
+    "SPU (EDMS)": "spu_edms",
+    "製程類別": "process_category",
+    "製程性質": "process_nature",
+    "屬性": "attribute",
+    "屬性1": "attribute1",
+    "製程單元_繁體": "process_unit_zh",
+    "製程單元_簡體": "process_unit_cn",
+    "製程單元_英文": "process_unit_en",
+    "分类": "category",
+    "KPOV": "kpov_name",
+    "KPOV 编号": "kpov_no",
+}
+KPOV_MASTER_REQUIRED = ("製程類別", "製程單元_繁體", "KPOV", "KPOV 编号")
+
 EQUIPMENT_COLUMNS: dict[str, str] = {
     "EquipmentKey": "equipment_key",
     "生產區域": "production_area",

@@ -106,3 +106,33 @@ CHECK_MISSED_FROM = dt.date.fromisoformat(os.getenv("QCM_CHECK_MISSED_FROM", "20
 CHECK_OFF_WEEKDAYS = frozenset(
     int(d) for d in os.getenv("QCM_CHECK_OFF_WEEKDAYS", "6").split(",") if d.strip()
 )
+
+
+# ---------------------------------------------------------------------------
+# AI 風險助理（試用，spec §35，v2.30）
+# ---------------------------------------------------------------------------
+# 只有設了 QCM_AGENT_GEMINI_API_KEY 的環境才啟用（Cloudflare 的 qcm-v3-agent 測試環境）；
+# 正式環境與內網 VM 不設，API 回「未啟用」，前端也不顯示選單。
+# 每次呼叫時讀環境變數（不在 import 時固定），測試可以用 monkeypatch 切換。
+AGENT_DEFAULT_MODEL = "gemini-3.8-flash"
+
+
+def _int_env(name: str, default: int, lo: int, hi: int) -> int:
+    try:
+        value = int(os.getenv(name, "").strip() or default)
+    except ValueError:
+        value = default
+    return max(lo, min(hi, value))
+
+
+def agent_settings() -> dict:
+    key = os.getenv("QCM_AGENT_GEMINI_API_KEY", "").strip()
+    return {
+        "enabled": bool(key),
+        "api_key": key,
+        "model": os.getenv("QCM_AGENT_MODEL", "").strip() or AGENT_DEFAULT_MODEL,
+        "max_steps": _int_env("QCM_AGENT_MAX_STEPS", 8, 1, 20),
+        "daily_limit": _int_env("QCM_AGENT_DAILY_LIMIT", 50, 1, 1000),
+        # 假模型：只供測試與 e2e，不連網（services/agent/fake.py）
+        "fake": os.getenv("QCM_AGENT_FAKE", "").strip() == "1",
+    }

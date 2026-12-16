@@ -66,5 +66,57 @@
 			"binding": "qcm_v3",
 			"remote": true
 		}
-	]
+	],
+	// ---------------------------------------------------------------------------
+	// AI 風險助理測試環境（spec §35，v2.30）：npx wrangler deploy --env agent
+	// 獨立的 Worker（qcm-v3-agent）、容器與 R2 bucket（qcm-v3-agent），資料庫與照片都和正式的 qcm-v3 分開。
+	// 下面這些設定 wrangler 不會從上層繼承，所以全部重寫一次。Gemini 金鑰是機密，用 secret 設定：
+	//   npx wrangler secret put QCM_AGENT_GEMINI_API_KEY --env agent
+	// ---------------------------------------------------------------------------
+	"env": {
+		"agent": {
+			"name": "qcm-v3-agent",
+			"containers": [
+				{
+					"class_name": "Backend",
+					"image": "../backend/Dockerfile",
+					"image_build_context": "../backend",
+					"max_instances": 1,
+					"instance_type": "standard-1"
+				}
+			],
+			"durable_objects": {
+				"bindings": [
+					{
+						"name": "BACKEND",
+						"class_name": "Backend"
+					}
+				]
+			},
+			"migrations": [
+				{
+					"tag": "v1",
+					"new_sqlite_classes": [
+						"Backend"
+					]
+				}
+			],
+			"vars": {
+				"QCM_S3_BUCKET": "qcm-v3-agent",
+				"QCM_S3_ENDPOINT": "https://07ab641c85cc91e038a99b0a770eeb89.r2.cloudflarestorage.com",
+				"QCM_SITE_UTC_OFFSET": "8",
+				// 模型 ID：Google 停用舊版時改這裡即可（現行版本見 https://ai.google.dev/gemini-api/docs/models）
+				"QCM_AGENT_MODEL": "gemini-3.8-flash",
+				// 全站每日執行次數上限（控制費用）
+				"QCM_AGENT_DAILY_LIMIT": "50"
+			},
+			"r2_buckets": [
+				{
+					"bucket_name": "qcm-v3-agent",
+					"binding": "qcm_v3",
+					"remote": true
+				}
+			]
+		}
+	}
 }
