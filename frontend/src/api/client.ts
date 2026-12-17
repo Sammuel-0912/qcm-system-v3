@@ -1,4 +1,4 @@
-import { apiFetch, withDataset } from './session'
+import { DATASET_HEADER, apiFetch, withDataset } from './session'
 
 const BASE = '/api/v1'
 
@@ -469,7 +469,9 @@ export type CheckMonitorRow = {
 }
 
 export type CheckMonitorResponse = {
-  items: CheckMonitorRow[]
+  items: (CheckMonitorRow & { kpiv: KpivDeviceLevel })[]
+  /** false＝這條線還沒有匯入盤查資料 */
+  hasKpiv: boolean
   summary: Record<CheckStatus, number> & {
     total: number
     progress: number
@@ -510,6 +512,55 @@ export type HistoryResponse = {
 }
 
 /** 一筆拍照點檢紀錄；inspectedAt 為帶時區的 UTC，顯示時轉本地時間 */
+/** Level 3 管理（spec §38） */
+/** 設備參數（KPIV）管理等級 1～5 級（v2.34）；null＝未判定。和品控力 Level 0～3 是不同的東西 */
+export type KpivParam = {
+  id: number
+  station: string | null
+  equipmentCode: string | null
+  equipmentName: string | null
+  param: string
+  level: number | null
+  levelSource: string | null
+  remark: string | null
+}
+/** 一台設備的最高等級與各參數；audited=false＝盤查表沒有這一站 */
+export type KpivDeviceLevel = {
+  level: number | null
+  risk: string | null
+  audited: boolean
+  params: { param: string; level: number | null }[]
+}
+export type KpivCheckItem = KpivDeviceLevel & {
+  station: string | null
+  equipmentCode: string | null
+  kpovNo: string | null
+  kpovName: string | null
+  checkContents: string[]
+}
+export type KpivOverview = {
+  dataset: string
+  definitions: { level: number; risk: string; definition: string; description: string; trace: string }[]
+  items: KpivCheckItem[]
+  params: KpivParam[]
+}
+
+export type Level3Photo = { id: number; url: string; uploadedBy: string; uploadedAt: string }
+export type Level3Item = {
+  station: string
+  attribute: string | null
+  equipmentCode: string | null
+  kpovNo: string | null
+  kpovName: string
+  levelBaseline: number | null
+  levelCurrent: number
+  kpiv: KpivDeviceLevel
+  /** 最近一次等級真的改變；沒有變化過為 null */
+  lastChange: { date: string; type: string; label: string; before: number | null; after: number } | null
+  photo: Level3Photo | null
+}
+export type Level3List = { dataset: string; total: number; withPhoto: number; hasKpiv: boolean; items: Level3Item[] }
+
 export type PhotoInspection = {
   id: number
   equipmentCode: string
@@ -1098,6 +1149,41 @@ export const api = {
     // 瀏覽器直接下載帶不了 header，資料集放查詢參數
     return withDataset(`${BASE}/check-inspections/export${query ? `?${query}` : ''}`)
   },
+  // ── Level 3 管理（spec §38）──
+  kpivParams: () => get<KpivOverview>('/kpiv-params'),
+  level3: () => get<Level3List>('/level3'),
+  /** dataset：清單所屬的線別；replaces：畫面上目前那張照片的網址 */
+  async uploadLevel3Photo(p: {
+    dataset: string
+    equipmentCode: string
+    kpovNo: string
+    replaces?: string
+    file: File
+  }) {
+    const form = new FormData()
+    form.append('equipmentCode', p.equipmentCode)
+    form.append('kpovNo', p.kpovNo)
+    if (p.replaces) form.append('replaces', p.replaces)
+    form.append('file', p.file)
+    const res = await apiFetch(`${BASE}/level3/photo`, {
+      method: 'POST',
+      headers: { [DATASET_HEADER]: p.dataset },
+      body: form,
+    })
+    const body = await res.json().catch(() => ({ detail: res.statusText }))
+    if (!res.ok) throw new ApiError(typeof body.detail === 'string' ? body.detail : '上傳失敗')
+    return body as Level3Photo
+  },
+  async deleteLevel3Photo(dataset: string, photo: Level3Photo) {
+    const res = await apiFetch(`${BASE}/level3/photo/${photo.id}?photoUrl=${encodeURIComponent(photo.url)}`, {
+      method: 'DELETE',
+      headers: { [DATASET_HEADER]: dataset },
+    })
+    if (res.ok) return
+    const body = await res.json().catch(() => ({ detail: res.statusText }))
+    throw new ApiError(typeof body.detail === 'string' ? body.detail : '刪除失敗')
+  },
+  level3ExportUrl: () => withDataset(`${BASE}/level3/export`),
   // ── 登入與帳號（spec §15 RBAC）──
   async login(username: string, password: string) {
     return send<AuthUser>('POST', '/auth/login', { username, password }, '登入失敗')

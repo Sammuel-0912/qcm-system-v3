@@ -34,6 +34,8 @@ from .excel import (
     _row_to_dict,
     _to_datetime,
     import_workbook,
+    read_kpiv_level,
+    same_line,
 )
 
 ERROR, WARN, INFO = "error", "warn", "info"
@@ -54,6 +56,7 @@ FEATURES: list[tuple[str, str, str]] = [
     ("complaint_chart", "總覽・客訴柱狀圖", "客訴報表：序號、日期、設備ID、改善前品質管控力"),
     ("pcn", "PCN／ECN 等級變化", "PCN 紀錄：切入時間、設備ID、KPOV 编号、切入後偵測度"),
     ("check", "點檢監控", "高風險項點檢：KPOV 编号、設備ID、點檢內容、點檢頻率"),
+    ("kpiv", "點檢看板・設備參數管理等級", "KPIV 參數管理：線別、站別、設備編號、風險等級"),
     ("alarm", "設備告警", "鎖附／塗覆設備告警：設備代碼、KPOV 编号"),
     ("risk", "本週優先處理清單", "需要 Level 2／3 的 KPOV；近 30 天維修、近 90 天客訴會加分"),
 ]
@@ -246,6 +249,7 @@ def precheck_workbook(path: str, filename: str) -> dict:
         for role, kind in (("pcn", "PCN"), ("ecn", "ECN")):
             _check_changes(sheets.get(role), kind, kpov, issues)
         _check_items(sheets.get("check_item"), kpov, issues)
+        _check_kpiv_params(sheets.get("kpiv_param"), dataset, issues)
     finally:
         workbook.close()
 
@@ -323,6 +327,7 @@ _SHEETS: list[tuple[str, str, str, tuple[str, ...]]] = [
     ("pcn", "PCN 紀錄", INFO, ("pcn",)),
     ("ecn", "ECN 紀錄", INFO, ()),
     ("check_item", "高風險項點檢", INFO, ("check",)),
+    ("kpiv_param", "KPIV 參數管理", INFO, ("kpiv",)),
 ]
 
 
@@ -879,7 +884,38 @@ def _check_complaints(complaints: list[dict], kpov: _Kpov, issues: _Issues, now)
 
 
 # 匯入報告裡、上面已經逐項整理過的警告，不再重複列出
-_COVERED = ("KPOV 第", "修護報表第", "未提供「")
+_COVERED = ("KPOV 第", "修護報表第", "KPIV 參數管理第", "未提供「")
+
+
+def _check_kpiv_params(sheet, dataset: DatasetName | None, issues: _Issues) -> None:
+    if sheet is None or dataset is None:
+        return
+    try:
+        idx, rows, _ = _read_table(
+            sheet, M.KPIV_PARAM_COLUMNS, M.KPIV_PARAM_REQUIRED, "kpiv_param"
+        )
+    except ImportError_:
+        return  # 缺欄位已由試匯入回報
+    line = (dataset.plant, dataset.factory, dataset.line)
+    unreadable = []
+    for row_no, row in enumerate(rows, start=rows.start):
+        data = _row_to_dict(row, idx)
+        if (
+            data.get("param_name")
+            and same_line(data, *line)
+            and read_kpiv_level(data.get("level_source")) is None
+        ):
+            unreadable.append(row_no)
+    if unreadable:
+        issues.add(
+            WARN,
+            sheet.title,
+            "風險等級空白或看不懂",
+            where=_rows_text(unreadable),
+            detail="這些設備參數會標為「未判定」",
+            fix=f"「風險等級」（{_col(idx, 'level_source')} 欄）用下拉選項（1級～5級）",
+            features=("kpiv",),
+        )
 
 
 def _check_report(report, issues: _Issues) -> None:
@@ -911,6 +947,7 @@ def _feature_status(issues: list[dict], report) -> list[dict]:
         "complaint_chart": "complaints",
         "pcn": "pcnRecords",
         "check": "checkItems",
+        "kpiv": "kpivParams",
         "alarm": "alarms",
     }
     out = []

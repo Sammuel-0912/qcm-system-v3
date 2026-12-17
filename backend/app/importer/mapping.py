@@ -74,6 +74,7 @@ SHEET_PREFIXES: dict[str, tuple[str, ...]] = {
     "pcn": ("PCN 紀錄", "PCN紀錄"),
     "ecn": ("ECN 紀錄", "ECN紀錄"),
     "check_item": ("高風險項點檢",),
+    "kpiv_param": ("KPIV 參數管理",),
     "complaint": ("客訴報表",),
 }
 
@@ -448,6 +449,21 @@ CHECK_ITEM_COLUMNS: dict[str, str] = {
 }
 # 「A|B」表示兩個表頭擇一即可
 CHECK_ITEM_REQUIRED = ("KPOV 编号", "KPIV(x) 點檢內容|點檢內容")
+
+# 設備參數管理分級盤查（v2.34，spec §39）；一份表可列多條線，匯入時只收自己這條線
+KPIV_PARAM_COLUMNS: dict[str, str] = {
+    "廠區": "plant",
+    "產品廠": "factory",
+    "線別": "line",
+    "SPU": "spu",
+    "站別": "station",
+    "設備名稱": "equipment_name",
+    "設備編號": "equipment_code",
+    "KPIV參數": "param_name",
+    "風險等級": "level_source",
+    "Remark": "remark",
+}
+KPIV_PARAM_REQUIRED = ("廠區", "產品廠", "線別", "站別", "KPIV參數", "風險等級")
 
 # 數值欄位（需轉 int / float）
 INT_FIELDS = {"small_y_score", "big_y_score"}

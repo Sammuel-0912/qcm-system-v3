@@ -12,6 +12,7 @@ import UsersPage from './pages/UsersPage'
 import ImportHistoryPage from './pages/ImportHistoryPage'
 import LineSettingsPage from './pages/LineSettingsPage'
 import RiskPriorityPage from './pages/RiskPriorityPage'
+import Level3Page from './pages/Level3Page'
 import ImportCheckPage from './pages/ImportCheckPage'
 import RiskSettingsPage from './pages/RiskSettingsPage'
 import RiskComparePage from './pages/RiskComparePage'
@@ -60,6 +61,7 @@ export default function App() {
       <Route path="/admin/risk" element={<Protected admin><RiskSettingsPage /></Protected>} />
       <Route path="/admin/risk-compare" element={<Protected admin><RiskComparePage /></Protected>} />
       <Route path="/risk" element={<Protected><RiskPriorityPage /></Protected>} />
+      <Route path="/level3" element={<Protected><Level3Page /></Protected>} />
       <Route path="/agent" element={<Protected><AgentPage /></Protected>} />
       <Route path="/import-check" element={<Protected><ImportCheckPage /></Protected>} />
       <Route path="/kpov-dictionary" element={<Protected><KpovDictionaryPage /></Protected>} />
