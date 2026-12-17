@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 
 import type { CheckMonitorResponse, CheckMonitorRow, CheckSlot, SlotState } from '../api/client'
 import { KpivLevelBadge } from './KpivLevelBadge'
+import { KpivDeviceTag } from './KpivParamLevel'
 import { PhotoCheckButton } from './PhotoCheckButton'
 
 type Props = {
@@ -120,6 +121,7 @@ export function CheckMonitorTable({ data, scopeLabel, onChanged }: Props) {
                 <th className="py-2 pr-3 font-medium">站別</th>
                 <th className="py-2 pr-3 font-medium">KPOV</th>
                 <th className="py-2 pr-3 font-medium">KPIV(x) 點檢內容</th>
+                <th className="py-2 pr-3 font-medium">設備參數管理（KPIV）</th>
                 <th className="py-2 pr-3 font-medium">點檢頻率</th>
                 <th className="py-2 font-medium">執行狀況（本班）</th>
               </tr>
@@ -135,7 +137,7 @@ export function CheckMonitorTable({ data, scopeLabel, onChanged }: Props) {
                     <span className="block text-slate-800">{row.kpovName ?? '—'}</span>
                     <span className="font-mono text-xs text-slate-400">{row.kpovNo}</span>
                   </td>
-                  <td className="py-2 pr-3 text-slate-700">
+                  <td className="min-w-[9rem] py-2 pr-3 text-slate-700">
                     {row.checkContent}
                     {row.kpivControlLevel && (
                       <span className="block">
@@ -143,7 +145,14 @@ export function CheckMonitorTable({ data, scopeLabel, onChanged }: Props) {
                       </span>
                     )}
                   </td>
-                  <td className="py-2 pr-3 text-xs text-slate-500">
+                  <td className="py-2 pr-3">
+                    {data.hasKpiv ? (
+                      <KpivDeviceTag device={row.kpiv} />
+                    ) : (
+                      <span className="text-xs text-slate-500">尚無盤查資料</span>
+                    )}
+                  </td>
+                  <td className="min-w-[5rem] py-2 pr-3 text-xs text-slate-500">
                     {row.frequency ?? `${row.intervalHours}h/次`}
                   </td>
                   <td className="py-2">

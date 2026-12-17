@@ -14,12 +14,14 @@ from .api.auth_routes import router as auth_router
 from .api.deps import current_user
 from .api.v1.agent_routes import router as agent_router
 from .api.v1.kpov_master_routes import router as kpov_master_router
+from .api.v1.kpiv_routes import router as kpiv_router
+from .api.v1.level3_routes import router as level3_router
 from .api.v1.risk_routes import router as risk_router
 from .api.v1.routes import router
 from .api.v1.settings_routes import router as settings_router
 from .config import AR_UPLOAD_URL_PREFIX, STATIC_DIR
 from .db import SessionLocal, get_session, init_db
-from .models import CheckPhotoInspection, User
+from .models import CheckPhotoInspection, Level3Photo, User
 from .security_headers import SecurityHeadersMiddleware
 from .services.auth import ROLE_SUPER, can_view_plant, dataset_plant
 from .services.storage import content_type_for, get_storage, url_for, valid_key
@@ -41,22 +43,25 @@ app.include_router(settings_router)
 app.include_router(risk_router)
 app.include_router(agent_router)
 app.include_router(kpov_master_router)
+app.include_router(level3_router)
+app.include_router(kpiv_router)
 
 
-# 上傳檔（拍照點檢照片；舊的 AR 設備圖檔仍在儲存區）。掛在 /api/ar/uploads 之下，前端的 /api/
-# 轉發規則
-# 即可涵蓋（nginx 或 Cloudflare Worker）。檔案實際存在本機磁碟或 R2，
-# 由儲存層讀出（services/storage.py）。
-# 需要登入；拍照點檢照片只給有該廠權限的人看，其餘上傳檔只給最高權限管理者。
+# 上傳檔（拍照點檢照片、Level 3 不良圖片；舊的 AR 設備圖檔仍在儲存區）。
+# 掛在 /api/ar/uploads 之下，前端的 /api/ 轉發規則即可涵蓋（nginx 或 Cloudflare Worker）。
+# 檔案實際存在本機磁碟或 R2，由儲存層讀出（services/storage.py）。
+# 需要登入；拍照點檢照片與 Level 3 不良圖片只給有該廠權限的人看，其餘上傳檔只給最高權限管理者。
 @app.get(AR_UPLOAD_URL_PREFIX + "/{key:path}")
 def get_upload(
     key: str, user: User = Depends(current_user), session: Session = Depends(get_session)
 ) -> Response:
     if not valid_key(key):
         raise HTTPException(status_code=404, detail="找不到檔案")
-    record = session.scalar(
-        select(CheckPhotoInspection).where(CheckPhotoInspection.photo_url == url_for(key))
-    )
+    record = None
+    for model in (CheckPhotoInspection, Level3Photo):
+        record = session.scalar(select(model).where(model.photo_url == url_for(key)))
+        if record is not None:
+            break
     if record is not None:
         allowed = bool(record.dataset) and can_view_plant(
             user.role, user.plant, dataset_plant(record.dataset)

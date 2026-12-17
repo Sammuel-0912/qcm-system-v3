@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import unicodedata
 from dataclasses import dataclass
 from dataclasses import field as dc_field
 from typing import Any
@@ -34,6 +35,7 @@ from ..models import (
     FactChangeRecord,
     FactCheckItem,
     FactComplaint,
+    FactKpivParam,
     FactKpov,
     FactRepair,
     ImportBatch,
@@ -791,6 +793,7 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
     # 6) PCN / ECN 變更紀錄、高風險項點檢
     _import_changes(session, workbook, batch, report, previous, lookup)
     _import_check_items(session, workbook, batch, report, previous, carry, lookup)
+    _import_kpiv_params(session, workbook, batch, report, previous, carry, lookup)
     _import_complaints(session, workbook, batch, report, previous, carry)
 
     # 7) 維修紀錄（只讀有表頭的欄位，字典欄位已在步驟 1 分開處理）
@@ -1088,6 +1091,90 @@ def _import_check_items(
             f"高風險項點檢第 {'、'.join(map(str, row_nos))} 列的點檢頻率{shown}無法解讀，"
             f"暫以每 {DEFAULT_INTERVAL_HOURS:g} 小時一次計算；請改用範本的下拉選項："
             f"{'／'.join(FREQUENCY_OPTIONS)}"
+        )
+
+
+_KPIV_LEVEL = re.compile(r"([1-5])\s*(?:[級级]|$)")
+
+
+def read_kpiv_level(text: str | None) -> int | None:
+    """「3級:人工修改+系統自動留痕」→ 3；空白或看不懂回 None（未判定），不猜測。"""
+    match = _KPIV_LEVEL.match(unicodedata.normalize("NFKC", text or "").strip())
+    return int(match.group(1)) if match else None
+
+
+def same_line(data: dict, *line: str | None) -> bool:
+    """盤查表這一列的廠區、產品廠、線別是不是 line 這條線（不分大小寫與前後空白）。"""
+
+    def key(parts) -> list[str]:
+        return [str(p or "").strip().upper() for p in parts]
+
+    return key((data.get("plant"), data.get("factory"), data.get("line"))) == key(line)
+
+
+def _import_kpiv_params(
+    session, workbook, batch, report, previous, carry, lookup: _StationLookup
+) -> None:
+    """設備參數管理分級盤查（v2.34，spec §39）：只收這條線的列；不影響 Level、風險與點檢。"""
+    sheet = _provided_sheet(workbook, "kpiv_param")
+    if sheet is None:
+        if previous is not None and session.scalar(
+            select(FactKpivParam.id).where(FactKpivParam.batch_id == previous).limit(1)
+        ):
+            carry(FactKpivParam, "KPIV 參數管理", "kpivParams")
+        else:
+            report.row_counts["kpivParams"] = 0
+        return
+    idx, rows, _ = _read_table(sheet, M.KPIV_PARAM_COLUMNS, M.KPIV_PARAM_REQUIRED, "kpiv_param")
+    known = set(
+        session.scalars(select(FactKpov.equipment_code).where(FactKpov.batch_id == batch.id))
+    )
+    count = 0
+    other_lines: dict[str, int] = {}
+    unreadable: list[int] = []
+    no_station: dict[str, None] = {}  # 當有序集合用
+    for row_no, row in enumerate(rows, start=rows.start):
+        data = _row_to_dict(row, idx)
+        if not data.get("param_name"):
+            continue
+        if not same_line(data, batch.plant, batch.factory, batch.line_code):
+            line = "-".join(data.get(k) or "空白" for k in ("plant", "factory", "line"))
+            other_lines[line] = other_lines.get(line, 0) + 1
+            continue
+        # 盤查表的人工站沒有設備編號：只用站名完全相符補（「鎖PWB」和「鎖PWB板」是不同站）
+        code = data.get("equipment_code") or lookup.resolve(data.get("station"), op=False)
+        if code not in known:
+            no_station[data.get("station") or code or "站別空白"] = None
+        level = read_kpiv_level(data.get("level_source"))
+        if level is None:
+            unreadable.append(row_no)
+        session.add(
+            FactKpivParam(
+                batch_id=batch.id,
+                spu=data.get("spu"),
+                station=data.get("station"),
+                equipment_name=data.get("equipment_name"),
+                equipment_code=code,
+                param_name=data["param_name"],
+                level=level,
+                level_source=data.get("level_source"),
+                remark=data.get("remark"),
+            )
+        )
+        count += 1
+    report.row_counts["kpivParams"] = count
+    if other_lines:
+        shown = "、".join(f"{line} {n} 筆" for line, n in other_lines.items())
+        report.warnings.append(f"「KPIV 參數管理」只收這條線的資料，略過其他線：{shown}")
+    if unreadable:
+        report.warnings.append(
+            f"KPIV 參數管理第 {'、'.join(map(str, unreadable))} 列的風險等級空白或看不懂，"
+            "標為「未判定」；請用下拉選項（1級～5級）"
+        )
+    if no_station:
+        report.warnings.append(
+            f"「KPIV 參數管理」有 {len(no_station)} 站不在 KPOV 庫，只會出現在整線盤查表："
+            f"{'、'.join(no_station)}"
         )
 
 

@@ -28,6 +28,7 @@ export const COUNT_LABELS: Record<string, string> = {
   repairsUnchanged: '維修紀錄・與舊資料相同',
   repairsCarried: '維修紀錄・沿用舊資料',
   levelEvents: '等級異動事件',
+  kpivParams: '設備參數盤查',
 }
 
 export function ImportDialog({ onClose }: Props) {

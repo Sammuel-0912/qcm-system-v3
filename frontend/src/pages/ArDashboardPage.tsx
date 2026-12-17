@@ -7,6 +7,8 @@ import { AppShell } from '../components/AppShell'
 import { CheckTrendPanel } from '../components/CheckTrendPanel'
 import { CountImportDialog } from '../components/CountImportDialog'
 import { KpivLevelBadge } from '../components/KpivLevelBadge'
+import { KpivParamPanel } from '../components/KpivParamPanel'
+import { PhotoThumbnail, PhotoViewer } from '../components/Photo'
 import { formatLocalDateTime, localInputToIso } from '../utils/datetime'
 
 function rateTone(rate: number): string {
@@ -33,87 +35,21 @@ function StatusBadge({ status }: { status: 'ok' | 'warn' }) {
   )
 }
 
-/** 縮圖；照片檔遺失（例如 volume 未保留）時顯示文字，而不是破圖 */
-function Thumbnail({ record, onOpen }: { record: PhotoInspection; onOpen: () => void }) {
-  const [broken, setBroken] = useState(false)
-  if (broken) return <span className="text-xs text-slate-400">照片遺失</span>
+/** 點檢照片大圖，上方列出站別、結果、時間與點檢內容 */
+function InspectionViewer({ record, onClose }: { record: PhotoInspection; onClose: () => void }) {
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      title="點擊放大照片"
-      className="block h-12 w-12 overflow-hidden rounded border border-slate-200 bg-slate-100 transition hover:ring-2 hover:ring-[#0086DB]"
-    >
-      <img
-        src={record.photoUrl}
-        alt="點檢照片縮圖"
-        loading="lazy"
-        onError={() => setBroken(true)}
-        className="h-full w-full object-cover"
-      />
-    </button>
-  )
-}
-
-/** 照片大圖：點背景、✕ 或按 Esc 關閉 */
-function PhotoViewer({ record, onClose }: { record: PhotoInspection; onClose: () => void }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label="點檢照片"
-    >
-      <div
-        className="flex max-h-full w-full max-w-4xl flex-col overflow-hidden rounded-lg bg-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-4 py-3">
-          <div className="min-w-0 text-sm">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold text-slate-800">{record.station}</span>
-              <StatusBadge status={record.status} />
-              <span className="tabular-nums text-slate-500">{formatLocalDateTime(record.inspectedAt)}</span>
-            </div>
-            <p className="mt-0.5 text-xs text-slate-500">
-              {record.kpovNo ? `${record.kpovNo} · ` : ''}
-              {record.checkContent}
-              {record.note && <span className="ml-1 text-amber-700">（{record.note}）</span>}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="關閉"
-            className="shrink-0 rounded px-2 py-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-          >
-            ✕
-          </button>
-        </div>
-        <div className="min-h-0 flex-1 overflow-auto bg-slate-900">
-          <img src={record.photoUrl} alt={`${record.station} 點檢照片`} className="mx-auto max-h-[75vh] object-contain" />
-        </div>
-        <div className="border-t border-slate-200 px-4 py-2 text-right">
-          <a
-            href={record.photoUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="text-xs text-sky-700 underline underline-offset-2"
-          >
-            在新分頁開啟原圖
-          </a>
-        </div>
+    <PhotoViewer url={record.photoUrl} alt={`${record.station} 點檢照片`} label="點檢照片" onClose={onClose}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold text-slate-800">{record.station}</span>
+        <StatusBadge status={record.status} />
+        <span className="tabular-nums text-slate-500">{formatLocalDateTime(record.inspectedAt)}</span>
       </div>
-    </div>
+      <p className="mt-0.5 text-xs text-slate-500">
+        {record.kpovNo ? `${record.kpovNo} · ` : ''}
+        {record.checkContent}
+        {record.note && <span className="ml-1 text-amber-700">（{record.note}）</span>}
+      </p>
+    </PhotoViewer>
   )
 }
 
@@ -279,6 +215,8 @@ export default function ArDashboardPage() {
 
         <CheckTrendPanel reloadKey={reloadKey} excludeOffDays={excludeOffDays} onExcludeOffDaysChange={setExcludeOffDays} />
 
+        <KpivParamPanel reloadKey={reloadKey} />
+
         <section>
           <h2 className="mb-3 text-xs font-medium uppercase tracking-wide text-slate-400">站別良率總覽</h2>
           {loading && stats.length === 0 ? (
@@ -411,7 +349,7 @@ export default function ArDashboardPage() {
                         {formatLocalDateTime(r.inspectedAt)}
                       </td>
                       <td className="py-2 pr-2">
-                        <Thumbnail record={r} onOpen={() => setViewing(r)} />
+                        <PhotoThumbnail url={r.photoUrl} alt="點檢照片縮圖" onOpen={() => setViewing(r)} />
                       </td>
                       <td className="max-w-[14rem] py-2 pr-2 text-xs">
                         {r.note ? <span className="whitespace-pre-line text-amber-800">{r.note}</span> : <span className="text-slate-300">—</span>}
@@ -431,7 +369,7 @@ export default function ArDashboardPage() {
         </section>
       </main>
 
-      {viewing && <PhotoViewer record={viewing} onClose={() => setViewing(null)} />}
+      {viewing && <InspectionViewer record={viewing} onClose={() => setViewing(null)} />}
       {importing && (
         <CountImportDialog
           onClose={() => {

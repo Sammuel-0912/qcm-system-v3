@@ -502,7 +502,7 @@ export default function QualityPage() {
         </section>
 
         {/* ── 下層：趨勢折線圖 + Level 3 點檢監控 ── */}
-        <section className="grid gap-6 lg:grid-cols-2">
+        <section className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
           <div className="rounded-lg border border-slate-200 bg-white p-4">
             {trend && <TrendChart data={trend} scopeLabel={scopeLabel} />}
           </div>

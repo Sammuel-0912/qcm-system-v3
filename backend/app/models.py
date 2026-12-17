@@ -501,6 +501,34 @@ class FactCheckItem(Base):
     interval_hours: Mapped[float] = mapped_column(Numeric(6, 2), nullable=False, default=2)
 
 
+class FactKpivParam(Base):
+    """設備參數（KPIV）管理分級盤查，來源為「KPIV 參數管理」工作表（v2.34，spec §39）。
+
+    level 為 1～5 級，越高代表參數越沒有管理；
+    和品控力 Level 0～3、KPIV 管控等級 A～E 是不同的東西。
+    """
+
+    __tablename__ = "fact_kpiv_param"
+    __table_args__ = (
+        Index("ix_kpiv_param_equipment", "batch_id", "equipment_code"),
+        CheckConstraint("level BETWEEN 1 AND 5", name="ck_kpiv_param_level"),
+    )
+
+    id: Mapped[int] = _pk()
+    batch_id: Mapped[int] = mapped_column(
+        ForeignKey("import_batch.id", ondelete="CASCADE"), nullable=False
+    )
+    spu: Mapped[str | None] = mapped_column(Text)
+    station: Mapped[str | None] = mapped_column(Text)
+    equipment_name: Mapped[str | None] = mapped_column(Text)
+    # 盤查表沒填設備編號時以站名補上；對不到則為空
+    equipment_code: Mapped[str | None] = mapped_column(Text)
+    param_name: Mapped[str] = mapped_column(Text, nullable=False)
+    level: Mapped[int | None] = mapped_column(SmallInteger)  # 空白或看不懂為 NULL（未判定）
+    level_source: Mapped[str | None] = mapped_column(Text)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
 # ---------------------------------------------------------------------------
 # AR 設備點檢（整合自 webXR-test，見 ar-integration-spec.md §6）
 # ---------------------------------------------------------------------------
@@ -633,6 +661,29 @@ class CheckCountImport(Base):
 
 SOLUTION_TYPES = ("technical", "management")
 TECH_TARGETS = ("KPOV", "KPIV")
+
+
+class Level3Photo(Base):
+    """Level 3 管理頁的不良圖片（spec §38），每個項目一張。
+
+    不掛 batch_id：這是使用者上傳的資料，重新匯入 Excel 不可洗掉。
+    以（線別, 設備代碼, KPOV 編號）自然鍵對到 fact_kpov。
+    """
+
+    __tablename__ = "level3_photo"
+    __table_args__ = (
+        UniqueConstraint("dataset", "equipment_code", "kpov_no", name="uq_level3_photo_item"),
+    )
+
+    id: Mapped[int] = _pk()
+    dataset: Mapped[str] = mapped_column(Text, nullable=False)
+    equipment_code: Mapped[str] = mapped_column(Text, nullable=False)
+    kpov_no: Mapped[str] = mapped_column(Text, nullable=False)
+    photo_url: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    uploaded_by: Mapped[str] = mapped_column(Text, nullable=False)
+    uploaded_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: dt.datetime.now(dt.timezone.utc)
+    )
 
 
 class EmergencyMeasure(Base):
