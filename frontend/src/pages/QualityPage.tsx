@@ -23,6 +23,7 @@ import { DeviationPanel } from '../components/DeviationPanel'
 import { ImportDialog } from '../components/ImportDialog'
 import { KpovList } from '../components/KpovList'
 import { LevelCountBar } from '../components/LevelCountBar'
+import { Level3PendingList } from '../components/Level3PendingList'
 import { StationLevelChart } from '../components/StationLevelChart'
 import { StationRiskMap } from '../components/StationRiskMap'
 import { LevelTimeline } from '../components/LevelTimeline'
@@ -93,6 +94,8 @@ export default function QualityPage() {
   const changeWindow = state.window
   const [changeKind, setChangeKind] = useState<ChangeKind>('escalated')
   const [changePage, setChangePage] = useState(1)
+  // 期間內沒有高風險時，面板改列已改善清單（只取第 1 頁的前幾筆）
+  const [improved, setImproved] = useState<LevelChangesResponse | null>(null)
   const [checks, setChecks] = useState<CheckMonitorResponse | null>(null)
   const [trend, setTrend] = useState<TrendResponse | null>(null)
   const [selectedLevel, setSelectedLevel] = useState<number | null>(null)
@@ -193,8 +196,26 @@ export default function QualityPage() {
     void loadChanges()
   }, [loadChanges, reloadKey])
 
+  const showImproved = changeKind === 'escalated' && changes !== null && changes.counts.escalated === 0
+  useEffect(() => {
+    if (!showImproved) {
+      setImproved(null)
+      return
+    }
+    let alive = true
+    api
+      .levelChanges({ station, line, attribute, window: changeWindow, kind: 'improved', page: 1 })
+      .then((d) => alive && setImproved(d))
+      .catch(() => alive && setImproved(null))
+    return () => {
+      alive = false
+    }
+  }, [showImproved, station, line, attribute, changeWindow, reloadKey])
+
   // 篩選範圍或期間變了，回到第 1 頁
-  useEffect(() => setChangePage(1), [station, line, attribute, changeWindow])
+  useEffect(() => {
+    setChangePage(1)
+  }, [station, line, attribute, changeWindow])
 
   // 下半部（趨勢 + 點檢監控）吃 layout 選取；未選時沿用上方篩選範圍
   const bottomScope = useMemo(
@@ -390,7 +411,7 @@ export default function QualityPage() {
         {loading && !quadrant ? (
           <div className="py-20 text-center text-slate-500">載入中…</div>
         ) : (
-          <section className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+          <section className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start">
             <div className="rounded-lg border border-slate-200 bg-white p-4">
               {quadrant && (
                 <QuadrantChart
@@ -462,6 +483,9 @@ export default function QualityPage() {
                 onOpen={(row) =>
                   setDetail({ repairId: row.repairId, complaintId: row.complaintId, kpovNo: row.kpovNo, equipmentCode: row.equipmentCode })
                 }
+                levels={quadrant ? { now: quadrant.scope, start: quadrant.start } : null}
+                improved={improved}
+                footer={<Level3PendingList filtered={quadrant?.filtered ?? false} reloadKey={reloadKey} />}
               />
             </div>
           </section>

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Bar, BarChart, CartesianGrid, LabelList, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
 import type { StationLevelCounts, StationRef } from '../api/client'
 import { LEVEL_COLORS } from '../constants'
@@ -50,7 +50,7 @@ function StationTick({ x, y, payload }: { x?: number; y?: number; payload?: { va
   )
 }
 
-/** 站別 × Level 柱狀圖：每站四根柱子（Level 0～3），顏色對應四象限。 */
+/** 站別 × Level 堆疊柱狀圖：每站一根柱子，由下而上疊 Level 0～3，顏色對應四象限。 */
 export function StationLevelChart({ title, caption, stations, note, emptyText = '沒有資料', unit = '筆', actions }: Props) {
   // 站序由後端依資料集排好（v2.25），照順序畫
   const rows = (stations ?? []).map((s) => ({
@@ -72,15 +72,15 @@ export function StationLevelChart({ title, caption, stations, note, emptyText = 
       ) : rows.length === 0 || total === 0 ? (
         <p className="py-8 text-center text-sm text-slate-400">{emptyText}</p>
       ) : (
-        // 十幾站 × 4 根柱子在窄欄位會擠在一起：給最小寬度，不夠時在框內左右捲動
+        // 十幾站在窄欄位會擠在一起：給最小寬度，不夠時在框內左右捲動
         <div className="overflow-x-auto">
           <div style={{ minWidth: Math.max(rows.length * STATION_WIDTH, 480) }} className="h-80">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={rows} margin={{ top: 20, right: 8, bottom: 8, left: -16 }} barCategoryGap="18%">
+              <BarChart data={rows} margin={{ top: 20, right: 8, bottom: 8, left: -16 }} barCategoryGap="12%">
                 <CartesianGrid vertical={false} stroke="#e2e8f0" />
                 <XAxis dataKey="name" interval={0} tick={<StationTick />} height={58} />
                 <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748b' }} />
-                {/* 柱色是淺色底，文字一律改深色才讀得到 */}
+                {/* 柱子上不標數字，各 Level 個數看 Tooltip；柱色是淺色底，文字一律改深色才讀得到 */}
                 <Tooltip cursor={{ fill: '#f1f5f9' }} itemStyle={{ color: '#1e293b' }} />
                 <Legend
                   wrapperStyle={{ fontSize: 12 }}
@@ -91,18 +91,11 @@ export function StationLevelChart({ title, caption, stations, note, emptyText = 
                     key={l}
                     dataKey={`L${l}`}
                     name={`Level ${l}`}
+                    stackId="level"
                     fill={LEVEL_COLORS[l]}
                     stroke={STROKES[l]}
                     isAnimationActive={false}
-                  >
-                    <LabelList
-                      dataKey={`L${l}`}
-                      position="top"
-                      fontSize={11}
-                      fill="#334155"
-                      formatter={(v: unknown) => (v ? String(v) : '')}
-                    />
-                  </Bar>
+                  />
                 ))}
               </BarChart>
             </ResponsiveContainer>
