@@ -8,6 +8,14 @@ export const LEVEL_COLORS: Record<number, string> = {
   3: '#FFCCFF',
 }
 
+// 同色加深的外框（氣泡圖等需要描邊的地方用）
+export const LEVEL_STROKES: Record<number, string> = {
+  0: '#22A866',
+  1: '#3B93D6',
+  2: '#B8A51F',
+  3: '#C847C8',
+}
+
 // spec.md §2.6 嚴重度排序：0 < 1 < 2 < 3
 export const LEVEL_SEVERITY: Record<number, number> = { 0: 0, 1: 1, 2: 2, 3: 3 }
 
