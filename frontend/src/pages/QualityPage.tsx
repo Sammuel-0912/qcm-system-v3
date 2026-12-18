@@ -89,7 +89,7 @@ export default function QualityPage() {
   const [state, setState] = useState(() => readUrl(searchParams))
   const [filters, setFilters] = useState<FiltersResponse | null>(null)
   const [quadrant, setQuadrant] = useState<QuadrantResponse | null>(null)
-  // 等級異動總覽：時間區間 × 惡化／已改善 × 頁碼（後端分頁，每頁 10 筆）
+  // 等級異動總覽：時間區間 × 惡化／已改善 × 頁碼（後端分頁，每頁 5 筆）
   const [changes, setChanges] = useState<LevelChangesResponse | null>(null)
   const changeWindow = state.window
   const [changeKind, setChangeKind] = useState<ChangeKind>('escalated')
@@ -411,7 +411,7 @@ export default function QualityPage() {
         {loading && !quadrant ? (
           <div className="py-20 text-center text-slate-500">載入中…</div>
         ) : (
-          <section className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start">
+          <section className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start">
             <div className="rounded-lg border border-slate-200 bg-white p-4">
               {quadrant && (
                 <QuadrantChart
