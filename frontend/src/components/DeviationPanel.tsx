@@ -89,7 +89,7 @@ export function DeviationPanel({
 
       {levels && (
         <div className="mb-3">
-          <LevelBubbleChart now={levels.now} start={levels.start} startLabel={windowHint} compact={!noEscalated} />
+          <LevelBubbleChart now={levels.now} start={levels.start} startLabel={windowHint} />
         </div>
       )}
 

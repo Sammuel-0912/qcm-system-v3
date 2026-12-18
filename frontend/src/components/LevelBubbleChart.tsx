@@ -9,14 +9,12 @@ type Props = {
   start: LevelCounts | null
   /** 期間說明，例：近 30 天 */
   startLabel: string
-  /** true：縮成一條圖例（有高風險項目、下方要放表格時） */
-  compact?: boolean
 }
 
 const LEVELS = [0, 1, 2, 3] as const
 
 /** 等級異動總覽的 Level 氣泡圖：一排由左到右，泡泡面積＝KPOV 個數，顏色同象限圖 */
-export function LevelBubbleChart({ now, start, startLabel, compact = false }: Props) {
+export function LevelBubbleChart({ now, start, startLabel }: Props) {
   const boxRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(420)
   const [picked, setPicked] = useState<number | null>(null)
@@ -28,8 +26,7 @@ export function LevelBubbleChart({ now, start, startLabel, compact = false }: Pr
     const ro = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
     ro.observe(el)
     return () => ro.disconnect()
-    // 從縮小圖例切回氣泡圖時 ref 才會掛上，要重新觀察
-  }, [compact])
+  }, [])
 
   const rated = LEVELS.reduce<number>((sum, lv) => sum + now[`level${lv}`], 0)
   const max = Math.max(1, ...LEVELS.map((lv) => now[`level${lv}`]))
@@ -50,41 +47,6 @@ export function LevelBubbleChart({ now, start, startLabel, compact = false }: Pr
         ? `滑過或點泡泡，看${startLabel}期初 → 現在的變化`
         : '滑過或點泡泡，看各 Level 的個數與占比'
   const toggle = (lv: number) => setPicked((p) => (p === lv ? null : lv))
-
-  if (compact) {
-    return (
-      <div className="rounded-md bg-slate-50 px-3 py-2">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="text-xs text-slate-500">各 Level</span>
-          {LEVELS.map((lv) => {
-            const n = now[`level${lv}`]
-            const d = Math.round(2 * Math.max(6, 14 * Math.sqrt(n / max)))
-            return (
-              <button
-                key={lv}
-                type="button"
-                aria-pressed={picked === lv}
-                aria-label={describe(lv)}
-                onClick={() => toggle(lv)}
-                onMouseEnter={() => setHover(lv)}
-                onMouseLeave={() => setHover(null)}
-                className={`flex min-h-9 items-center gap-1.5 rounded px-1.5 text-xs text-slate-700 ${
-                  picked === lv ? 'bg-sky-100' : 'hover:bg-slate-100'
-                }`}
-              >
-                <span
-                  className={`inline-block rounded-full ${lv === 3 ? 'outline outline-2 outline-offset-2 outline-rose-600' : ''}`}
-                  style={{ width: d, height: d, background: LEVEL_COLORS[lv], border: `1.5px solid ${LEVEL_STROKES[lv]}` }}
-                />
-                L{lv} <b className="tabular-nums">{n}</b>
-              </button>
-            )
-          })}
-        </div>
-        <p className="mt-1 min-h-5 text-xs text-slate-600">{shown !== null ? describe(shown) : ''}</p>
-      </div>
-    )
-  }
 
   // 由大往小找出放得下的半徑：每顆佔 max(直徑, 外側標籤寬)，加上間距不超過可用寬度；
   // 面板太窄時縮到下限就停，改由 flex-wrap 換行

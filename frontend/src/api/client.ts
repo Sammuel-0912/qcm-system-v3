@@ -1103,7 +1103,8 @@ export const api = {
       unknownLevel: { complaints: number; repairs: number; current: number }
     }>('/station-levels/events', p),
   levelChanges: (p: Scope & { window: ChangeWindow; kind: ChangeKind; page: number }) =>
-    get<LevelChangesResponse>('/level-changes', { ...p, page: String(p.page) }),
+    // 總覽面板每頁 5 筆，避免右欄拉得太長
+    get<LevelChangesResponse>('/level-changes', { ...p, page: String(p.page), pageSize: '5' }),
   checkItems: (station?: string) =>
     get<{ stations: string[]; items: CheckMonitorRow[]; shift: CheckShift }>('/check-items', { station }),
   /** 拍照點檢：照片上傳成功即記一次點檢 */
