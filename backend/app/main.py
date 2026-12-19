@@ -15,6 +15,7 @@ from .api.deps import current_user
 from .api.v1.agent_routes import router as agent_router
 from .api.v1.kpov_master_routes import router as kpov_master_router
 from .api.v1.kpiv_routes import router as kpiv_router
+from .api.v1.equip_library_routes import router as equip_library_router
 from .api.v1.level3_routes import router as level3_router
 from .api.v1.risk_routes import router as risk_router
 from .api.v1.routes import router
@@ -45,6 +46,7 @@ app.include_router(agent_router)
 app.include_router(kpov_master_router)
 app.include_router(level3_router)
 app.include_router(kpiv_router)
+app.include_router(equip_library_router)
 
 
 # 上傳檔（拍照點檢照片、Level 3 不良圖片；舊的 AR 設備圖檔仍在儲存區）。

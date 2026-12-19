@@ -911,3 +911,85 @@ class KpovMasterItem(Base):
     process_unit_en: Mapped[str | None] = mapped_column(Text)
     # 可搜尋欄位折疊簡繁後以換行相接（services/zh_fold.fold），換行讓關鍵字不會跨欄比對到
     search_text: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+# ---------------------------------------------------------------------------
+# 設備參數等級庫（v2.36，spec §41）
+# ---------------------------------------------------------------------------
+
+
+class EquipLibVersion(Base):
+    """設備參數等級庫的一次匯入：kind=kpiv（KPIV 參數管理分級盤查）或 qc（設備庫盤點）。
+
+    各廠各 kind 同時只有一個生效版本；上傳新檔整份取代，舊版本保留作為紀錄。
+    不掛 batch_id：重新匯入各線數據庫 Excel 不影響這裡。
+    """
+
+    __tablename__ = "equip_lib_version"
+    __table_args__ = (CheckConstraint("kind IN ('kpiv', 'qc')", name="ck_equip_lib_kind"),)
+
+    id: Mapped[int] = _pk()
+    kind: Mapped[str] = mapped_column(String(8), nullable=False)
+    plant: Mapped[str] = mapped_column(String(8), nullable=False)
+    filename: Mapped[str] = mapped_column(Text, nullable=False)
+    row_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    warnings: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    imported_by: Mapped[str | None] = mapped_column(Text)
+    imported_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: dt.datetime.now(dt.timezone.utc)
+    )
+
+
+class EquipKpivItem(Base):
+    """KPIV 參數管理分級盤查的一列（一個設備參數）。grade 為 1～5，看不懂為 None（未判定）。"""
+
+    __tablename__ = "equip_kpiv_item"
+
+    id: Mapped[int] = _pk()
+    version_id: Mapped[int] = mapped_column(
+        ForeignKey("equip_lib_version.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    row_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    product_factory: Mapped[str | None] = mapped_column(Text)
+    line: Mapped[str | None] = mapped_column(Text)
+    spu: Mapped[str | None] = mapped_column(Text)
+    station: Mapped[str | None] = mapped_column(Text)
+    device_name: Mapped[str | None] = mapped_column(Text)
+    device_no: Mapped[str | None] = mapped_column(Text)
+    param: Mapped[str | None] = mapped_column(Text)
+    grade: Mapped[int | None] = mapped_column(Integer)
+    grade_text: Mapped[str | None] = mapped_column(Text)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class EquipQcItem(Base):
+    """設備庫盤點的一列（設備 × KPOV）。
+
+    只存使用者填的原始值；品控力等級一律在查詢時以 compute_level(小y, 大Y) 重算，
+    filled_level 只拿來比對，不當答案。
+    """
+
+    __tablename__ = "equip_qc_item"
+
+    id: Mapped[int] = _pk()
+    version_id: Mapped[int] = mapped_column(
+        ForeignKey("equip_lib_version.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    row_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    line: Mapped[str | None] = mapped_column(Text)
+    device_no: Mapped[str | None] = mapped_column(Text)
+    model: Mapped[str | None] = mapped_column(Text)
+    model_desc: Mapped[str | None] = mapped_column(Text)
+    product_category: Mapped[str | None] = mapped_column(Text)
+    process_unit: Mapped[str | None] = mapped_column(Text)
+    process_unit_en: Mapped[str | None] = mapped_column(Text)
+    category: Mapped[str | None] = mapped_column(Text)
+    kpov: Mapped[str | None] = mapped_column(Text)
+    kpov_no: Mapped[str | None] = mapped_column(Text)
+    small_y: Mapped[int | None] = mapped_column(Integer)
+    small_y_raw: Mapped[str | None] = mapped_column(Text)
+    cc_sc_reason: Mapped[str | None] = mapped_column(Text)
+    big_y: Mapped[int | None] = mapped_column(Integer)
+    big_y_raw: Mapped[str | None] = mapped_column(Text)
+    filled_level: Mapped[str | None] = mapped_column(Text)

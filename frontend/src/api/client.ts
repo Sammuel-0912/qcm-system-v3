@@ -1051,6 +1051,67 @@ export type BroadcastResponse = {
 
 type Scope = { station?: string; line?: string; attribute?: string; target?: string }
 
+// ---- 設備參數等級庫（v2.36，spec §41） ----
+export type EquipLibVersion = {
+  id: number
+  filename: string
+  rowCount: number
+  warnings: string[]
+  importedBy: string | null
+  importedAt: string
+  isActive?: boolean
+}
+export type EquipOption = { value: string; label: string; count: number }
+type EquipLibMeta = { plant: string; canImport: boolean; history: EquipLibVersion[]; version: EquipLibVersion | null }
+export type KpivGradeRow = {
+  rowNo: number
+  productFactory: string | null
+  line: string | null
+  spu: string | null
+  station: string | null
+  deviceName: string | null
+  deviceNo: string | null
+  param: string | null
+  grade: number | null
+  gradeText: string | null
+  /** 這台設備所有參數中最高的一級 */
+  deviceGrade: number | null
+  remark: string | null
+}
+export type KpivGradeView = EquipLibMeta & {
+  options: { productFactories: EquipOption[]; spus: EquipOption[]; lines: EquipOption[] } | null
+  stats: { devices: number; params: number; grades: Record<string, number>; ungraded: number } | null
+  rows: KpivGradeRow[]
+}
+export type QcResult = 'match' | 'mismatch' | 'unrated' | 'unfilled' | 'unreadable'
+export type QcRow = {
+  rowNo: number
+  line: string | null
+  deviceNo: string | null
+  model: string | null
+  modelDesc: string | null
+  processUnit: string | null
+  category: string | null
+  kpov: string | null
+  kpovNo: string | null
+  smallY: number | null
+  smallYRaw: string | null
+  bigY: number | null
+  bigYRaw: string | null
+  ccScReason: string | null
+  /** 系統依小y／大Y 偵測度算出的品控力等級（答案） */
+  computedLevel: number | null
+  /** 使用者在盤點表填的原文，只用來比對 */
+  filledLevel: string | null
+  filledLevelValue: number | null
+  result: QcResult
+}
+export type QcView = EquipLibMeta & {
+  options: { lines: EquipOption[]; units: EquipOption[]; devices: EquipOption[] } | null
+  stats: { rows: number; devices: number; levels: Record<string, number>; results: Record<QcResult, number> } | null
+  rows: QcRow[]
+}
+
 export const api = {
   filters: () => get<FiltersResponse>('/filters'),
   quadrant: (p: Scope & { view: string; window?: ChangeWindow }) => get<QuadrantResponse>('/quadrant', p),
@@ -1279,6 +1340,18 @@ export const api = {
     const body = await res.json().catch(() => ({ detail: res.statusText }))
     if (!res.ok) throw new ApiError(body.detail ?? '匯入失敗')
     return body
+  },
+  equipKpiv: (p: { productFactory?: string; spu?: string; line?: string; grade?: string }) =>
+    get<KpivGradeView>('/equip-levels/kpiv', p),
+  equipQc: (p: { line?: string; unit?: string; device?: string; level?: string; result?: string }) =>
+    get<QcView>('/equip-levels/qc', p),
+  async importEquipLib(kind: 'kpiv' | 'qc', file: File) {
+    const form = new FormData()
+    form.append('file', file)
+    const res = await apiFetch(`${BASE}/equip-levels/${kind}/import`, { method: 'POST', body: form })
+    const body = await res.json().catch(() => ({ detail: res.statusText }))
+    if (!res.ok) throw new ApiError(typeof body.detail === 'string' ? body.detail : '匯入失敗')
+    return body as { version: EquipLibVersion; sheet: string }
   },
   async heartbeat(sid: string): Promise<{ online: number }> {
     const res = await apiFetch(`${BASE}/presence/heartbeat`, {
