@@ -19,6 +19,8 @@ import RiskComparePage from './pages/RiskComparePage'
 import AgentPage from './pages/AgentPage'
 import KpovMasterPage from './pages/KpovMasterPage'
 import KpovDictionaryPage from './pages/KpovDictionaryPage'
+import EquipKpivPage from './pages/EquipKpivPage'
+import EquipQcPage from './pages/EquipQcPage'
 
 /** 需要登入的頁面；切換資料集（線別）時以 key 重新掛載，各頁自然重抓資料 */
 function Protected({
@@ -65,6 +67,8 @@ export default function App() {
       <Route path="/agent" element={<Protected><AgentPage /></Protected>} />
       <Route path="/import-check" element={<Protected><ImportCheckPage /></Protected>} />
       <Route path="/kpov-dictionary" element={<Protected><KpovDictionaryPage /></Protected>} />
+      <Route path="/equip-levels/params" element={<Protected><EquipKpivPage /></Protected>} />
+      <Route path="/equip-levels/qc" element={<Protected><EquipQcPage /></Protected>} />
       <Route path="/quality" element={<Protected><QualityPage /></Protected>} />
       <Route path="/complaints" element={<Protected><ComplaintsPage /></Protected>} />
       <Route path="/process" element={<Protected><ProcessPage /></Protected>} />

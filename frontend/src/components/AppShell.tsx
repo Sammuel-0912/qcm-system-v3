@@ -25,6 +25,14 @@ const NAV: NavGroup[] = [
     ],
   },
   {
+    title: '設備參數等級庫',
+    hint: 'Equipment Level Library',
+    items: [
+      { to: '/equip-levels/params', label: '參數等級管理', hint: 'Parameter Levels' },
+      { to: '/equip-levels/qc', label: '品控力模組', hint: 'Quality Control Level' },
+    ],
+  },
+  {
     title: '點檢控制中心',
     hint: 'Inspection Control Center',
     items: [
