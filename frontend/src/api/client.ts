@@ -179,13 +179,19 @@ export type ListFilter = {
   improvedFrom: string
   improvedTo: string
   due: DueKey | ''
+  /** v2.38：只看系統新增（system）或與 Excel 重複待決定（pending） */
+  source?: RecordSource
 }
+
+export type RecordSource = '' | 'system' | 'pending'
 
 export type FilteredPaged<T> = Paged<T> & {
   dueStats: DueStats
   /** 完成率（製程：8D 有實際完成）／結案率（客訴：改善判定 OK）；與圓餅同一組篩選結果 */
   rate: { done: number; total: number }
   options: { groups: string[]; stations: string[]; kpovs: { value: string; label: string }[] }
+  /** v2.38：系統新增、與 Excel 重複待決定的筆數（不受篩選影響） */
+  sourceCounts: { system: number; pending: number }
 }
 
 function listParams(f: ListFilter, page: number) {
@@ -198,6 +204,7 @@ function listParams(f: ListFilter, page: number) {
     improvedFrom: f.improvedFrom || undefined,
     improvedTo: f.improvedTo || undefined,
     due: f.due || undefined,
+    source: f.source || undefined,
     page: String(page),
   }
 }
@@ -280,6 +287,67 @@ export type EightD = {
   verdict: string | null
 }
 
+/** 8D 在系統上的修改（v2.37）：哪些欄位改過、誰最後改、最近 20 筆修改紀錄 */
+export type EightDEditInfo = {
+  /** 改過的欄位（後端欄位名，例 countermeasure、small_y_score_after） */
+  edited: string[]
+  /** v2.38：系統新增的紀錄（8D 直接寫在紀錄上、沒有 Excel 原值可還原） */
+  system?: boolean
+  editedBy: string | null
+  editedAt: string | null
+  log: {
+    action: 'save' | 'revert'
+    user: string | null
+    at: string | null
+    changes: { field: string; old: string | number | null; new: string | number | null }[]
+  }[]
+}
+
+export type EightDKind = 'repair' | 'complaint'
+
+/** 8D 表單：key 為後端欄位名，值一律字串（空字串＝不填） */
+export type EightDForm = Record<string, string>
+
+/** 儲存 8D 不合格（422）：errors 為 {欄位: 訊息} */
+export class EightDFormError extends Error {
+  constructor(
+    message: string,
+    public errors: Record<string, string>,
+  ) {
+    super(message)
+  }
+}
+
+/** v2.38：紀錄來源與新增者；Excel 也有同一筆時的對照（pending） */
+export type RecordInfo = {
+  origin: 'system' | 'excel'
+  createdBy: string | null
+  createdAt: string | null
+  canDelete: boolean
+  canResolve: boolean
+  prefer: 'system' | null
+  pending: { field: string; section: '8d' | 'base'; label: string; system: string | null; excel: string | null }[]
+}
+
+export type RecordKind = EightDKind
+
+/** 新增表單的選項：這條線的 KPOV × 設備、偵測方式字典 */
+export type RecordFormOptions = {
+  kpovs: { kpovNo: string; equipmentCode: string | null; station: string; name: string; processUnit: string | null }[]
+  methods: { name: string; score: number }[]
+}
+
+/** 新增紀錄不合格（422：errors 為 {欄位: 訊息}）或已存在（409：existingId） */
+export class RecordFormError extends Error {
+  constructor(
+    message: string,
+    public errors: Record<string, string> = {},
+    public existingId: number | null = null,
+  ) {
+    super(message)
+  }
+}
+
 /** 單筆維修明細（GET /repairs/{id}） */
 export type RepairRecord = {
   id: number
@@ -309,6 +377,8 @@ export type RepairRecord = {
   improvement: string | null
   improvementAt: string | null
   eightD: EightD | null
+  eightDEdit?: EightDEditInfo
+  record?: RecordInfo
 }
 
 export type ComplaintSummary = Paged<MeasureRow> & {
@@ -351,6 +421,12 @@ export type Complaint = {
   kpovName?: string | null
   due?: Due | null
   eightD: EightD | null
+  /** 只有單筆明細（GET /complaints/{id}）會帶 */
+  eightDEdit?: EightDEditInfo
+  record?: RecordInfo
+  /** 清單才有（v2.38） */
+  origin?: 'system' | 'excel'
+  pending?: boolean
   site: string | null
   plant: string | null
   causeOccur: string | null
@@ -386,6 +462,8 @@ export type RepairRow = {
   levelBefore: number | null
   levelAfter: number | null
   due: Due | null
+  origin: 'system' | 'excel'
+  pending: boolean
 }
 
 export type RepairDetail = {
@@ -1139,6 +1217,60 @@ export const api = {
       levelCurrent: number | null
     }>('DELETE', `/repairs/${id}`, undefined, '刪除失敗'),
   complaint: (id: number) => get<Complaint>(`/complaints/${id}`),
+  /** 儲存整張 8D 表單（v2.37，登入即可）；只把和 Excel 不同的欄位存成系統修改 */
+  saveEightD: async (kind: EightDKind, id: number, form: EightDForm) => {
+    const res = await apiFetch(`${BASE}/${kind === 'repair' ? 'repairs' : 'complaints'}/${id}/eight-d`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(form),
+    })
+    const data = await res.json().catch(() => ({ detail: res.statusText }))
+    if (!res.ok) {
+      const detail = data.detail
+      if (detail && typeof detail === 'object' && !Array.isArray(detail) && detail.errors) {
+        throw new EightDFormError(detail.message ?? '有欄位不合格', detail.errors)
+      }
+      throw new ApiError(typeof detail === 'string' ? detail : '儲存失敗')
+    }
+    return data as { changed: boolean; edit: EightDEditInfo }
+  },
+  /** v2.38：新增表單的選項 */
+  recordFormOptions: () => get<RecordFormOptions>('/records/form-options'),
+  /** v2.38：在系統上新增一筆維修或客訴（登入即可）；回傳新紀錄的 id */
+  createRecord: async (kind: RecordKind, form: Record<string, string>) => {
+    const res = await apiFetch(`${BASE}/${kind === 'repair' ? 'repairs' : 'complaints'}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(form),
+    })
+    const data = await res.json().catch(() => ({ detail: res.statusText }))
+    if (!res.ok) {
+      const detail = data.detail
+      if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
+        throw new RecordFormError(detail.message ?? '新增失敗', detail.errors ?? {}, detail.id ?? null)
+      }
+      throw new RecordFormError(typeof detail === 'string' ? detail : '新增失敗')
+    }
+    return data as { id: number }
+  },
+  /** v2.38：刪除系統新增的客訴（新增者本人或管理者） */
+  deleteComplaint: (id: number) => send<{ deleted: number }>('DELETE', `/complaints/${id}`, undefined, '刪除失敗'),
+  /** v2.38：Excel 也有同一筆時，決定以系統或 Excel 為主 */
+  resolveRecord: (kind: RecordKind, id: number, use: 'system' | 'excel') =>
+    send<{ id: number; use: string }>(
+      'POST',
+      `/${kind === 'repair' ? 'repairs' : 'complaints'}/${id}/resolve`,
+      { use },
+      '決定失敗',
+    ),
+  /** 8D 還原成 Excel 的值（修改紀錄保留） */
+  revertEightD: (kind: EightDKind, id: number) =>
+    send<{ edit: EightDEditInfo }>(
+      'DELETE',
+      `/${kind === 'repair' ? 'repairs' : 'complaints'}/${id}/eight-d/edit`,
+      undefined,
+      '還原失敗',
+    ),
   stationRisk: (window: ChangeWindow) =>
     get<{
       window: ChangeWindow
