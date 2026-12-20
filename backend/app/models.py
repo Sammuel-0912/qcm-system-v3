@@ -298,6 +298,16 @@ class FactRepair(Base):
     d8_verdict: Mapped[str | None] = mapped_column(Text)
     d8_planned_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     d8_done_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    # v2.37：匯入當下 Excel 的 8D 原值（無前綴欄位名）；系統修改（EightDEdit）蓋在 d8_* 上，還原時用這份
+    eight_d_source: Mapped[dict | None] = mapped_column(JSON)
+    # v2.38：系統新增的紀錄（spec §43）；origin 為 None 視為 Excel 匯入
+    origin: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str | None] = mapped_column(Text)
+    created_by_name: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    # Excel 也出現同一筆、使用者還沒決定時，存 Excel 那一列；prefer=system 表示之後都以系統為主
+    excel_pending: Mapped[dict | None] = mapped_column(JSON)
+    prefer: Mapped[str | None] = mapped_column(Text)
 
     events: Mapped[list["FactLevelEvent"]] = relationship(back_populates="repair")
 
@@ -434,6 +444,16 @@ class FactComplaint(Base):
     emergency_measure_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     improvement: Mapped[str | None] = mapped_column(Text)
     improvement_effective_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    # v2.37：匯入當下 Excel 的 8D 原值；系統修改（EightDEdit）蓋在 8D 欄位上，還原時用這份
+    eight_d_source: Mapped[dict | None] = mapped_column(JSON)
+    # v2.38：系統新增的紀錄（spec §43）；origin 為 None 視為 Excel 匯入
+    origin: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str | None] = mapped_column(Text)
+    created_by_name: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    # Excel 也出現同一筆、使用者還沒決定時，存 Excel 那一列；prefer=system 表示之後都以系統為主
+    excel_pending: Mapped[dict | None] = mapped_column(JSON)
+    prefer: Mapped[str | None] = mapped_column(Text)
 
 
 CHANGE_KINDS = ("PCN", "ECN")
@@ -993,3 +1013,44 @@ class EquipQcItem(Base):
     big_y: Mapped[int | None] = mapped_column(Integer)
     big_y_raw: Mapped[str | None] = mapped_column(Text)
     filled_level: Mapped[str | None] = mapped_column(Text)
+
+
+EIGHT_D_KINDS = ("repair", "complaint")
+
+
+class EightDEdit(Base):
+    """v2.37：在系統上修改的 8D（spec §42）。
+
+    以（資料集, 種類, record_key）認同一筆維修／客訴，換批次後仍找得到；fields 只存與 Excel
+    不同的欄位（EIGHT_D_COLUMNS 的名稱）。每次匯入後重新套到新批次，所以以系統修改為準。
+    """
+
+    __tablename__ = "eight_d_edit"
+    __table_args__ = (
+        UniqueConstraint("dataset", "kind", "record_key", name="uq_eight_d_edit_record"),
+        CheckConstraint("kind IN ('repair','complaint')", name="ck_eight_d_edit_kind"),
+    )
+
+    id: Mapped[int] = _pk()
+    dataset: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    record_key: Mapped[str] = mapped_column(Text, nullable=False)
+    fields: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    updated_by: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class EightDEditLog(Base):
+    """v2.37：8D 修改紀錄；每次儲存或還原一列，changes 為 [{field, old, new}]。"""
+
+    __tablename__ = "eight_d_edit_log"
+    __table_args__ = (Index("ix_eight_d_edit_log_record", "dataset", "kind", "record_key"),)
+
+    id: Mapped[int] = _pk()
+    dataset: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    record_key: Mapped[str] = mapped_column(Text, nullable=False)
+    action: Mapped[str] = mapped_column(String(16), nullable=False)  # save | revert
+    changes: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    user_name: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)

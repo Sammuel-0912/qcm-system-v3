@@ -22,6 +22,7 @@ import unicodedata
 from dataclasses import dataclass
 from dataclasses import field as dc_field
 from typing import Any
+from types import SimpleNamespace
 
 import openpyxl
 from sqlalchemy import func, insert, literal, select, update
@@ -49,6 +50,8 @@ from ..services.frequency import (
     frequency_kind,
 )
 from ..services.auth import DatasetName, parse_dataset_filename
+from ..services.eight_d_edit import excel_source, record_key
+from ..services.record_create import jsonable
 from ..services.level import compute_level
 from . import mapping as M
 from .level_events import derive_level_events
@@ -410,6 +413,10 @@ def import_workbook(
 
     try:
         _import_all(session, workbook, batch, report)
+        # v2.37：在系統上改過的 8D 重新套到新批次（以系統修改為準，等級事件已在上面推導完）
+        from ..services.eight_d_edit import reapply_all
+
+        reapply_all(session, batch, report)
     except ImportError_:
         session.rollback()
         raise
@@ -866,14 +873,37 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
 
     # 與前一批次合併
     merged: dict[tuple, dict] = {}
+    # v2.38：系統新增的維修（spec §43）：key → 來源欄位（origin、新增者、待決定…）
+    system_meta: dict[tuple, dict] = {}
     if previous is not None:
         for old in session.scalars(
             select(FactRepair).where(FactRepair.batch_id == previous).order_by(FactRepair.id)
         ):
             values = _repair_values(old)
+            if old.eight_d_source:
+                # v2.37：8D 以 Excel 原值比對與沿用，系統修改匯入後再套回（避免被算成「內容有變」）
+                for field in M.EIGHT_D_COLUMNS.values():
+                    values[M.REPAIR_EIGHT_D_PREFIX + field] = old.eight_d_source.get(field)
+                planned, _ = _complaint_dates(values[M.REPAIR_EIGHT_D_PREFIX + "planned_text"])
+                done, all_done = _complaint_dates(values[M.REPAIR_EIGHT_D_PREFIX + "done_text"])
+                values[M.REPAIR_EIGHT_D_PREFIX + "planned_at"] = planned
+                values[M.REPAIR_EIGHT_D_PREFIX + "done_at"] = done if all_done else None
             merged[_repair_key(values)] = values
+            if old.origin == "system":
+                system_meta[_repair_key(values)] = {f: getattr(old, f) for f in SYSTEM_META}
     new_count = updated_count = unchanged_count = 0
-    for key, values in incoming.items():
+    pending_count = kept_count = 0
+    for key, values in list(incoming.items()):
+        meta = system_meta.get(key)
+        if meta is not None:
+            # Excel 也有系統新增的同一筆：保留系統那筆；沒決定過就存 Excel 那列待決定
+            if meta["prefer"] == "system":
+                kept_count += 1
+            else:
+                meta["excel_pending"] = jsonable(values)
+                pending_count += 1
+            del incoming[key]
+            continue
         old = merged.get(key)
         if old is None:
             new_count += 1
@@ -884,8 +914,18 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
         merged[key] = values
 
     repairs: list[FactRepair] = []
-    for values in merged.values():
-        repair = FactRepair(batch_id=batch.id, **values)
+    for key, values in merged.items():
+        meta = system_meta.get(key)
+        repair = FactRepair(
+            batch_id=batch.id,
+            **values,
+            **(meta or {}),
+            eight_d_source=None
+            if meta
+            else excel_source(
+                {f: values.get(M.REPAIR_EIGHT_D_PREFIX + f) for f in M.EIGHT_D_COLUMNS.values()}
+            ),
+        )
         session.add(repair)
         repairs.append(repair)
     session.flush()
@@ -894,6 +934,7 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
     report.row_counts["repairsUpdated"] = updated_count
     report.row_counts["repairsUnchanged"] = unchanged_count
     report.row_counts["repairsCarried"] = len(merged) - len(incoming)
+    _report_system_duplicates(report, "維修", "製程風險管理", "repairs", pending_count, kept_count)
     _warn_unmatched_repairs(merged, incoming_rows, kpov_keys, report)
 
     # 8) 等級異動事件
@@ -1219,6 +1260,19 @@ def _import_complaints(session, workbook, batch, report, previous, carry) -> Non
         field: column_index_from_string(letter) - 1
         for letter, field in M.COMPLAINT_COLUMNS.items()
     }
+    # v2.38：上一批系統新增的客訴照樣保留（客訴每次整份換新），同一筆 Excel 也有時待決定
+    system_rows = (
+        session.scalars(
+            select(FactComplaint).where(
+                FactComplaint.batch_id == previous, FactComplaint.origin == "system"
+            )
+        ).all()
+        if previous is not None
+        else []
+    )
+    system_by_key = {record_key("complaint", c): c for c in system_rows}
+    pending: dict[str, dict] = {}
+    kept_count = 0
 
     # 驗證表頭：每個關鍵欄位的文字必須出現在前幾列的該欄
     head = rows[: M.COMPLAINT_HEADER_ROWS]
@@ -1257,9 +1311,42 @@ def _import_complaints(session, workbook, batch, report, previous, carry) -> Non
         for field, i in named.items():
             raw = row[i] if i < len(row) else None
             data[field] = _to_datetime(raw) if field.endswith("_at") else _clean_text(raw)
-        session.add(FactComplaint(batch_id=batch.id, **data))
+        mine = system_by_key.get(record_key("complaint", SimpleNamespace(**data, origin=None)))
+        if mine is not None:
+            if mine.prefer == "system":
+                kept_count += 1
+            else:
+                pending[record_key("complaint", mine)] = jsonable(data)
+            continue
+        session.add(FactComplaint(batch_id=batch.id, **data, eight_d_source=excel_source(data)))
+        count += 1
+    columns = [c.name for c in FactComplaint.__table__.columns if c.name not in ("id", "batch_id")]
+    for old in system_rows:
+        copy = FactComplaint(batch_id=batch.id, **{c: getattr(old, c) for c in columns})
+        key = record_key("complaint", old)
+        if key in pending:
+            copy.excel_pending = pending[key]
+        session.add(copy)
         count += 1
     report.row_counts["complaints"] = count
+    _report_system_duplicates(
+        report, "客訴", "客訴案件管理", "complaints", len(pending), kept_count
+    )
+
+
+SYSTEM_META = ("origin", "created_by", "created_by_name", "created_at", "excel_pending", "prefer")
+
+
+def _report_system_duplicates(report, label, page, key, pending: int, kept: int) -> None:
+    if pending:
+        report.row_counts[f"{key}Pending"] = pending
+        report.warnings.append(
+            f"{pending} 筆系統新增的{label}紀錄 Excel 也有了，"
+            f"請到「{page}」決定以系統或 Excel 為主"
+            "（決定前以系統那筆為準）"
+        )
+    if kept:
+        report.warnings.append(f"{kept} 筆{label}紀錄已選擇以系統為主，略過 Excel 的同一筆")
 
 
 PRODUCT_SERIAL_LENGTH = 13

@@ -5,7 +5,9 @@ import { AppShell } from '../components/AppShell'
 import { DuePie, EMPTY_FILTER, ListFilterBar, DueBadge } from '../components/DueTracking'
 import { LevelChange } from '../components/LevelChip'
 import { Pager } from '../components/ListToolbar'
+import { RecordCreateForm } from '../components/RecordCreateForm'
 import { RecordDetailDrawer, type RecordTarget } from '../components/RecordDetailDrawer'
+import { OriginTags, SourceBanner } from '../components/RecordSource'
 import { formatLocalDateTime } from '../utils/datetime'
 
 // 測試時間是實際時刻（UTC 儲存），要轉本地時間；不可直接截字串（spec REQ-CHK-07）
@@ -25,6 +27,7 @@ export default function ProcessPage() {
   const [detail, setDetail] = useState<RecordTarget | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
+  const [creating, setCreating] = useState(false)
 
   useEffect(() => {
     api
@@ -42,7 +45,17 @@ export default function ProcessPage() {
   }
 
   return (
-    <AppShell title="製程風險管理">
+    <AppShell
+      title="製程風險管理"
+      actions={
+        <button
+          onClick={() => setCreating(true)}
+          className="rounded-md bg-[#0086DB] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#0072BB]"
+        >
+          ＋ 新增維修紀錄
+        </button>
+      }
+    >
       <main className="mx-auto max-w-7xl space-y-4 px-6 py-6">
         {data && (
           <DuePie
@@ -59,6 +72,7 @@ export default function ProcessPage() {
           />
         )}
         <ListFilterBar value={filter} onChange={changeFilter} options={data?.options} occurredLabel="測試時間" groupLabel="機種" />
+        <SourceBanner counts={data?.sourceCounts} filter={filter} onChange={changeFilter} />
         {error && <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
         {notice && (
           <div className="flex items-start justify-between gap-3 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status">
@@ -91,7 +105,10 @@ export default function ProcessPage() {
                   className="cursor-pointer border-b border-slate-100 align-top hover:bg-slate-50"
                 >
                   <td className="whitespace-nowrap px-3 py-2 tabular-nums">{stamp(r.testedAt)}</td>
-                  <td className="px-3 py-2 font-mono text-xs">{r.serialNo}</td>
+                  <td className="px-3 py-2 font-mono text-xs">
+                    {r.serialNo}
+                    <OriginTags origin={r.origin} pending={r.pending} />
+                  </td>
                   <td className="px-3 py-2 text-xs">{r.productModel}</td>
                   <td className="px-3 py-2 text-xs">{r.line}</td>
                   <td className="px-3 py-2">{r.station}</td>
@@ -134,10 +151,28 @@ export default function ProcessPage() {
         </div>
         {data && data.total > 0 && <Pager data={data} onPageChange={setPage} />}
       </main>
+      {creating && (
+        <RecordCreateForm
+          kind="repair"
+          onClose={() => setCreating(false)}
+          onOpenExisting={(id) => {
+            setCreating(false)
+            setDetail({ repairId: id })
+          }}
+          onCreated={(id) => {
+            setCreating(false)
+            setReload((n) => n + 1)
+            void api.repair(id).then((r) =>
+              setDetail({ repairId: id, kpovNo: r.kpovNo, equipmentCode: r.equipmentCode, startEightD: true }),
+            )
+          }}
+        />
+      )}
       {detail && (
         <RecordDetailDrawer
           target={detail}
           onClose={() => setDetail(null)}
+          onEightDChanged={() => setReload((n) => n + 1)}
           onDeleted={(message) => {
             setDetail(null)
             setNotice(message)

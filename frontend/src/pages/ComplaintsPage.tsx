@@ -5,7 +5,9 @@ import { AppShell } from '../components/AppShell'
 import { DuePie, EMPTY_FILTER, ListFilterBar, DueBadge } from '../components/DueTracking'
 import { LevelChange } from '../components/LevelChip'
 import { Pager } from '../components/ListToolbar'
+import { RecordCreateForm } from '../components/RecordCreateForm'
 import { RecordDetailDrawer, type RecordTarget } from '../components/RecordDetailDrawer'
+import { OriginTags, SourceBanner } from '../components/RecordSource'
 
 function day(value: string | null) {
   return value ? value.slice(0, 10) : '—'
@@ -22,6 +24,9 @@ export default function ComplaintsPage() {
   const [data, setData] = useState<FilteredPaged<Complaint> | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [detail, setDetail] = useState<RecordTarget | null>(null)
+  const [reload, setReload] = useState(0)
+  const [creating, setCreating] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
 
   useEffect(() => {
     api
@@ -31,7 +36,7 @@ export default function ComplaintsPage() {
         setError(null)
       })
       .catch((err) => setError(err instanceof Error ? err.message : '載入失敗'))
-  }, [filter, page])
+  }, [filter, page, reload])
 
   const changeFilter = (next: ListFilter) => {
     setFilter(next)
@@ -39,7 +44,17 @@ export default function ComplaintsPage() {
   }
 
   return (
-    <AppShell title="客訴案件管理">
+    <AppShell
+      title="客訴案件管理"
+      actions={
+        <button
+          onClick={() => setCreating(true)}
+          className="rounded-md bg-[#0086DB] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#0072BB]"
+        >
+          ＋ 新增客訴
+        </button>
+      }
+    >
       <main className="mx-auto max-w-7xl space-y-4 px-6 py-6">
         {data && (
           <DuePie
@@ -56,7 +71,16 @@ export default function ComplaintsPage() {
           />
         )}
         <ListFilterBar value={filter} onChange={changeFilter} options={data?.options} occurredLabel="日期" groupLabel="客戶" />
+        <SourceBanner counts={data?.sourceCounts} filter={filter} onChange={changeFilter} />
         {error && <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+        {notice && (
+          <div className="flex items-start justify-between gap-3 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status">
+            <span>{notice}</span>
+            <button onClick={() => setNotice(null)} className="text-emerald-600 hover:text-emerald-900" aria-label="關閉提示">
+              ✕
+            </button>
+          </div>
+        )}
 
         <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
           <table className="w-full text-left text-sm">
@@ -81,6 +105,7 @@ export default function ComplaintsPage() {
                   >
                     <td className="px-3 py-2 tabular-nums">
                       {c.serialNo ? <span className="whitespace-nowrap font-mono text-xs">{c.serialNo}</span> : c.seq}
+                      <OriginTags origin={c.origin} pending={c.pending} />
                     </td>
                     <td className="px-3 py-2 font-mono text-xs">{c.reportNo ?? '—'}</td>
                     <td className="whitespace-nowrap px-3 py-2 tabular-nums">{day(c.complainedAt)}</td>
@@ -132,7 +157,35 @@ export default function ComplaintsPage() {
         </div>
         {data && data.total > 0 && <Pager data={data} onPageChange={setPage} />}
       </main>
-      {detail && <RecordDetailDrawer target={detail} onClose={() => setDetail(null)} />}
+      {creating && (
+        <RecordCreateForm
+          kind="complaint"
+          onClose={() => setCreating(false)}
+          onOpenExisting={(id) => {
+            setCreating(false)
+            setDetail({ complaintId: id })
+          }}
+          onCreated={(id) => {
+            setCreating(false)
+            setReload((n) => n + 1)
+            void api.complaint(id).then((c) =>
+              setDetail({ complaintId: id, kpovNo: c.kpovNo, equipmentCode: c.equipmentCode, startEightD: true }),
+            )
+          }}
+        />
+      )}
+      {detail && (
+        <RecordDetailDrawer
+          target={detail}
+          onClose={() => setDetail(null)}
+          onEightDChanged={() => setReload((n) => n + 1)}
+          onDeleted={(message) => {
+            setDetail(null)
+            setNotice(message)
+            setReload((n) => n + 1)
+          }}
+        />
+      )}
     </AppShell>
   )
 }

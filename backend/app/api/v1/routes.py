@@ -41,6 +41,8 @@ from ...models import (
 from ...services.measure_rows import events_by_repair, pcn_row, repair_row
 from ...importer.mapping import REPAIR_EIGHT_D_PREFIX as M_REPAIR_PREFIX
 from ...services.eight_d import eight_d_out
+from ...services import eight_d_edit
+from ...services import record_create
 from ...services.site_settings import get_settings
 from ...services.station_levels import event_levels, kpov_levels, station_order
 from ...services.tracking import complaint_summary, paginate, process_summary
@@ -982,6 +984,7 @@ class ListFilters:
         improved_from: str | None = Query(None, alias="improvedFrom"),
         improved_to: str | None = Query(None, alias="improvedTo"),
         due: str | None = Query(None, pattern="^(" + "|".join(DUE_FILTERS) + ")$"),
+        source: str | None = Query(None, pattern="^(system|pending)$"),
         page: int = Query(1, ge=1),
         page_size: int = Query(10, alias="pageSize", ge=1, le=50),
     ):
@@ -991,6 +994,7 @@ class ListFilters:
         self.kpovs = set(kpov)
         self.improved = (parse_day(improved_from), parse_day(improved_to))
         self.due = due
+        self.source = source
         self.page = page
         self.page_size = page_size
 
@@ -1002,6 +1006,8 @@ class ListFilters:
             and (not self.stations or row["station"] in self.stations)
             and (not self.kpovs or row["kpovNo"] in self.kpovs)
             and in_day_range(row["_improved"], *self.improved)
+            and (self.source != "system" or row["origin"] == "system")
+            and (self.source != "pending" or row["pending"])
         )
 
 
@@ -1031,6 +1037,11 @@ def _filtered_listing(rows: list[dict], f: ListFilters) -> dict:
         "dueStats": stats,
         "rate": rate,
         "options": filter_options,
+        # v2.38：系統新增、與 Excel 重複待決定的筆數（不受篩選影響）
+        "sourceCounts": {
+            "system": sum(1 for r in rows if r["origin"] == "system"),
+            "pending": sum(1 for r in rows if r["pending"]),
+        },
     }
 
 
@@ -1061,6 +1072,8 @@ def list_complaints(
                 "station": state.kpov.station if state else c.process_unit,
                 "kpovName": state.kpov.kpov_name if state else c.product_kpov,
                 "due": due_status(c.planned_at, c.done_at, today),
+                "origin": "system" if record_create.is_system(c) else "excel",
+                "pending": bool(c.excel_pending),
                 "_occurred": c.complained_at,
                 "_group": c.customer,
                 "_improved": c.improvement_effective_at,
@@ -1119,6 +1132,8 @@ def list_repairs(
                 "levelAfter": state.level_current if state else None,
                 # 8D 預計完成 vs 實際完成
                 "due": due_status(r.d8_planned_at, r.d8_done_at, today),
+                "origin": "system" if record_create.is_system(r) else "excel",
+                "pending": bool(r.excel_pending),
                 "_occurred": r.tested_at,
                 "_group": r.product_model,
                 "_improved": r.improvement_effective_at,
@@ -1166,6 +1181,8 @@ def get_repair(
         "improvement": r.improvement,
         "improvementAt": _iso_utc(r.improvement_effective_at),
         "eightD": eight_d_out(r, M_REPAIR_PREFIX),
+        "eightDEdit": eight_d_edit.info(session, scope.dataset, "repair", r),
+        "record": record_create.creation_info("repair", r, scope.user, batch),
     }
 
 
@@ -1180,11 +1197,14 @@ def delete_repair(
     （除非新檔案裡仍有這一列）。
     """
     actor, batch = scope.user, scope.batch
-    if not can_import(actor.role, actor.plant, batch.plant or ""):
-        raise HTTPException(status_code=403, detail="只有管理者可以刪除維修紀錄")
     r = session.get(FactRepair, repair_id)
     if r is None or r.batch_id != batch.id:
+        if not can_import(actor.role, actor.plant, batch.plant or ""):
+            raise HTTPException(status_code=403, detail="只有管理者可以刪除維修紀錄")
         raise HTTPException(status_code=404, detail="找不到這筆維修紀錄，請重新整理後再試")
+    # v2.38：系統新增的維修，新增者本人也能刪
+    if not record_create.can_manage(actor, r, batch):
+        raise HTTPException(status_code=403, detail="只有管理者或新增者本人可以刪除這筆維修紀錄")
     key = (r.kpov_no, r.equipment_code)
     info = {"serialNo": r.serial_no, "kpovNo": r.kpov_no, "equipmentCode": r.equipment_code}
 
@@ -1230,7 +1250,10 @@ def get_complaint(
     c = session.get(FactComplaint, complaint_id)
     if c is None or c.batch_id != batch.id:
         raise HTTPException(status_code=404, detail="找不到這筆客訴，請重新整理後再試")
-    return _complaint_out(c, full=True)
+    out = _complaint_out(c, full=True)
+    out["eightDEdit"] = eight_d_edit.info(session, scope.dataset, "complaint", c)
+    out["record"] = record_create.creation_info("complaint", c, scope.user, batch)
+    return out
 
 
 @router.post("/import")

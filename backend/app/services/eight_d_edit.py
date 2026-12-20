@@ -1,0 +1,341 @@
+"""v2.37：在系統上新增／修改 8D（維修與客訴共用，spec §42）。
+
+- 修改存在 eight_d_edit（只存與 Excel 不同的欄位），並直接寫進目前生效批次的那一列，
+  所以完成率、結案率、逾期圓餅與風險分數的改善逾期都照常計算。
+- 每次匯入後由 reapply_all 重新套到新批次：以系統修改為準。等級事件在那之前已推導完，
+  所以總覽、象限圖、等級異動不受 8D 修改影響。
+- 改善前／改善後品質管控力（Level）不能手填：該側的偵測度有改時以 compute_level 重算。
+- v2.38：系統新增的紀錄（origin = system）沒有 Excel 原值，8D 直接寫在紀錄上、
+  不存 eight_d_edit，也不能還原；Level 一律由偵測度算出。修改紀錄照樣留。
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..importer.mapping import EIGHT_D_COLUMNS, EIGHT_D_INT_FIELDS, REPAIR_EIGHT_D_PREFIX
+from ..models import EightDEdit, EightDEditLog, FactComplaint, FactRepair
+from .level import compute_level
+
+FIELDS: tuple[str, ...] = tuple(EIGHT_D_COLUMNS.values())
+LEVEL_SIDES = {
+    "level_before": ("small_y_score_before", "big_y_score_before"),
+    "level_after": ("small_y_score_after", "big_y_score_after"),
+}
+EDITABLE: tuple[str, ...] = tuple(f for f in FIELDS if f not in LEVEL_SIDES)
+DATE_FIELDS = ("planned_text", "done_text")
+LOG_LIMIT = 20
+
+
+class EightDInvalid(ValueError):
+    """表單內容不合格；errors 為 {欄位: 訊息}。"""
+
+    def __init__(self, errors: dict[str, str]):
+        super().__init__("；".join(errors.values()))
+        self.errors = errors
+
+
+def prefix(kind: str) -> str:
+    return REPAIR_EIGHT_D_PREFIX if kind == "repair" else ""
+
+
+def record_key(kind: str, record) -> str:
+    """換批次後認同一筆紀錄的鍵。
+
+    維修：序號｜KPOV｜設備ID（同匯入合併的 _repair_key）；沒有序號時加測試時間。
+    客訴：8D 編號（沒有時用產品序號、再沒有用流水號）｜KPOV。
+    """
+    if kind == "repair":
+        if record.serial_no:
+            return f"{record.serial_no}|{record.kpov_no or ''}|{record.equipment_code or ''}"
+        tested = record.tested_at.isoformat() if record.tested_at else ""
+        return f"|{record.kpov_no or ''}|{record.equipment_code or ''}|{tested}"
+    seq = f"#{record.seq}" if record.seq is not None else ""
+    ident = record.report_no or record.serial_no or seq
+    if not ident and getattr(record, "origin", None) == "system" and record.created_at:
+        # 系統新增、沒有 8D 編號也沒有產品序號：用新增時間認（Excel 列一定有流水號，不會撞到）
+        created = record.created_at
+        if created.tzinfo:
+            created = created.astimezone(dt.timezone.utc)
+        ident = "@" + created.strftime("%Y%m%d%H%M%S%f")
+    return f"{ident}|{record.kpov_no or ''}"
+
+
+def _norm(field: str, value: Any) -> Any:
+    if value is None:
+        return None
+    if field in EIGHT_D_INT_FIELDS or field in LEVEL_SIDES:
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return None
+    text = str(value).strip()
+    return text or None
+
+
+def current_values(kind: str, record) -> dict[str, Any]:
+    p = prefix(kind)
+    return {f: _norm(f, getattr(record, p + f, None)) for f in FIELDS}
+
+
+def source_values(kind: str, record) -> dict[str, Any]:
+    """Excel 原值。舊版匯入的紀錄沒有存原值，就以目前的值當原值（還沒被系統改過）。"""
+    if record.eight_d_source is None:
+        record.eight_d_source = current_values(kind, record)
+    return {f: _norm(f, record.eight_d_source.get(f)) for f in FIELDS}
+
+
+def excel_source(values: dict[str, Any]) -> dict[str, Any] | None:
+    """匯入時存的原值；整段都沒填時存 None。"""
+    data = {f: values.get(f) for f in FIELDS}
+    return data if any(v not in (None, "") for v in data.values()) else None
+
+
+def validate(form: dict[str, Any], source: dict[str, Any] | None = None) -> dict[str, Any]:
+    """把表單換成 {欄位: 值}；偵測度只收 1～10 的整數，完成時間要是有效日期。
+
+    和 Excel 原值相同的欄位不檢查（例：Excel 的實際完成時間寫「待定」），不擋住其他欄位的儲存。
+    """
+    source = source or {}
+    from ..importer.excel import _DATE_IN_TEXT
+
+    out: dict[str, Any] = {}
+    errors: dict[str, str] = {}
+    for field in EDITABLE:
+        raw = form.get(field)
+        if _same_as_source(field, raw, source):
+            out[field] = source.get(field)
+            continue
+        if field in EIGHT_D_INT_FIELDS:
+            if raw in (None, ""):
+                out[field] = None
+                continue
+            try:
+                number = int(str(raw).strip())
+            except ValueError:
+                number = None
+            if number is None or not 1 <= number <= 10 or str(raw).strip() not in (str(number),):
+                errors[field] = "偵測度要是 1～10 的整數"
+                continue
+            out[field] = number
+            continue
+        text = _norm(field, raw)
+        if field in DATE_FIELDS and text is not None:
+            dates = _DATE_IN_TEXT.findall(text)
+            try:
+                for y, m, d in dates:
+                    dt.date(int(y), int(m), int(d))
+            except ValueError:
+                dates = []
+            if not dates:
+                errors[field] = "請填有效的日期（例：2026-12-30）"
+                continue
+        out[field] = text
+    if errors:
+        raise EightDInvalid(errors)
+    return out
+
+
+def _same_as_source(field: str, raw: Any, source: dict[str, Any]) -> bool:
+    original = source.get(field)
+    if original is None:
+        return False
+    return str(raw).strip() == str(original).strip() if raw is not None else False
+
+
+def final_values(source: dict[str, Any], edits: dict[str, Any]) -> dict[str, Any]:
+    values = {**source, **edits}
+    for level_field, (small, big) in LEVEL_SIDES.items():
+        if small in edits or big in edits:
+            values[level_field] = compute_level(values[small], values[big])
+    return values
+
+
+def apply(kind: str, record, edits: dict[str, Any]) -> None:
+    """把 Excel 原值加上系統修改寫回這一列（含由完成時間文字推出的日期）。"""
+    _write(kind, record, final_values(source_values(kind, record), edits))
+
+
+def _get_edit(session: Session, dataset: str, kind: str, key: str) -> EightDEdit | None:
+    return session.scalar(
+        select(EightDEdit).where(
+            EightDEdit.dataset == dataset, EightDEdit.kind == kind, EightDEdit.record_key == key
+        )
+    )
+
+
+def _log(session, dataset, kind, key, action, before, after, user) -> None:
+    changes = [
+        {"field": f, "old": before.get(f), "new": after.get(f)}
+        for f in FIELDS
+        if before.get(f) != after.get(f)
+    ]
+    session.add(
+        EightDEditLog(
+            dataset=dataset,
+            kind=kind,
+            record_key=key,
+            action=action,
+            changes=changes,
+            user_name=user,
+            created_at=dt.datetime.now(dt.timezone.utc),
+        )
+    )
+
+
+def _is_system(record) -> bool:
+    return getattr(record, "origin", None) == "system"
+
+
+def _save_system(session, dataset, kind, record, form, user) -> bool:
+    """系統新增的紀錄：表單直接寫進紀錄，Level 一律由偵測度算出。"""
+    before = current_values(kind, record)
+    values = validate(form, before)
+    after = {**before, **values}
+    for level_field, (small, big) in LEVEL_SIDES.items():
+        after[level_field] = (
+            compute_level(after[small], after[big])
+            if after[small] is not None or after[big] is not None
+            else None
+        )
+    if before == after:
+        return False
+    _write(kind, record, after)
+    _log(session, dataset, kind, record_key(kind, record), "save", before, after, user)
+    session.commit()
+    return True
+
+
+def _write(kind: str, record, values: dict[str, Any]) -> None:
+    from ..importer.excel import _complaint_dates
+
+    p = prefix(kind)
+    for field in FIELDS:
+        setattr(record, p + field, values[field])
+    planned, _ = _complaint_dates(values["planned_text"])
+    done, all_done = _complaint_dates(values["done_text"])
+    setattr(record, p + "planned_at", planned)
+    setattr(record, p + "done_at", done if all_done else None)
+
+
+def save(session: Session, dataset: str, kind: str, record, form: dict, user: str | None) -> bool:
+    """儲存整張表單；回傳是否有變動。只把與 Excel 原值不同的欄位存成修改。"""
+    if _is_system(record):
+        return _save_system(session, dataset, kind, record, form, user)
+    source = source_values(kind, record)
+    values = validate(form, source)
+    edits = {f: v for f, v in values.items() if v != source.get(f)}
+    before = current_values(kind, record)
+    after = final_values(source, edits)
+    if before == after:
+        return False
+    key = record_key(kind, record)
+    edit = _get_edit(session, dataset, kind, key)
+    now = dt.datetime.now(dt.timezone.utc)
+    if edits:
+        if edit is None:
+            edit = EightDEdit(dataset=dataset, kind=kind, record_key=key)
+            session.add(edit)
+        edit.fields = edits
+        edit.updated_by = user
+        edit.updated_at = now
+    elif edit is not None:
+        session.delete(edit)
+    apply(kind, record, edits)
+    _log(session, dataset, kind, key, "save", before, after, user)
+    session.commit()
+    return True
+
+
+def revert(session: Session, dataset: str, kind: str, record, user: str | None) -> bool:
+    """還原成 Excel 的值；沒有修改（或是系統新增的紀錄）時回傳 False。"""
+    if _is_system(record):
+        return False
+    key = record_key(kind, record)
+    edit = _get_edit(session, dataset, kind, key)
+    if edit is None:
+        return False
+    before = current_values(kind, record)
+    session.delete(edit)
+    apply(kind, record, {})
+    _log(session, dataset, kind, key, "revert", before, current_values(kind, record), user)
+    session.commit()
+    return True
+
+
+def info(session: Session, dataset: str, kind: str, record) -> dict:
+    """明細側欄用：哪些欄位是系統修改、誰最後改、最近的修改紀錄。"""
+    key = record_key(kind, record)
+    edit = None if _is_system(record) else _get_edit(session, dataset, kind, key)
+    logs = session.scalars(
+        select(EightDEditLog)
+        .where(
+            EightDEditLog.dataset == dataset,
+            EightDEditLog.kind == kind,
+            EightDEditLog.record_key == key,
+        )
+        .order_by(EightDEditLog.created_at.desc(), EightDEditLog.id.desc())
+        .limit(LOG_LIMIT)
+    ).all()
+    edited = sorted(edit.fields) if edit else []
+    # 偵測度有改，該側的品質管控力也是系統算出來的
+    for level_field, sides in LEVEL_SIDES.items():
+        if any(s in edited for s in sides):
+            edited.append(level_field)
+
+    def iso(value: dt.datetime | None) -> str | None:
+        if value is None:
+            return None
+        return (value if value.tzinfo else value.replace(tzinfo=dt.timezone.utc)).isoformat()
+
+    last = logs[0] if logs and _is_system(record) else None
+    return {
+        "edited": edited,
+        "editedBy": edit.updated_by if edit else (last.user_name if last else None),
+        "editedAt": iso(edit.updated_at) if edit else (iso(last.created_at) if last else None),
+        "system": _is_system(record),
+        "log": [
+            {
+                "action": log.action,
+                "user": log.user_name,
+                "at": iso(log.created_at),
+                "changes": log.changes,
+            }
+            for log in logs
+        ],
+    }
+
+
+def reapply_all(session: Session, batch, report) -> None:
+    """匯入後把這個資料集的系統修改套到新批次；對不到紀錄的保留並提出警告。"""
+    edits = session.scalars(select(EightDEdit).where(EightDEdit.dataset == batch.dataset)).all()
+    if not edits:
+        return
+    models = {"repair": FactRepair, "complaint": FactComplaint}
+    records: dict[tuple[str, str], Any] = {}
+    for kind, model in models.items():
+        if not any(e.kind == kind for e in edits):
+            continue
+        for record in session.scalars(select(model).where(model.batch_id == batch.id)):
+            records[(kind, record_key(kind, record))] = record
+    applied = 0
+    for edit in edits:
+        record = records.get((edit.kind, edit.record_key))
+        if record is not None and _is_system(record):
+            continue  # 系統新增的紀錄 8D 直接寫在紀錄上，舊的修改不套
+        if record is None:
+            label = "維修" if edit.kind == "repair" else "客訴"
+            report.warnings.append(
+                f"系統上修改過 8D 的{label}紀錄（{edit.record_key.strip('|')}）"
+                "在這次資料中找不到，"
+                "修改先保留，紀錄回來時會再套用"
+            )
+            continue
+        apply(edit.kind, record, edit.fields)
+        applied += 1
+    report.row_counts["eightDEdits"] = applied
+    session.flush()
