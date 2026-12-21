@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 
 import { api, type CheckMonitorRow } from '../api/client'
+import { useAuth } from '../auth/AuthContext'
 import { shrinkImage } from '../utils/image'
 
 type Props = {
@@ -12,6 +13,7 @@ type Props = {
 
 /** 拍照點檢：選／拍一張照片，上傳成功即記一次點檢（預設正常，可回報異常） */
 export function PhotoCheckButton({ item, onUploaded, compact = false }: Props) {
+  const { canWrite } = useAuth()
   const inputRef = useRef<HTMLInputElement>(null)
   const [abnormal, setAbnormal] = useState(false)
   const [note, setNote] = useState('')
@@ -46,6 +48,9 @@ export function PhotoCheckButton({ item, onUploaded, compact = false }: Props) {
       if (inputRef.current) inputRef.current.value = ''
     }
   }
+
+  // 管理層只能看（v2.39）：不顯示拍照點檢
+  if (!canWrite) return null
 
   const input = (
     <input

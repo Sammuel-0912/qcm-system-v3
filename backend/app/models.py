@@ -62,7 +62,8 @@ class ImportBatch(Base):
     data_date: Mapped[str | None] = mapped_column(String(8))
 
 
-USER_ROLES = ("super_admin", "plant_admin", "user")
+# manager（管理層）v2.39 加入；既有資料庫的檢查條件由 migrations._widen_user_roles 放寬
+USER_ROLES = ("super_admin", "manager", "plant_admin", "user")
 
 
 class User(Base):

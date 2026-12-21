@@ -714,7 +714,7 @@ export type CountImportResult = {
 
 export class ApiError extends Error {}
 
-export type Role = 'super_admin' | 'plant_admin' | 'user'
+export type Role = 'super_admin' | 'manager' | 'plant_admin' | 'user'
 
 /** 班別：start 為廠區時間 HH:MM；exportName＝匯出報表用的名稱（例：日班 → 白班） */
 export type ShiftDef = { name: string; start: string; hours: number; exportName: string }
@@ -742,6 +742,56 @@ export type LineSettingsIn = {
   checkFrom: string
   offWeekdays: number[]
   stations: { equipmentCode: string; displayName: string }[]
+}
+
+/** 管理層看板（v2.39，spec §44） */
+export type ExecPeriod = 1 | 3 | 12
+export type ExecMetrics = {
+  kpovTotal: number
+  rated: number
+  unrated: number
+  levels: [number, number, number, number]
+  highRisk: number
+  risk: number | null
+  startHigh: number
+  newHigh: number
+  improved: number
+  improveRate: number | null
+  d8Total: number
+  d8Done: number
+  d8Rate: number | null
+  d8Overdue: number
+}
+export type ExecTrendPoint = { risk: number | null; highRisk: number; rated: number; newHigh: number; improved: number }
+export type ExecChild = {
+  key: string
+  path: string
+  off: boolean
+  lineCount: number
+  current: ExecMetrics | null
+  previous: ExecMetrics | null
+}
+export type ExecSummary = {
+  path: string[]
+  level: 'company' | 'plant' | 'factory' | 'line'
+  levelLabel: string
+  childLevel: 'plant' | 'factory' | 'line' | null
+  childLevelLabel: string | null
+  period: ExecPeriod
+  target: number
+  asOf: string
+  range: { start: string; end: string }
+  previousRange: { start: string; end: string }
+  lineCount: number
+  current: ExecMetrics
+  previous: ExecMetrics
+  children: ExecChild[]
+  trend: { months: string[]; total: ExecTrendPoint[]; children: Record<string, ExecTrendPoint[]> }
+  dataset: string | null
+}
+export type ModuleKpis = {
+  quality?: { label: string; value: number; lines: number }
+  board?: { label: string; value: number | null; unit: string }
 }
 
 export type AuthUser = {
@@ -1420,6 +1470,9 @@ export const api = {
   riskGridSearch: (weights?: RiskWeights) =>
     send<GridSearchResult>('POST', '/risk/grid-search', { weights: weights ?? {} }, '網格搜尋失敗'),
   agentStatus: () => get<AgentStatus>('/agent/status'),
+  execSummary: (path: string, period: ExecPeriod) =>
+    get<ExecSummary>('/exec/summary', { path: path || undefined, period: String(period) }),
+  moduleKpis: () => get<ModuleKpis>('/modules/kpis'),
   agentRuns: () => get<AgentRunSummary[]>('/agent/runs'),
   agentRun: (id: number) => get<AgentRun>(`/agent/runs/${id}`),
   startAgentRun: (kind: 'weekly_explain' | 'question', question?: string) =>

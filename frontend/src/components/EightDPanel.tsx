@@ -1,5 +1,6 @@
 import { useState } from 'react'
 
+import { useAuth } from '../auth/AuthContext'
 import { api, type EightD, type EightDEditInfo, type EightDKind, type EightDSide } from '../api/client'
 import { formatLocalDateTime } from '../utils/datetime'
 import { EightDEditor, FIELD_LABELS } from './EightDForm'
@@ -129,7 +130,9 @@ export function EightDPanel({
   const [editing, setEditing] = useState(startEditing)
   const [reverting, setReverting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const editable = Boolean(kind && recordId && onChanged)
+  // 管理層只能看（v2.39）：不顯示新增／編輯／還原
+  const { canWrite } = useAuth()
+  const editable = Boolean(kind && recordId && onChanged) && canWrite
   const edited = new Set(edit?.edited ?? [])
 
   if (editing && kind && recordId) {

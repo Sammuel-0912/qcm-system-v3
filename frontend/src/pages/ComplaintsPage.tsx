@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import { api, type Complaint, type FilteredPaged, type ListFilter } from '../api/client'
+import { useAuth } from '../auth/AuthContext'
 import { AppShell } from '../components/AppShell'
 import { DuePie, EMPTY_FILTER, ListFilterBar, DueBadge } from '../components/DueTracking'
 import { LevelChange } from '../components/LevelChip'
@@ -26,6 +27,8 @@ export default function ComplaintsPage() {
   const [detail, setDetail] = useState<RecordTarget | null>(null)
   const [reload, setReload] = useState(0)
   const [creating, setCreating] = useState(false)
+  // 管理層只能看（v2.39）：不顯示新增按鈕
+  const { canWrite } = useAuth()
   const [notice, setNotice] = useState<string | null>(null)
 
   useEffect(() => {
@@ -47,12 +50,14 @@ export default function ComplaintsPage() {
     <AppShell
       title="客訴案件管理"
       actions={
-        <button
-          onClick={() => setCreating(true)}
-          className="rounded-md bg-[#0086DB] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#0072BB]"
-        >
-          ＋ 新增客訴
-        </button>
+        canWrite && (
+          <button
+            onClick={() => setCreating(true)}
+            className="rounded-md bg-[#0086DB] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#0072BB]"
+          >
+            ＋ 新增客訴
+          </button>
+        )
       }
     >
       <main className="mx-auto max-w-7xl space-y-4 px-6 py-6">

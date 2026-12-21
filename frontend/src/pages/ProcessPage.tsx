@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import { api, type FilteredPaged, type ListFilter, type RepairRow } from '../api/client'
+import { useAuth } from '../auth/AuthContext'
 import { AppShell } from '../components/AppShell'
 import { DuePie, EMPTY_FILTER, ListFilterBar, DueBadge } from '../components/DueTracking'
 import { LevelChange } from '../components/LevelChip'
@@ -28,6 +29,8 @@ export default function ProcessPage() {
   const [notice, setNotice] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
   const [creating, setCreating] = useState(false)
+  // 管理層只能看（v2.39）：不顯示新增按鈕
+  const { canWrite } = useAuth()
 
   useEffect(() => {
     api
@@ -48,12 +51,14 @@ export default function ProcessPage() {
     <AppShell
       title="製程風險管理"
       actions={
-        <button
-          onClick={() => setCreating(true)}
-          className="rounded-md bg-[#0086DB] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#0072BB]"
-        >
-          ＋ 新增維修紀錄
-        </button>
+        canWrite && (
+          <button
+            onClick={() => setCreating(true)}
+            className="rounded-md bg-[#0086DB] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#0072BB]"
+          >
+            ＋ 新增維修紀錄
+          </button>
+        )
       }
     >
       <main className="mx-auto max-w-7xl space-y-4 px-6 py-6">

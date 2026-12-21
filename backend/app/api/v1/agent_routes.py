@@ -20,9 +20,10 @@ from ...services import auth as A
 from ...services.agent import runner
 from ...services.agent.tools import TOOLS
 from ...services.check_monitor import utc
-from ..deps import Scope, current_scope, current_user
+from ..deps import Scope, current_scope, current_user, require_super
 
-router = APIRouter(prefix="/api/v1/agent", dependencies=[Depends(current_user)])
+# v2.39 起 AI 風險助理只開放最高權限管理者（spec §44）
+router = APIRouter(prefix="/api/v1/agent", dependencies=[Depends(require_super)])
 
 
 def _settings_or_404() -> dict:

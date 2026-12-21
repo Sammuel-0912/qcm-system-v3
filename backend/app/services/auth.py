@@ -24,7 +24,16 @@ log = logging.getLogger(__name__)
 ROLE_SUPER = "super_admin"
 ROLE_PLANT_ADMIN = "plant_admin"
 ROLE_USER = "user"
-ROLE_LABELS = {ROLE_SUPER: "最高權限管理者", ROLE_PLANT_ADMIN: "廠管理者", ROLE_USER: "一般使用者"}
+# 管理層（v2.39，spec §44）：可看全部廠區、只能看不能改；不綁廠別
+ROLE_MANAGER = "manager"
+ROLE_LABELS = {
+    ROLE_SUPER: "最高權限管理者",
+    ROLE_MANAGER: "管理層",
+    ROLE_PLANT_ADMIN: "廠管理者",
+    ROLE_USER: "一般使用者",
+}
+# 不綁廠別、可看全部廠區的角色
+ALL_PLANT_ROLES = (ROLE_SUPER, ROLE_MANAGER)
 PLANTS = tuple(f"WJ{i}" for i in range(1, 9))
 PASSWORD_MIN_LENGTH = 8
 TOKEN_HOURS = 12
@@ -143,7 +152,7 @@ def dataset_plant(key: str) -> str:
 
 
 def can_view_plant(role: str, user_plant: str | None, plant: str) -> bool:
-    return role == ROLE_SUPER or (user_plant is not None and user_plant == plant)
+    return role in ALL_PLANT_ROLES or (user_plant is not None and user_plant == plant)
 
 
 def can_import(role: str, user_plant: str | None, plant: str) -> bool:

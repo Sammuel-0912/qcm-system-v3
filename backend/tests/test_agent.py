@@ -176,12 +176,17 @@ def test_daily_limit_concurrency_and_rbac(app_ctx, agent_on, monkeypatch):
     assert su.post("/api/v1/agent/runs", json={"kind": "weekly_explain"}).status_code == 409
     runner.execute(first.json()["id"])
 
-    # 別人的執行看不到；管理者看得到 op1 的
-    op_run = op.post("/api/v1/agent/runs", json={"kind": "weekly_explain"}).json()["id"]
-    runner.execute(op_run)
-    assert op.get(f"/api/v1/agent/runs/{first.json()['id']}").status_code == 404
-    assert su.get(f"/api/v1/agent/runs/{op_run}").status_code == 200
-    assert [r["id"] for r in op.get("/api/v1/agent/runs").json()] == [op_run]
+    # v2.39：只有最高權限管理者能用，其他角色一律 403（看不到、也不能執行）
+    for method, url in (
+        ("post", "/api/v1/agent/runs"),
+        ("get", "/api/v1/agent/runs"),
+        ("get", f"/api/v1/agent/runs/{first.json()['id']}"),
+        ("get", "/api/v1/agent/status"),
+    ):
+        res = getattr(op, method)(url, **({"json": {"kind": "weekly_explain"}} if method == "post" else {}))
+        assert res.status_code == 403, (method, url, res.status_code)
+    second = su.post("/api/v1/agent/runs", json={"kind": "weekly_explain"}).json()["id"]
+    runner.execute(second)
     assert len(su.get("/api/v1/agent/runs").json()) == 2
 
     # 每日上限（全站）

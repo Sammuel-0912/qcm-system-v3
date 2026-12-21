@@ -1,66 +1,18 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 
 import { api } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { usePresence } from '../hooks/usePresence'
 import { DatasetSelect, UserMenu } from './SessionControls'
 
-/** superOnly：只有最高權限管理者看得到 */
-type NavItem = { to: string; label: string; hint?: string; superOnly?: boolean }
-/** title 為空：第一層直接列項目；有 title：顯示為第一層標題，items 縮排成第二層 */
-type NavGroup = { title?: string; hint?: string; items: NavItem[] }
-
-// 導覽結構（平台_左邊目錄列修改方案 1015）。新增頁面只改這裡。
-const NAV: NavGroup[] = [
-  {
-    items: [
-      { to: '/quality', label: '總覽', hint: 'Overview' },
-      { to: '/process', label: '製程風險管理', hint: 'Process Risk Mgmt' },
-      { to: '/complaints', label: '客訴案件管理', hint: 'RMA Event' },
-      { to: '/risk', label: '本週優先處理清單', hint: 'Risk Priority' },
-      { to: '/level3', label: 'Level 3 管理', hint: 'Level 3 Mgmt' },
-      { to: '/kpov-dictionary', label: 'KPOV 字典', hint: 'KPOV Dictionary' },
-      { to: '/import-check', label: 'Excel 填寫檢查', hint: 'Data Check' },
-    ],
-  },
-  {
-    title: '設備參數等級庫',
-    hint: 'Equipment Level Library',
-    items: [
-      { to: '/equip-levels/params', label: '參數等級管理', hint: 'Parameter Levels' },
-      { to: '/equip-levels/qc', label: '品控力模組', hint: 'Quality Control Level' },
-    ],
-  },
-  {
-    title: '點檢控制中心',
-    hint: 'Inspection Control Center',
-    items: [
-      { to: '/ar/dashboard', label: '點檢看板', hint: 'Dashboard' },
-        { to: '/ar/photo', label: '拍照點檢', hint: 'Photo Verification' },
-      ],
-  },
-]
-
-// 管理者才看得到（spec §15）
-const ADMIN_NAV: NavGroup = {
-  title: '系統管理',
-  hint: 'Administration',
-  items: [
-    { to: '/admin/users', label: '使用者管理', hint: 'Users & Roles' },
-    { to: '/admin/imports', label: '匯入歷程', hint: 'Import History' },
-    { to: '/admin/kpov-master', label: 'KPOV 總表', hint: 'KPOV Master Import', superOnly: true },
-    { to: '/admin/settings', label: '產線設定', hint: 'Line Settings' },
-    { to: '/admin/risk', label: '風險權重設定', hint: 'Risk Weights' },
-    { to: '/admin/risk-compare', label: '主管成對比較', hint: 'Pairwise Judgement' },
-  ],
-}
+import { MODULES, accessOf, moduleOf, pagesFor, type ModulePage } from '../modules'
 
 function isActive(pathname: string, to: string) {
   return pathname === to || pathname.startsWith(to + '/')
 }
 
-function NavLinkItem({ item, active }: { item: NavItem; active: boolean }) {
+function NavLinkItem({ item, active }: { item: ModulePage; active: boolean }) {
   return (
     <Link
       to={item.to}
@@ -77,13 +29,13 @@ function NavLinkItem({ item, active }: { item: NavItem; active: boolean }) {
   )
 }
 
-// AI 風險助理（試用，spec §35）：只有後端啟用的環境才出現在選單。整個分頁只查一次。
-const AGENT_ITEM: NavItem = { to: '/agent', label: 'AI 風險助理（試用）', hint: 'AI Risk Assistant' }
+// AI 風險助理（試用，spec §35）：只有後端啟用的環境才能用。整個分頁只查一次。
 let agentEnabledCache: Promise<boolean> | null = null
 
-function useAgentEnabled() {
+export function useAgentEnabled(active = true) {
   const [enabled, setEnabled] = useState(false)
   useEffect(() => {
+    if (!active) return
     agentEnabledCache ??= api
       .agentStatus()
       .then((s) => s.enabled)
@@ -96,35 +48,70 @@ function useAgentEnabled() {
     return () => {
       alive = false
     }
-  }, [])
+  }, [active])
   return enabled
 }
 
+/** 側邊欄（v2.39）：只列目前模塊的頁面；上方「‹ 模塊頁」與切換模塊 */
 function SideNav() {
   const { pathname } = useLocation()
-  const { isAdmin, isSuper } = useAuth()
-  const agent = useAgentEnabled()
-  const main = agent ? [{ ...NAV[0], items: [...NAV[0].items, AGENT_ITEM] }, ...NAV.slice(1)] : NAV
-  const groups = isAdmin ? [...main, ADMIN_NAV] : main
+  const navigate = useNavigate()
+  const { user } = useAuth()
+  const role = user?.role
+  const agent = useAgentEnabled(role === 'super_admin')
+  const current = moduleOf(pathname)
+  const switchable = MODULES.filter(
+    (m) => !m.comingSoon && accessOf(m.id, role) !== 'none' && pagesFor(m, role).length > 0 && (m.id !== 'ai' || agent),
+  )
+  const pages = current ? pagesFor(current, role) : []
+  const readOnly = current ? accessOf(current.id, role) === 'read' : false
   return (
-    <nav aria-label="主要導覽" className="space-y-4 px-3 py-4">
-      {groups.map((group, gi) => (
-        <div key={group.title ?? gi}>
-          {group.title && (
-            <div className="px-2.5 pb-1.5">
-              <span className="block text-sm font-semibold text-slate-800">{group.title}</span>
-              {group.hint && <span className="block text-xs text-slate-400">{group.hint}</span>}
-            </div>
-          )}
-          <ul className={`space-y-0.5 ${group.title ? 'ml-3 border-l border-slate-200 pl-2' : ''}`}>
-            {group.items.filter((item) => isSuper || !item.superOnly).map((item) => (
+    <nav aria-label="主要導覽" className="space-y-3 px-3 py-4">
+      <Link
+        to="/home"
+        className="flex items-center gap-1 rounded-md px-2.5 py-1.5 text-sm font-medium text-[#0086DB] hover:bg-sky-50"
+      >
+        <span aria-hidden>‹</span> 模塊頁
+      </Link>
+      {switchable.length > 1 && (
+        <label className="block px-2.5">
+          <span className="mb-1 block text-xs text-slate-400">切換模塊</span>
+          <select
+            value={current?.id ?? ''}
+            onChange={(e) => {
+              const mod = MODULES.find((m) => m.id === e.target.value)
+              const first = mod && pagesFor(mod, role)[0]
+              if (first) navigate(first.to)
+            }}
+            className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-700"
+          >
+            {!current && <option value="">—</option>}
+            {switchable.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {current && (
+        <div>
+          <div className="px-2.5 pb-1.5">
+            <span className="block text-sm font-semibold text-slate-800">{current.name}</span>
+            <span className="block text-xs text-slate-400">
+              {current.hint}
+              {readOnly && <span className="ml-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-amber-700">只能看</span>}
+            </span>
+          </div>
+          <ul className="space-y-0.5">
+            {pages.map((item) => (
               <li key={item.to}>
                 <NavLinkItem item={item} active={isActive(pathname, item.to)} />
               </li>
             ))}
           </ul>
         </div>
-      ))}
+      )}
     </nav>
   )
 }
@@ -160,13 +147,15 @@ type Props = {
   title: string
   /** 右側的頁面專屬操作（口徑切換、匯入…） */
   actions?: ReactNode
+  /** 不顯示資料集（線別）選單：管理層看板等跨線的頁面 */
+  hideDataset?: boolean
   children: ReactNode
 }
 
 /**
  * 一般頁面的外殼：左側導覽列 + 頁首 + 內容區。桌機導覽列可固定或收合（記在瀏覽器），手機改為抽屜。
  */
-export function AppShell({ title, actions, children }: Props) {
+export function AppShell({ title, actions, hideDataset = false, children }: Props) {
   const online = usePresence()
   const { pathname } = useLocation()
   const [drawer, setDrawer] = useState(false)
@@ -254,7 +243,7 @@ export function AppShell({ title, actions, children }: Props) {
               ☰
             </button>
             <h1 className="text-2xl font-bold text-slate-900">{title}</h1>
-            <DatasetSelect />
+            {!hideDataset && <DatasetSelect />}
             <div className="ml-auto flex items-center gap-4">
               {online !== null && (
                 <span className="flex items-center gap-1.5 text-sm text-slate-500" title="目前開著本網站的分頁數">

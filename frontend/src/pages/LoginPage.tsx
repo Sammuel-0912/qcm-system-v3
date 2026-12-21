@@ -13,7 +13,7 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const from = (location.state as { from?: string } | null)?.from ?? '/quality'
+  const from = (location.state as { from?: string } | null)?.from ?? '/home'
   if (user) return <Navigate to={from} replace />
 
   async function submit(e: FormEvent) {

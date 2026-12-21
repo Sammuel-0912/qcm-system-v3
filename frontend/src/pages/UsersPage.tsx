@@ -8,11 +8,16 @@ import { formatLocalDateTime } from '../utils/datetime'
 const ROLE_OPTIONS: { value: Role; label: string }[] = [
   { value: 'user', label: '一般使用者' },
   { value: 'plant_admin', label: '廠管理者' },
+  { value: 'manager', label: '管理層（全部廠區，只能看）' },
   { value: 'super_admin', label: '最高權限管理者' },
 ]
 
+/** 不綁廠別、可看全部廠區的角色 */
+const ALL_PLANTS = (role: Role) => role === 'super_admin' || role === 'manager'
+
 const ROLE_BADGE: Record<Role, string> = {
   super_admin: 'bg-purple-50 text-purple-700',
+  manager: 'bg-amber-50 text-amber-700',
   plant_admin: 'bg-sky-50 text-sky-700',
   user: 'bg-slate-100 text-slate-600',
 }
@@ -180,7 +185,7 @@ function UserDialog({
     if (editing.mode !== 'edit' && password.length < 8) return setError('密碼至少 8 碼')
     setBusy(true)
     try {
-      const plantValue = role === 'super_admin' ? null : plant
+      const plantValue = ALL_PLANTS(role) ? null : plant
       if (editing.mode === 'create') {
         await api.createUser({ username: username.trim(), displayName: displayName.trim(), password, role, plant: plantValue })
       } else if (editing.mode === 'edit') {
@@ -232,12 +237,12 @@ function UserDialog({
               <label className="block">
                 <span className={label}>廠別</span>
                 <select
-                  value={role === 'super_admin' ? '' : plant}
+                  value={ALL_PLANTS(role) ? '' : plant}
                   onChange={(e) => setPlant(e.target.value)}
-                  disabled={!isSuper || role === 'super_admin'}
+                  disabled={!isSuper || ALL_PLANTS(role)}
                   className={input}
                 >
-                  {role === 'super_admin' && <option value="">全部</option>}
+                  {ALL_PLANTS(role) && <option value="">全部</option>}
                   {PLANTS.map((p) => (
                     <option key={p} value={p}>
                       {p}
