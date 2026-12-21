@@ -64,6 +64,11 @@ function EmergencyMeasureCell({ record, onSaved }: { record: PhotoInspection; on
   const [error, setError] = useState<string | null>(null)
   useEffect(() => setValue(saved), [saved])
   const dirty = value.trim() !== saved.trim()
+  const { canWrite } = useAuth()
+  // 管理層只能看（v2.39）：只顯示已填的內容
+  if (!canWrite) {
+    return saved ? <p className="w-56 whitespace-pre-line text-xs text-slate-700">{saved}</p> : <span className="text-slate-300">—</span>
+  }
 
   async function save() {
     setSaving(true)

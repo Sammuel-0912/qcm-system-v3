@@ -301,6 +301,65 @@ def _widen_event_types(engine: Engine) -> list[str]:
     return ["fact_level_event 重建：事件類型加入 PCN"]
 
 
+def _widen_user_roles(engine: Engine) -> list[str]:
+    """v2.39：帳號多了「管理層」(manager) 角色，既有資料庫的 ck_user_role 檢查條件要放寬。
+
+    PostgreSQL 直接換掉檢查條件；SQLite 不能改檢查條件，以新的建表語法重建 app_user 再搬資料
+    （沒有其他表以外鍵指向 app_user）。
+    """
+    from .models import USER_ROLES
+
+    if "app_user" not in inspect(engine).get_table_names():
+        return []
+    allowed = ", ".join(f"'{r}'" for r in USER_ROLES)
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as conn:
+            current = conn.execute(
+                text(
+                    "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                    "WHERE conname = 'ck_user_role' AND conrelid = 'app_user'::regclass"
+                )
+            ).scalar()
+            if current is None or "manager" in current:
+                return []
+            conn.execute(text("ALTER TABLE app_user DROP CONSTRAINT IF EXISTS ck_user_role"))
+            conn.execute(
+                text(f"ALTER TABLE app_user ADD CONSTRAINT ck_user_role CHECK (role IN ({allowed}))")
+            )
+        return ["app_user.ck_user_role 加入 manager（管理層）"]
+    if engine.dialect.name != "sqlite":  # pragma: no cover - 其他方言未支援
+        return []
+    with engine.begin() as conn:
+        sql = conn.execute(
+            text("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'app_user'")
+        ).scalar()
+        if not sql or "'manager'" in sql:
+            return []
+        new_sql, n = re.subn(r"role IN \([^)]*\)", f"role IN ({allowed})", sql, count=1)
+        if not n:
+            return []
+        new_sql = re.sub(r"^CREATE TABLE\s+\"?app_user\"?", "CREATE TABLE app_user__new", new_sql)
+        indexes = [
+            row[0]
+            for row in conn.execute(
+                text(
+                    "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'app_user' "
+                    "AND sql IS NOT NULL"
+                )
+            )
+        ]
+        columns = ", ".join(c["name"] for c in inspect(conn).get_columns("app_user"))
+        conn.execute(text(new_sql))
+        conn.execute(
+            text(f"INSERT INTO app_user__new ({columns}) SELECT {columns} FROM app_user")
+        )
+        conn.execute(text("DROP TABLE app_user"))
+        conn.execute(text("ALTER TABLE app_user__new RENAME TO app_user"))
+        for index_sql in indexes:
+            conn.execute(text(index_sql))
+    return ["app_user 重建：角色加入 manager（管理層）"]
+
+
 DEFAULT_DATASET = ("WJ1", "DCS", "PM1")
 
 
@@ -361,6 +420,7 @@ def ensure_schema(engine: Engine) -> list[str]:
     # 必須在 fact_kpov 重建之後：重建用的是固定的舊欄位清單
     applied.extend(_add_missing_columns(engine))
     applied.extend(_widen_event_types(engine))
+    applied.extend(_widen_user_roles(engine))
     applied.extend(_backfill_dataset(engine))
 
     for action in applied:

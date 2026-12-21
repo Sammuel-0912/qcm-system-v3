@@ -11,6 +11,10 @@ type AuthState = {
   dataset: string | null
   isAdmin: boolean
   isSuper: boolean
+  /** 管理層（v2.39）：可看全部廠區，只能看不能改 */
+  isManager: boolean
+  /** 能否新增／修改資料；管理層為 false（後端也會擋） */
+  canWrite: boolean
   login: (username: string, password: string) => Promise<void>
   logout: () => Promise<void>
   selectDataset: (key: string) => void
@@ -89,6 +93,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       dataset,
       isAdmin: user?.role === 'super_admin' || user?.role === 'plant_admin',
       isSuper: user?.role === 'super_admin',
+      isManager: user?.role === 'manager',
+      canWrite: !!user && user.role !== 'manager',
       login,
       logout,
       selectDataset,

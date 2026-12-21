@@ -21,6 +21,15 @@ from ..services import auth as A
 from ..services.query import active_datasets
 
 DATASET_HEADER = "X-QCM-Dataset"
+READ_METHODS = ("GET", "HEAD", "OPTIONS")
+# 管理層仍可送出的非讀取請求：登出、改自己的密碼、線上人數心跳，以及只檢查不寫入的 Excel 填寫檢查
+MANAGER_WRITE_ALLOWED = (
+    "/api/v1/auth/logout",
+    "/api/v1/auth/password",
+    "/api/v1/presence/heartbeat",
+    "/api/v1/presence/leave",
+    "/api/v1/import/check",
+)
 
 
 def current_user(request: Request, session: Session = Depends(get_session)) -> User:
@@ -34,12 +43,26 @@ def current_user(request: Request, session: Session = Depends(get_session)) -> U
         user = None
     if user is None or not user.is_active or payload.get("ver") != user.token_version:
         raise HTTPException(status_code=401, detail="登入已失效，請重新登入")
+    # 管理層只能看（spec §44）：所有寫入請求在這裡統一擋，個別路由不必各自檢查
+    if (
+        user.role == A.ROLE_MANAGER
+        and request.method not in READ_METHODS
+        and request.url.path not in MANAGER_WRITE_ALLOWED
+    ):
+        raise HTTPException(status_code=403, detail="管理層帳號只能看，不能修改")
     return user
 
 
 def require_admin(user: User = Depends(current_user)) -> User:
     if user.role not in (A.ROLE_SUPER, A.ROLE_PLANT_ADMIN):
         raise HTTPException(status_code=403, detail="需要管理者權限")
+    return user
+
+
+def require_exec(user: User = Depends(current_user)) -> User:
+    """管理層看板：最高權限管理者與管理層。"""
+    if user.role not in A.ALL_PLANT_ROLES:
+        raise HTTPException(status_code=403, detail="需要管理層權限")
     return user
 
 

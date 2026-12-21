@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { api, type Level3Item, type Level3List, type Level3Photo } from '../api/client'
+import { useAuth } from '../auth/AuthContext'
 import { AppShell } from '../components/AppShell'
 import { KpivDeviceTag, KpivParamList } from '../components/KpivParamLevel'
 import { LevelChange } from '../components/LevelChip'
@@ -27,7 +28,16 @@ function PhotoCell({ item, dataset, onChanged, onFailed, onOpen }: PhotoCellProp
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState<File | 'delete' | null>(null)
   const { photo, equipmentCode, kpovNo } = item
+  const { canWrite } = useAuth()
 
+  // 管理層只能看（v2.39）：只顯示照片，不能上傳、更換、刪除
+  if (!canWrite) {
+    return photo ? (
+      <PhotoThumbnail key={photo.url} url={photo.url} alt={`${item.station} ${kpovNo} 不良圖片`} onOpen={onOpen} />
+    ) : (
+      <span className="text-xs text-slate-400">—</span>
+    )
+  }
   if (!equipmentCode || !kpovNo) {
     return <span className="text-xs text-slate-400">缺設備ID或 KPOV 編號，無法上傳</span>
   }

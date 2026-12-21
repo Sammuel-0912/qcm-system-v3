@@ -21,8 +21,14 @@ import KpovMasterPage from './pages/KpovMasterPage'
 import KpovDictionaryPage from './pages/KpovDictionaryPage'
 import EquipKpivPage from './pages/EquipKpivPage'
 import EquipQcPage from './pages/EquipQcPage'
+import ModulesPage from './pages/ModulesPage'
+import ExecBoardPage from './pages/ExecBoardPage'
+import { canOpen, lockReason } from './modules'
 
-/** 需要登入的頁面；切換資料集（線別）時以 key 重新掛載，各頁自然重抓資料 */
+/**
+ * 需要登入的頁面；切換資料集（線別）時以 key 重新掛載，各頁自然重抓資料。
+ * 模塊權限（v2.39）：網址所屬模塊對這個角色鎖住時，導回模塊頁並說明需要什麼權限。
+ */
 function Protected({
   children,
   admin = false,
@@ -36,7 +42,10 @@ function Protected({
   const location = useLocation()
   if (user === undefined) return <div className="p-10 text-center text-sm text-slate-500">載入中…</div>
   if (user === null) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
-  if ((admin && !isAdmin) || (superOnly && !isSuper)) return <Navigate to="/quality" replace />
+  const { ok, mod } = canOpen(location.pathname, user.role)
+  if (!ok || (admin && !isAdmin) || (superOnly && !isSuper)) {
+    return <Navigate to="/home" replace state={{ denied: mod ? lockReason(mod) : '沒有這個頁面的權限' }} />
+  }
   return <div key={dataset ?? 'none'}>{children}</div>
 }
 
@@ -55,7 +64,9 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
-      <Route path="/" element={<Navigate to="/quality" replace />} />
+      <Route path="/" element={<Navigate to="/home" replace />} />
+      <Route path="/home" element={<Protected><ModulesPage /></Protected>} />
+      <Route path="/exec" element={<Protected><ExecBoardPage /></Protected>} />
       <Route path="/admin/users" element={<Protected admin><UsersPage /></Protected>} />
       <Route path="/admin/imports" element={<Protected admin><ImportHistoryPage /></Protected>} />
       <Route path="/admin/kpov-master" element={<Protected superOnly><KpovMasterPage /></Protected>} />
@@ -76,7 +87,7 @@ export default function App() {
       <Route path="/ar/dashboard" element={<Protected><ArDashboardPage /></Protected>} />
       <Route path="/ar/photo" element={<Protected><PhotoInspectPage /></Protected>} />
 
-      <Route path="*" element={<Navigate to="/quality" replace />} />
+      <Route path="*" element={<Navigate to="/home" replace />} />
     </Routes>
   )
 }

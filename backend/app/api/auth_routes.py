@@ -168,7 +168,7 @@ class PasswordReset(BaseModel):
 def _normalize_target(role: str, plant: str | None) -> tuple[str, str | None]:
     if role not in A.ROLE_LABELS:
         raise HTTPException(status_code=422, detail=f"角色只能是 {'、'.join(A.ROLE_LABELS)}")
-    if role == A.ROLE_SUPER:
+    if role in A.ALL_PLANT_ROLES:
         return role, None
     plant = (plant or "").strip().upper()
     if plant not in A.PLANTS:
