@@ -250,6 +250,12 @@ export type RecordInfo = {
 
 export type RecordKind = EightDKind
 
+/** 短期（short）、長期（long）對策照片（v2.42） */
+export type MeasurePhotoSlot = 'short' | 'long'
+export type MeasurePhoto = { id: number; slot: MeasurePhotoSlot; url: string; uploadedBy: string; uploadedAt: string }
+/** 每一種對策最多幾張（同後端 MAX_PER_SLOT） */
+export const MEASURE_PHOTO_MAX = 6
+
 /** 新增表單的選項：這條線的 KPOV × 設備、偵測方式字典 */
 export type RecordFormOptions = {
   kpovs: { kpovNo: string; equipmentCode: string | null; station: string; name: string; processUnit: string | null }[]
@@ -298,6 +304,7 @@ export type RepairRecord = {
   eightD: EightD | null
   eightDEdit?: EightDEditInfo
   record?: RecordInfo
+  photos?: MeasurePhoto[]
 }
 
 export type ComplaintSummary = Paged<MeasureRow> & {
@@ -343,6 +350,7 @@ export type Complaint = {
   /** 只有單筆明細（GET /complaints/{id}）會帶 */
   eightDEdit?: EightDEditInfo
   record?: RecordInfo
+  photos?: MeasurePhoto[]
   /** 清單才有（v2.38） */
   origin?: 'system' | 'excel'
   pending?: boolean
@@ -1177,7 +1185,7 @@ export const api = {
   /** v2.38：新增表單的選項 */
   recordFormOptions: () => get<RecordFormOptions>('/records/form-options'),
   /** v2.38：在系統上新增一筆維修或客訴（登入即可）；回傳新紀錄的 id */
-  createRecord: async (kind: RecordKind, form: Record<string, string>) => {
+  createRecord: async (kind: RecordKind, form: Record<string, string | EightDForm>) => {
     const res = await apiFetch(`${BASE}/${kind === 'repair' ? 'repairs' : 'complaints'}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1300,6 +1308,27 @@ export const api = {
     const res = await apiFetch(`${BASE}/level3/photo/${photo.id}?photoUrl=${encodeURIComponent(photo.url)}`, {
       method: 'DELETE',
       headers: { [DATASET_HEADER]: dataset },
+    })
+    if (res.ok) return
+    const body = await res.json().catch(() => ({ detail: res.statusText }))
+    throw new ApiError(typeof body.detail === 'string' ? body.detail : '刪除失敗')
+  },
+  // ── 短期、長期對策照片（v2.42）──
+  async uploadMeasurePhoto(kind: RecordKind, id: number, slot: MeasurePhotoSlot, file: File) {
+    const form = new FormData()
+    form.append('slot', slot)
+    form.append('file', file)
+    const res = await apiFetch(`${BASE}/${kind === 'repair' ? 'repairs' : 'complaints'}/${id}/photos`, {
+      method: 'POST',
+      body: form,
+    })
+    const body = await res.json().catch(() => ({ detail: res.statusText }))
+    if (!res.ok) throw new ApiError(typeof body.detail === 'string' ? body.detail : '上傳失敗')
+    return body as MeasurePhoto
+  },
+  async deleteMeasurePhoto(kind: RecordKind, id: number, photoId: number) {
+    const res = await apiFetch(`${BASE}/${kind === 'repair' ? 'repairs' : 'complaints'}/${id}/photos/${photoId}`, {
+      method: 'DELETE',
     })
     if (res.ok) return
     const body = await res.json().catch(() => ({ detail: res.statusText }))

@@ -17,7 +17,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from ...config import SITE_UTC_OFFSET_HOURS
-from ...services.photos import photo_bytes, read_photo, thumbnail
+from ...services.photos import drop_photo, photo_bytes, read_photo, thumbnail
 from ...services.storage import get_storage
 from ...services.storage import url_for as storage_url_for
 from ...db import get_session
@@ -42,7 +42,7 @@ from ...services.broadcast import line_broadcast
 from ...services.measure_rows import events_by_repair, pcn_row, repair_row
 from ...importer.mapping import REPAIR_EIGHT_D_PREFIX as M_REPAIR_PREFIX
 from ...services.eight_d import eight_d_out
-from ...services import eight_d_edit
+from ...services import eight_d_edit, measure_photos
 from ...services import record_create
 from ...services.site_settings import get_settings
 from ...services.station_levels import event_levels, kpov_levels, station_order
@@ -1068,6 +1068,7 @@ def get_repair(
         "improvementAt": _iso_utc(r.improvement_effective_at),
         "eightD": eight_d_out(r, M_REPAIR_PREFIX),
         "eightDEdit": eight_d_edit.info(session, scope.dataset, "repair", r),
+        "photos": measure_photos.list_out(session, scope.dataset, "repair", r),
         "record": record_create.creation_info("repair", r, scope.user, batch),
     }
 
@@ -1094,6 +1095,7 @@ def delete_repair(
     key = (r.kpov_no, r.equipment_code)
     info = {"serialNo": r.serial_no, "kpovNo": r.kpov_no, "equipmentCode": r.equipment_code}
 
+    photo_urls = measure_photos.delete_all(session, scope.dataset, "repair", r)
     report = ImportReport()
     total = rederive_batch_events(session, batch, report, drop=r)
 
@@ -1109,6 +1111,8 @@ def delete_repair(
     ]
     batch.error_log = log
     session.commit()
+    for url in photo_urls:
+        drop_photo(url)
 
     state = next(
         (
@@ -1138,6 +1142,7 @@ def get_complaint(
         raise HTTPException(status_code=404, detail="找不到這筆客訴，請重新整理後再試")
     out = _complaint_out(c, full=True)
     out["eightDEdit"] = eight_d_edit.info(session, scope.dataset, "complaint", c)
+    out["photos"] = measure_photos.list_out(session, scope.dataset, "complaint", c)
     out["record"] = record_create.creation_info("complaint", c, scope.user, batch)
     return out
 

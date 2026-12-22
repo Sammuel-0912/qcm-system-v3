@@ -191,8 +191,8 @@ def _is_system(record) -> bool:
     return getattr(record, "origin", None) == "system"
 
 
-def _save_system(session, dataset, kind, record, form, user) -> bool:
-    """系統新增的紀錄：表單直接寫進紀錄，Level 一律由偵測度算出。"""
+def write_system(session, dataset, kind, record, form, user) -> bool:
+    """系統新增的紀錄：表單直接寫進紀錄，Level 一律由偵測度算出。由呼叫端 commit。"""
     before = current_values(kind, record)
     values = validate(form, before)
     after = {**before, **values}
@@ -206,7 +206,6 @@ def _save_system(session, dataset, kind, record, form, user) -> bool:
         return False
     _write(kind, record, after)
     _log(session, dataset, kind, record_key(kind, record), "save", before, after, user)
-    session.commit()
     return True
 
 
@@ -225,7 +224,9 @@ def _write(kind: str, record, values: dict[str, Any]) -> None:
 def save(session: Session, dataset: str, kind: str, record, form: dict, user: str | None) -> bool:
     """儲存整張表單；回傳是否有變動。只把與 Excel 原值不同的欄位存成修改。"""
     if _is_system(record):
-        return _save_system(session, dataset, kind, record, form, user)
+        changed = write_system(session, dataset, kind, record, form, user)
+        session.commit()
+        return changed
     source = source_values(kind, record)
     values = validate(form, source)
     edits = {f: v for f, v in values.items() if v != source.get(f)}

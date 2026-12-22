@@ -170,12 +170,14 @@ export default function ComplaintsPage() {
             setCreating(false)
             setDetail({ complaintId: id })
           }}
-          onCreated={(id) => {
+          onCreated={(_id, failedPhotos) => {
             setCreating(false)
-            setReload((n) => n + 1)
-            void api.complaint(id).then((c) =>
-              setDetail({ complaintId: id, kpovNo: c.kpovNo, equipmentCode: c.equipmentCode, startEightD: true }),
+            setNotice(
+              failedPhotos > 0
+                ? `已新增客訴，但有 ${failedPhotos} 張照片上傳失敗，請點清單上的那一列，到「編輯 8D」補傳`
+                : '已新增客訴，點清單上的那一列可以看明細或補填 8D',
             )
+            setReload((n) => n + 1)
           }}
         />
       )}

@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useAuth } from '../auth/AuthContext'
 import { api, type EightD, type EightDEditInfo, type EightDKind, type EightDSide } from '../api/client'
 import { formatLocalDateTime } from '../utils/datetime'
-import { EightDEditor, FIELD_LABELS } from './EightDForm'
+import { FIELD_LABELS } from './EightDForm'
 import { LevelChip } from './LevelChip'
 
 /** [欄名, 值, 對應的後端欄位（判斷是否「系統修改」）] */
@@ -110,7 +110,7 @@ function EditLog({ log }: { log: EightDEditInfo['log'] }) {
 /**
  * 8D：現狀盤查 → 原因 → 改善對策 → 改善後盤查（客訴與維修共用）。
  * 傳 kind／recordId 時可在系統上新增或修改（v2.37）：改過的欄位標「系統修改」，可還原成 Excel 的值。
- * 系統新增的紀錄（v2.38）沒有 Excel 原值：不標「系統修改」、不能還原。startEditing 為剛新增完直接打開表單。
+ * 系統新增的紀錄（v2.38）沒有 Excel 原值：不標「系統修改」、不能還原。
  */
 export function EightDPanel({
   data,
@@ -118,37 +118,22 @@ export function EightDPanel({
   kind,
   recordId,
   onChanged,
-  startEditing = false,
+  onEdit,
 }: {
   data: EightD | null
   edit?: EightDEditInfo
   kind?: EightDKind
   recordId?: number
   onChanged?: () => void
-  startEditing?: boolean
+  /** 打開全螢幕編輯（EightDEditScreen） */
+  onEdit?: () => void
 }) {
-  const [editing, setEditing] = useState(startEditing)
   const [reverting, setReverting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // 管理層只能看（v2.39）：不顯示新增／編輯／還原
   const { canWrite } = useAuth()
   const editable = Boolean(kind && recordId && onChanged) && canWrite
   const edited = new Set(edit?.edited ?? [])
-
-  if (editing && kind && recordId) {
-    return (
-      <EightDEditor
-        kind={kind}
-        recordId={recordId}
-        data={data}
-        onCancel={() => setEditing(false)}
-        onSaved={() => {
-          setEditing(false)
-          onChanged?.()
-        }}
-      />
-    )
-  }
 
   const revert = async () => {
     if (!kind || !recordId) return
@@ -199,7 +184,7 @@ export function EightDPanel({
         </button>
       )}
       <button
-        onClick={() => setEditing(true)}
+        onClick={onEdit}
         className="rounded-md bg-[#0086DB] px-3 py-1 text-xs font-semibold text-white hover:bg-[#0072BB]"
       >
         {data ? '編輯 8D' : '＋ 新增 8D'}

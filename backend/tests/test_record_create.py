@@ -287,3 +287,44 @@ def test_create_complaint_close_rate_reimport_and_pending(app_ctx):
     _post(su, raw)
     assert _list(op1, "/api/v1/complaints", source="system")["total"] == 0
     assert _list(op1, "/api/v1/complaints")["total"] == _list(su, "/api/v1/complaints")["total"]
+
+
+@needs_1213
+def test_create_with_eight_d_in_one_request(app_ctx):
+    """全螢幕表單：基本資料與 8D 一次存；任一邊不合格就整筆不存（v2.42）。"""
+    su = app_ctx(ADMIN)
+    _post(su, V1213.read_bytes())
+    k = su.get("/api/v1/records/form-options", headers=H).json()["kpovs"][0]
+    base = {"kpovNo": k["kpovNo"], "equipmentCode": k["equipmentCode"]}
+    repair = {**base, "serialNo": "FULL0001", "testedAt": f"{YESTERDAY}T08:30:00+08:00"}
+    total = _list(su, "/api/v1/repairs")["total"]
+
+    # 兩邊的錯誤一起回，8D 欄位有前綴；整筆不存
+    bad = {**repair, "serialNo": "", "eightD": {"small_y_score_before": "11", "done_text": "待定"}}
+    res = su.post("/api/v1/repairs", json=bad, headers=H)
+    assert res.status_code == 422
+    assert set(res.json()["detail"]["errors"]) == {
+        "serialNo", "eightD.small_y_score_before", "eightD.done_text",
+    }
+    res = su.post("/api/v1/repairs", json={**repair, "eightD": {"done_text": "x"}}, headers=H)
+    assert res.status_code == 422
+    assert su.post("/api/v1/repairs", json={**repair, "eightD": "x"}, headers=H).status_code == 422
+    assert _list(su, "/api/v1/repairs")["total"] == total
+
+    form8 = {
+        "small_y_score_before": "8", "big_y_score_before": "5", "small_y_score_after": "5",
+        "big_y_score_after": "5", "kpiv_foolproof_before": "X", "countermeasure": "加檔塊",
+        "planned_text": YESTERDAY, "done_text": YESTERDAY,
+    }
+    res = su.post("/api/v1/repairs", json={**repair, "countermeasure": "更換", "eightD": form8}, headers=H)
+    assert res.status_code == 201, res.text
+    d = su.get(f"/api/v1/repairs/{res.json()['id']}", headers=H).json()
+    assert (d["eightD"]["before"]["level"], d["eightD"]["after"]["level"]) == (2, 0)
+    assert d["eightD"]["measures"]["content"] == "加檔塊" and d["countermeasure"] == "更換"
+    assert len(d["eightDEdit"]["log"]) == 1
+
+    complaint = {**base, "complainedAt": TODAY, "customer": "客戶甲", "eightD": {"verdict": "OK"}}
+    done = _list(su, "/api/v1/complaints")["rate"]["done"]
+    res = su.post("/api/v1/complaints", json=complaint, headers=H)
+    assert res.status_code == 201, res.text
+    assert _list(su, "/api/v1/complaints")["rate"]["done"] == done + 1

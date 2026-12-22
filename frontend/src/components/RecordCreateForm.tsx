@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
-import { api, RecordFormError, type RecordFormOptions, type RecordKind } from '../api/client'
+import { api, RecordFormError, type MeasurePhotoSlot, type RecordFormOptions, type RecordKind } from '../api/client'
 import { localInputToIso } from '../utils/datetime'
-import { computeLevel } from './EightDForm'
-import { LevelChip } from './LevelChip'
+import { computeLevel, toForm } from './EightDForm'
+import { CountermeasureTable, InspectionTable, type EightDCell } from './EightDTables'
+import { Card, FullScreenForm, scrollToFirstError } from './FullScreenForm'
+import { MeasurePhotos } from './MeasurePhotos'
 
 const INPUT =
   'w-full rounded-md border px-2 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0086DB]/30'
@@ -28,12 +30,12 @@ const REPAIR_BASIC: FieldDef[] = [
   { name: 'workOrder', label: '工單' },
   { name: 'line', label: '線別' },
   { name: 'team', label: '組別' },
-  { name: 'productDefectDesc', label: '產品不良描述', type: 'long' },
-  { name: 'defectDesc', label: '不良描述', type: 'long' },
-  { name: 'defectCause', label: '不良原因' },
-  { name: 'countermeasure', label: '處理對策' },
   { name: 'technician', label: '維修人員' },
   { name: 'remark', label: '備註' },
+  { name: 'productDefectDesc', label: '產品不良描述', type: 'long' },
+  { name: 'defectDesc', label: '不良描述', type: 'long' },
+  { name: 'defectCause', label: '不良原因', type: 'long' },
+  { name: 'countermeasure', label: '處理對策', type: 'long' },
 ]
 const COMPLAINT_BASIC: FieldDef[] = [
   { name: 'complainedAt', label: '客訴日期', type: 'date', required: true },
@@ -45,17 +47,15 @@ const COMPLAINT_BASIC: FieldDef[] = [
   { name: 'site', label: '廠區' },
   { name: 'plant', label: '產品廠' },
 ]
-const MEASURES: FieldDef[] = [
-  { name: 'emergencyMeasure', label: '緊急措施', type: 'long' },
-  { name: 'emergencyMeasureAt', label: '緊急措施日期', type: 'date' },
-  { name: 'improvement', label: '長期措施（改善措施）', type: 'long' },
+// 短期對策＝緊急措施、長期對策＝長期措施（改善措施）
+const SHORT_TERM: FieldDef[] = [
+  { name: 'emergencyMeasure', label: '對策內容', type: 'long' },
+  { name: 'emergencyMeasureAt', label: '執行日期', type: 'date' },
+]
+const LONG_TERM: FieldDef[] = [
+  { name: 'improvement', label: '對策內容', type: 'long' },
   { name: 'improvementEffectiveAt', label: '改善生效日期', type: 'date' },
 ]
-const METHODS = [
-  { side: '失效後（不良發生時）', small: 'smallYMethodAfter', big: 'bigYMethodAfter' },
-  { side: '改善後', small: 'smallYMethodImproved', big: 'bigYMethodImproved' },
-] as const
-
 function kpovLabel(k: Kpov) {
   return `${k.station} · ${k.name} · ${k.kpovNo}${k.equipmentCode ? ` × ${k.equipmentCode}` : ''}`
 }
@@ -127,9 +127,21 @@ function KpovPicker({
   )
 }
 
+const MEASURE_NAMES = new Set([...SHORT_TERM, ...LONG_TERM].map((f) => f.name))
+const EMPTY_8D = toForm(null)
+type Staged = { key: string; slot: MeasurePhotoSlot; file: File; url: string }
+/** 維修的等級計算欄位 ← 表格裡選的偵測方式 */
+const LEVEL_METHODS: Record<string, string> = {
+  smallYMethodAfter: 'small_y_method_before',
+  bigYMethodAfter: 'big_y_method_before',
+  smallYMethodImproved: 'small_y_method_after',
+  bigYMethodImproved: 'big_y_method_after',
+}
+
 /**
- * 在系統上新增一筆維修或客訴（v2.38，spec §43）。必填最少，其他選填；8D 存檔後再填。
- * 維修的偵測方式和 Excel 修護報表同一套，兩個都填才會產生等級事件。
+ * 在系統上新增一筆維修或客訴（v2.38，spec §43；v2.42 改全螢幕，spec §47）。
+ * 基本資料、對策與 8D 盤查表在同一頁填、一次儲存；必填最少，其他可之後到明細補。
+ * 盤查表的偵測方式選偵測方式字典的項目，分數與品質管控力自動帶出；維修同時用它計算等級。
  */
 export function RecordCreateForm({
   kind,
@@ -139,18 +151,29 @@ export function RecordCreateForm({
 }: {
   kind: RecordKind
   onClose: () => void
-  onCreated: (id: number) => void
+  /** failedPhotos：紀錄已存、但沒有傳成功的照片張數 */
+  onCreated: (id: number, failedPhotos: number) => void
   onOpenExisting: (id: number) => void
 }) {
   const [options, setOptions] = useState<RecordFormOptions | null>(null)
   const [form, setForm] = useState<Form>((): Form =>
     kind === 'repair' ? { testedAt: nowLocal() } : { complainedAt: today() },
   )
+  const [eightD, setEightD] = useState<Form>(EMPTY_8D)
   const [kpov, setKpov] = useState<Kpov | null>(null)
+  const [dirty, setDirty] = useState(false)
+  const [touched8D, setTouched8D] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [message, setMessage] = useState<string | null>(null)
   const [existingId, setExistingId] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
+  // 照片先留在畫面上，紀錄存檔拿到 id 後再上傳
+  const [photos, setPhotos] = useState<Staged[]>([])
+  const photosRef = useRef(photos)
+  useEffect(() => {
+    photosRef.current = photos
+  }, [photos])
+  useEffect(() => () => photosRef.current.forEach((p) => URL.revokeObjectURL(p.url)), [])
   const title = kind === 'repair' ? '新增維修紀錄' : '新增客訴'
 
   useEffect(() => {
@@ -160,16 +183,9 @@ export function RecordCreateForm({
       .catch((err) => setMessage(err instanceof Error ? err.message : '載入失敗'))
   }, [])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-
   // 改了欄位就清掉那一欄的錯誤和上方訊息，避免已補上的欄位還顯示「請填…」
   const clearError = (name: string) => {
+    setDirty(true)
     setErrors(({ [name]: _gone, ...rest }) => rest)
     setMessage(null)
     setExistingId(null)
@@ -180,28 +196,51 @@ export function RecordCreateForm({
   }
   const chooseKpov = (k: Kpov | null) => {
     setKpov(k)
+    // 製程單元、產品 KPOV 跟著選的 KPOV 帶出，仍可改
+    setEightD((f) => ({ ...f, process_unit: k?.processUnit ?? '', product_kpov: k?.name ?? '', product_kpov_after: k?.name ?? '' }))
     clearError('kpov')
   }
-  const score = (name: string) => {
-    const method = form[name]
-    const found = options?.methods.find((m) => m.name === method)
-    return found ? String(found.score) : ''
+  const cell: EightDCell = {
+    value: (name) => eightD[name] ?? '',
+    error: (name) => errors[`eightD.${name}`],
+    set: (values) => {
+      setEightD((f) => ({ ...f, ...values }))
+      setTouched8D(true)
+      Object.keys(values).forEach((name) => clearError(`eightD.${name}`))
+    },
+    methods: options?.methods ?? [],
   }
+  const levelAfter = computeLevel(eightD.small_y_score_after, eightD.big_y_score_after)
 
   const submit = async () => {
     setSaving(true)
     setMessage(null)
     setExistingId(null)
-    const body: Form = { ...form, kpovNo: kpov?.kpovNo ?? '', equipmentCode: kpov?.equipmentCode ?? '' }
-    if (kind === 'repair') body.testedAt = localInputToIso(form.testedAt ?? '') ?? form.testedAt ?? ''
+    const body: Record<string, string | Form> = { ...form, kpovNo: kpov?.kpovNo ?? '', equipmentCode: kpov?.equipmentCode ?? '' }
+    if (kind === 'repair') {
+      body.testedAt = localInputToIso(form.testedAt ?? '') ?? form.testedAt ?? ''
+      for (const [target, source] of Object.entries(LEVEL_METHODS)) body[target] = eightD[source]
+    }
+    // 只有自動帶出的欄位、沒有真的填 8D 時不送
+    if (touched8D) body.eightD = eightD
     try {
-      const res = await api.createRecord(kind, body)
-      onCreated(res.id)
+      const { id } = await api.createRecord(kind, body)
+      // 紀錄已經存了：照片失敗不擋，改由清單提示去補傳，避免再按一次變成重複新增
+      let failed = 0
+      for (const p of photos) {
+        try {
+          await api.uploadMeasurePhoto(kind, id, p.slot, p.file)
+        } catch {
+          failed += 1
+        }
+      }
+      onCreated(id, failed)
     } catch (err) {
       if (err instanceof RecordFormError) {
         setErrors(err.errors)
-        setMessage(err.message)
+        setMessage(Object.keys(err.errors).length ? '有欄位需要填寫或修正，請看標紅的欄位' : err.message)
         setExistingId(err.existingId)
+        scrollToFirstError()
       } else {
         setMessage(err instanceof Error ? err.message : '新增失敗')
       }
@@ -216,7 +255,7 @@ export function RecordCreateForm({
     const value = form[f.name] ?? ''
     const control =
       f.type === 'long' ? (
-        <textarea id={id} rows={2} value={value} onChange={(e) => set(f.name, e.target.value)} className={cls} />
+        <textarea id={id} rows={3} value={value} onChange={(e) => set(f.name, e.target.value)} className={cls} />
       ) : (
         <input
           id={id}
@@ -227,146 +266,127 @@ export function RecordCreateForm({
         />
       )
     return (
-      <div key={f.name} className={`min-w-0 ${f.type === 'long' ? 'sm:col-span-2' : ''}`}>
-        <label htmlFor={id} className="mb-0.5 block text-xs text-slate-500">
+      <div key={f.name} data-invalid={!!error} className={`min-w-0 ${f.type === 'long' && !MEASURE_NAMES.has(f.name) ? 'sm:col-span-2' : ''}`}>
+        <label htmlFor={id} className="mb-0.5 block text-sm text-slate-600">
           {f.label}
           {f.required && <span className="ml-0.5 text-red-600">*</span>}
         </label>
         {control}
-        {f.hint && !error && <p className="mt-0.5 text-[11px] text-slate-400">{f.hint}</p>}
+        {f.hint && !error && <p className="mt-0.5 text-xs text-slate-500">{f.hint}</p>}
         {error && <p className="mt-0.5 text-xs text-red-600">{error}</p>}
       </div>
     )
   }
-
-  const section = (heading: string, body: React.ReactNode, note?: React.ReactNode) => (
-    <section className="rounded-md border border-slate-200 bg-white p-3">
-      <h4 className="mb-2 text-xs font-semibold text-[#1F5C7A]">{heading}</h4>
-      {note}
-      {body}
-    </section>
+  const long8D = (name: string, label: string) => (
+    <div className="min-w-0">
+      <label htmlFor={`eightd-${name}`} className="mb-0.5 block text-sm text-slate-600">
+        {label}
+      </label>
+      <textarea
+        id={`eightd-${name}`}
+        rows={3}
+        value={cell.value(name)}
+        onChange={(e) => cell.set({ [name]: e.target.value })}
+        className={`${INPUT} border-slate-300 bg-white`}
+      />
+    </div>
+  )
+  const measure = (label: string, slot: MeasurePhotoSlot, fields: FieldDef[], extra?: React.ReactNode) => (
+    <div className="grid gap-3 p-4 md:grid-cols-[minmax(0,1fr)_12rem]">
+      {fields.map(field)}
+      {extra}
+      <div className="md:col-span-2">
+        <MeasurePhotos
+          label={label}
+          photos={photos.filter((p) => p.slot === slot)}
+          onAdd={(files) => {
+            setPhotos((list) => [
+              ...list,
+              ...files.map((file) => ({ key: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, slot, file, url: URL.createObjectURL(file) })),
+            ])
+            setDirty(true)
+          }}
+          onRemove={(key) => {
+            const gone = photos.find((p) => p.key === key)
+            if (gone) URL.revokeObjectURL(gone.url)
+            setPhotos((list) => list.filter((p) => p.key !== key))
+          }}
+        />
+      </div>
+    </div>
   )
 
   return (
-    <aside
-      className="fixed inset-y-0 right-0 z-50 flex w-full max-w-2xl flex-col border-l border-slate-200 bg-slate-50 shadow-2xl"
-      role="dialog"
-      aria-label={title}
-    >
-      <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4">
-        <div>
-          <h2 className="text-lg font-semibold text-slate-800">{title}</h2>
-          <p className="text-xs text-slate-500">
-            <span className="text-red-600">*</span> 為必填；存檔後可接著填 8D，也可以之後再補。
-          </p>
-        </div>
-        <button onClick={onClose} className="text-slate-400 hover:text-slate-700" aria-label="關閉">
-          ✕
-        </button>
-      </div>
-
-      <div className="flex-1 space-y-3 overflow-y-auto p-5">
-        {!options && !message && <p className="text-sm text-slate-400">載入中…</p>}
-        {options && (
+    <FullScreenForm
+      title={title}
+      subtitle="標 * 為必填，其他可以存檔後再補"
+      dirty={dirty}
+      saving={saving}
+      canSave={options !== null}
+      message={
+        message && (
           <>
-            {section(
-              'KPOV × 設備',
-              <div>
-                <p className="mb-1 text-xs text-slate-500">
-                  KPOV<span className="ml-0.5 text-red-600">*</span>（這條線的 KPOV 清單）
-                </p>
-                <KpovPicker kpovs={options.kpovs} value={kpov} onChange={chooseKpov} error={errors.kpov} />
-              </div>,
+            {message}
+            {existingId !== null && (
+              <button type="button" onClick={() => onOpenExisting(existingId)} className="ml-2 text-[#0086DB] underline">
+                打開那一筆
+              </button>
             )}
-            {section(
-              '基本資料',
-              <div className="grid gap-x-3 gap-y-2 sm:grid-cols-2">
-                {(kind === 'repair' ? REPAIR_BASIC : COMPLAINT_BASIC).map(field)}
-              </div>,
-            )}
-            {kind === 'repair' &&
-              section(
-                '偵測方式（等級計算用）',
-                <div className="space-y-3">
-                  {METHODS.map((m) => {
-                    const level = computeLevel(score(m.small), score(m.big))
-                    return (
-                      <div key={m.side}>
-                        <p className="mb-1 flex items-center gap-2 text-xs text-slate-600">
-                          {m.side}
-                          <span className="flex items-center gap-1 text-slate-500">
-                            Level <LevelChip level={level} />
-                            <span className="text-[11px] text-slate-400">（自動算）</span>
-                          </span>
-                        </p>
-                        <div className="grid gap-x-3 gap-y-2 sm:grid-cols-2">
-                          {(
-                            [
-                              [m.small, '小y偵測方式'],
-                              [m.big, '大Y偵測方式'],
-                            ] as const
-                          ).map(([name, label]) => (
-                            <div key={name} className="min-w-0">
-                              <label htmlFor={`rc-${name}`} className="mb-0.5 block text-xs text-slate-500">
-                                {label}
-                              </label>
-                              <select
-                                id={`rc-${name}`}
-                                value={form[name] ?? ''}
-                                onChange={(e) => set(name, e.target.value)}
-                                className={`${INPUT} ${errors[name] ? 'border-red-400 bg-red-50' : 'border-slate-300 bg-white'}`}
-                              >
-                                <option value="">（不填）</option>
-                                {options.methods.map((o) => (
-                                  <option key={o.name} value={o.name}>
-                                    {o.score} 分 · {o.name}
-                                  </option>
-                                ))}
-                              </select>
-                              {errors[name] && <p className="mt-0.5 text-xs text-red-600">{errors[name]}</p>}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>,
-                <p className="mb-2 rounded-md bg-slate-50 px-2 py-1.5 text-[11px] leading-relaxed text-slate-500">
-                  和修護報表同一套：失效後的小y、大Y 都填，這筆維修才會在測試時間改變這個 KPOV 的等級；改善後的兩個也填、並填下方的「改善生效日期」，才會產生改善。沒填就不影響等級。
-                </p>,
-              )}
-            {section('措施', <div className="grid gap-x-3 gap-y-2 sm:grid-cols-2">{MEASURES.map(field)}</div>)}
           </>
-        )}
-
-        <div className="sticky -bottom-5 -mx-5 flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 pb-5 pt-3">
-          {message && (
-            <p className="mr-auto text-sm text-red-600" role="alert">
-              {message}
-              {existingId !== null && (
-                <button type="button" onClick={() => onOpenExisting(existingId)} className="ml-2 text-[#0086DB] underline">
-                  打開那一筆
-                </button>
-              )}
-            </p>
+        )
+      }
+      onClose={onClose}
+      onSave={() => void submit()}
+    >
+          {!options && !message && <p className="text-sm text-slate-500">載入中…</p>}
+          {options && (
+            <>
+              <Card title="基本資料">
+                <div className="space-y-3 p-4">
+                  <div data-invalid={!!errors.kpov}>
+                    <label htmlFor="rc-kpov" className="mb-0.5 block text-sm text-slate-600">
+                      KPOV × 設備<span className="ml-0.5 text-red-600">*</span>
+                    </label>
+                    <KpovPicker kpovs={options.kpovs} value={kpov} onChange={chooseKpov} error={errors.kpov} />
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {(kind === 'repair' ? REPAIR_BASIC : COMPLAINT_BASIC).map(field)}
+                  </div>
+                </div>
+              </Card>
+              <Card title="原因分析">
+                <div className="grid gap-3 p-4 md:grid-cols-2">
+                  {long8D('cause_occur', '發生原因')}
+                  {long8D('cause_escape', '流出原因')}
+                </div>
+              </Card>
+              <Card title="短期對策" note="即緊急措施">
+                {measure('短期對策', 'short', SHORT_TERM)}
+              </Card>
+              <Card title="長期對策" note="即改善措施">
+                {measure(
+                  '長期對策',
+                  'long',
+                  LONG_TERM,
+                  kind === 'repair' && levelAfter !== null && !form.improvementEffectiveAt ? (
+                    <p className="text-sm text-amber-800 md:col-span-2">改善後的偵測方式已選，還要填「改善生效日期」，等級才會更新成改善後的 Level。</p>
+                  ) : undefined,
+                )}
+              </Card>
+              <Card
+                title={`${kind === 'repair' ? '製程' : '客訴'}分析--品質管控力現狀盤查`}
+                note={kind === 'repair' ? 'Y、y 的偵測方式都選，這筆維修才會改變 KPOV 的等級' : undefined}
+              >
+                <InspectionTable side="before" cell={cell} />
+              </Card>
+              <Card title="改善對策">
+                <CountermeasureTable cell={cell} />
+              </Card>
+              <Card title="改善後--品質管控力盤查">
+                <InspectionTable side="after" cell={cell} />
+              </Card>
+            </>
           )}
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100"
-          >
-            取消
-          </button>
-          <button
-            type="button"
-            onClick={() => void submit()}
-            disabled={saving || !options}
-            className="rounded-md bg-[#0086DB] px-4 py-1.5 text-sm font-semibold text-white hover:bg-[#0072BB] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {saving ? '儲存中…' : '儲存並填 8D'}
-          </button>
-        </div>
-      </div>
-    </aside>
+    </FullScreenForm>
   )
 }

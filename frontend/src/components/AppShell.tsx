@@ -1,12 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 
 import { api } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { usePresence } from '../hooks/usePresence'
 import { DatasetSelect, UserMenu } from './SessionControls'
 
-import { MODULES, accessOf, moduleOf, pagesFor, type ModulePage } from '../modules'
+import { accessOf, moduleOf, pagesFor, type ModulePage } from '../modules'
 
 function isActive(pathname: string, to: string) {
   return pathname === to || pathname.startsWith(to + '/')
@@ -52,48 +52,16 @@ export function useAgentEnabled(active = true) {
   return enabled
 }
 
-/** 側邊欄（v2.39）：只列目前模塊的頁面；上方「‹ 模塊頁」與切換模塊 */
+/** 側邊欄（v2.39）：只列目前模塊的頁面；換模塊點上方平台名稱回模塊頁 */
 function SideNav() {
   const { pathname } = useLocation()
-  const navigate = useNavigate()
   const { user } = useAuth()
   const role = user?.role
-  const agent = useAgentEnabled(role === 'super_admin')
   const current = moduleOf(pathname)
-  const switchable = MODULES.filter(
-    (m) => !m.comingSoon && accessOf(m.id, role) !== 'none' && pagesFor(m, role).length > 0 && (m.id !== 'ai' || agent),
-  )
   const pages = current ? pagesFor(current, role) : []
   const readOnly = current ? accessOf(current.id, role) === 'read' : false
   return (
     <nav aria-label="主要導覽" className="space-y-3 px-3 py-4">
-      <Link
-        to="/home"
-        className="flex items-center gap-1 rounded-md px-2.5 py-1.5 text-sm font-medium text-[#0086DB] hover:bg-sky-50"
-      >
-        <span aria-hidden>‹</span> 模塊頁
-      </Link>
-      {switchable.length > 1 && (
-        <label className="block px-2.5">
-          <span className="mb-1 block text-xs text-slate-400">切換模塊</span>
-          <select
-            value={current?.id ?? ''}
-            onChange={(e) => {
-              const mod = MODULES.find((m) => m.id === e.target.value)
-              const first = mod && pagesFor(mod, role)[0]
-              if (first) navigate(first.to)
-            }}
-            className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-700"
-          >
-            {!current && <option value="">—</option>}
-            {switchable.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
       {current && (
         <div>
           <div className="px-2.5 pb-1.5">

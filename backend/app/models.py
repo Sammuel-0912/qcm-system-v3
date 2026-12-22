@@ -1041,6 +1041,31 @@ class EightDEdit(Base):
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class MeasurePhoto(Base):
+    """v2.42：維修／客訴的短期、長期對策照片（spec §47），每一種最多 6 張。
+
+    和 EightDEdit 一樣以（資料集, 種類, record_key）認同一筆紀錄，重新匯入 Excel 不會洗掉。
+    """
+
+    __tablename__ = "measure_photo"
+    __table_args__ = (
+        Index("ix_measure_photo_record", "dataset", "kind", "record_key"),
+        CheckConstraint("kind IN ('repair','complaint')", name="ck_measure_photo_kind"),
+        CheckConstraint("slot IN ('short','long')", name="ck_measure_photo_slot"),
+    )
+
+    id: Mapped[int] = _pk()
+    dataset: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    record_key: Mapped[str] = mapped_column(Text, nullable=False)
+    slot: Mapped[str] = mapped_column(String(8), nullable=False)
+    photo_url: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    uploaded_by: Mapped[str] = mapped_column(Text, nullable=False)
+    uploaded_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: dt.datetime.now(dt.timezone.utc)
+    )
+
+
 class EightDEditLog(Base):
     """v2.37：8D 修改紀錄；每次儲存或還原一列，changes 為 [{field, old, new}]。"""
 
