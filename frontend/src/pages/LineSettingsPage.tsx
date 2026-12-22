@@ -256,7 +256,7 @@ export default function LineSettingsPage() {
 
               <h3 className="mt-6 text-base font-semibold text-slate-800">站別顯示</h3>
               <p className="mt-1 text-sm text-slate-500">
-                站別清單來自這條線的 KPOV 庫。現場名稱留白就顯示 KPOV 庫的站名；順序影響站別 Level 分佈、客訴／製程柱狀圖與站別風險地圖。
+                站別清單來自這條線的 KPOV 庫。現場名稱留白就顯示 KPOV 庫的站名；順序影響總覽的站別風險地圖。
               </p>
               {stations.length === 0 ? (
                 <p className="py-6 text-center text-sm text-slate-400">這條線的 KPOV 庫還沒有站別</p>

@@ -24,7 +24,9 @@ import datetime as dt
 from ..models import CheckCountImport, CheckPhotoInspection, FactCheckItem
 from .check_monitor import (
     SITE_TZ,
+    SLOT_CURRENT,
     SLOT_MISSED,
+    SLOT_UPCOMING,
     _slots,
     current_shift,
     due_this_shift,
@@ -140,6 +142,7 @@ def _trend(
 
     per_item: dict[tuple, dict[str, int]] = {}
     series = []
+    due = 0  # 已到點檢時間的格數（不含進行中尚未點、未到的時段）
     for offset in range(days):
         day = first_day + dt.timedelta(days=offset)
         missed = expected = 0
@@ -157,6 +160,7 @@ def _trend(
                 key = item_key(item.equipment_code, item.kpov_no, item.check_content)
                 slots = _slots(by_item.get(key, []), shift, interval, now)
                 expected += len(slots)
+                due += sum(1 for s in slots if s["state"] not in (SLOT_CURRENT, SLOT_UPCOMING))
                 item_missed = sum(1 for s in slots if s["state"] == SLOT_MISSED)
                 missed += item_missed
                 if item_missed:
@@ -229,6 +233,7 @@ def _trend(
             "ok": total - warn,
             "warn": warn,
             "missed": sum(row["missed"] for row in series),
+            "due": due,
             "imported": imported_in_range,
         },
     }

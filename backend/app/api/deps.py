@@ -59,13 +59,6 @@ def require_admin(user: User = Depends(current_user)) -> User:
     return user
 
 
-def require_exec(user: User = Depends(current_user)) -> User:
-    """管理層看板：最高權限管理者與管理層。"""
-    if user.role not in A.ALL_PLANT_ROLES:
-        raise HTTPException(status_code=403, detail="需要管理層權限")
-    return user
-
-
 def require_super(user: User = Depends(current_user)) -> User:
     if user.role != A.ROLE_SUPER:
         raise HTTPException(status_code=403, detail="需要最高權限管理者")

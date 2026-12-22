@@ -50,10 +50,14 @@ FEATURES: list[tuple[str, str, str]] = [
     ),
     (
         "process_chart",
-        "總覽・製程柱狀圖（維修）",
+        "總覽・製程件數與站別風險地圖（維修）",
         "修護報表：測試時間、設備ID、KPOV 编号、偵測方式",
     ),
-    ("complaint_chart", "總覽・客訴柱狀圖", "客訴報表：序號、日期、設備ID、改善前品質管控力"),
+    (
+        "complaint_chart",
+        "總覽・客訴筆數與站別風險地圖",
+        "客訴報表：序號、日期、設備ID、改善前品質管控力",
+    ),
     ("pcn", "PCN／ECN 等級變化", "PCN 紀錄：切入時間、設備ID、KPOV 编号、切入後偵測度"),
     ("check", "點檢監控", "高風險項點檢：KPOV 编号、設備ID、點檢內容、點檢頻率"),
     ("kpiv", "點檢看板・設備參數管理等級", "KPIV 參數管理：線別、站別、設備編號、風險等級"),
@@ -614,7 +618,7 @@ def _check_repairs(sheet, kpov: _Kpov, issues: _Issues, now: dt.datetime) -> dic
             name,
             "維修的 KPOV × 設備在 KPOV 庫找不到",
             where=_rows_text([r for rs in unmatched.values() for r in rs]),
-            detail="對不到的組合算不出 Level，柱狀圖也畫不進去。" + _dropped_note(dropped),
+            detail="對不到的組合算不出 Level，也不會算進氣泡圖的件數。" + _dropped_note(dropped),
             fix="修正修護報表的 KPOV 编号／設備ID，或在「KPOV-by 站」補上這個組合",
             features=("history", "process_chart"),
             items=items,
@@ -625,7 +629,7 @@ def _check_repairs(sheet, kpov: _Kpov, issues: _Issues, now: dt.datetime) -> dic
             name,
             "測試時間空白或格式讀不到",
             where=_rows_text(no_time + [r for r, _ in bad_time]),
-            detail="測試時間是製程柱狀圖與等級惡化的發生時間，空白的列不會畫進柱狀圖",
+            detail="測試時間是製程件數與等級惡化的發生時間，空白的列不會算進總覽的製程件數",
             fix=f"「測試時間」（{_col(idx, 'tested_at')} 欄）填日期時間，例：2026/11/20 14:36",
             features=("process_chart", "history"),
             items=[f"第 {r} 列：「{v}」" for r, v in bad_time],
@@ -662,10 +666,10 @@ def _check_repairs(sheet, kpov: _Kpov, issues: _Issues, now: dt.datetime) -> dic
                 name,
                 f"近 {RECENT_REPAIR_DAYS} 天沒有維修紀錄",
                 detail=(
-                    f"總覽預設看「月」（近 {RECENT_REPAIR_DAYS} 天），這份檔案最新的維修是 "
-                    f"{latest:%Y-%m-%d}，所以製程柱狀圖是空的；本週優先處理清單也不會因維修加分"
+                    f"這份檔案最新的維修是 {latest:%Y-%m-%d}，總覽切到「月」時製程件數會是 0；"
+                    "本週優先處理清單也不會因維修加分"
                 ),
-                fix="資料本身沒有錯；在總覽把期間切到「年」就看得到",
+                fix="資料本身沒有錯，不用修改；總覽預設看「年」",
                 features=("process_chart",),
             )
     return info
@@ -825,21 +829,21 @@ def _check_complaints(complaints: list[dict], kpov: _Kpov, issues: _Issues, now)
             [c for c in complaints if not c["at"]],
             ERROR,
             "客訴日期空白或格式讀不到",
-            "沒有日期就不會出現在任何期間的客訴柱狀圖",
+            "沒有日期就不會算進任何期間的客訴筆數",
             "「日期」（E 欄）填日期，例：2026/5/10",
         ),
         (
             [c for c in complaints if not c["equipment"]],
             WARN,
             "客訴沒有設備ID",
-            "客訴柱狀圖無法歸到站別",
+            "站別風險地圖無法歸到站別",
             "「設備ID」（AY 欄）填設備代碼",
         ),
         (
             [c for c in complaints if c["level"] is None],
             WARN,
             "改善前品質管控力空白",
-            "客訴柱狀圖依改善前 Level 上色，空白就算不出 Level",
+            "客訴案件管理會看不到這筆客訴改善前的 Level",
             "「品質管控力」（P 欄）填 Level 0–3",
         ),
         (
@@ -875,10 +879,10 @@ def _check_complaints(complaints: list[dict], kpov: _Kpov, issues: _Issues, now)
                 name,
                 "近 30 天沒有客訴",
                 detail=(
-                    f"最新一筆客訴是 {latest:%Y-%m-%d}，總覽預設看「月」所以客訴柱狀圖是空的"
+                    f"最新一筆客訴是 {latest:%Y-%m-%d}，總覽切到「月」時客訴筆數會是 0"
                     + ("" if within_90 else "；超過 90 天，本週優先處理清單也不會因客訴加分")
                 ),
-                fix="資料本身沒有錯；在總覽把期間切到「年」就看得到",
+                fix="資料本身沒有錯，不用修改；總覽預設看「年」",
                 features=("complaint_chart",),
             )
 

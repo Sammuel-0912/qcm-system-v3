@@ -77,9 +77,6 @@ DATABASE_URL = _validate(_normalize(_raw_url))
 # 偵測度切點：<= DETECTION_THRESHOLD 為「偵測能力高」（spec.md §2.1）
 DETECTION_THRESHOLD = 5
 
-# 管理層看板（v2.39，spec §44）：風險佔比（Level 2+3 ÷ 已評等級的 KPOV）的目標值
-EXEC_RISK_TARGET = 0.20
-
 
 # ---------------------------------------------------------------------------
 # AR 設備點檢（ar-integration-spec.md §5 / D-04）

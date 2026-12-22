@@ -18,11 +18,20 @@ SITE_TZ = dt.timezone(dt.timedelta(hours=SITE_UTC_OFFSET_HOURS))
 DUE_PLANNED = "planned"  # 尚未完成、還沒到期
 DUE_ONTIME = "ontime"  # 已準時完成（不放進圓餅）
 DUE_OVERDUE = "overdue"
+DUE_OVERDUE_OPEN = "overdue_open"  # 逾期且還沒完成（v2.41，模塊頁「今日需要關注」）
 # 逾期天數分組：1–6 天、7–14 天、15 天以上
 BUCKET_LT7 = "lt7"
 BUCKET_7_14 = "d7_14"
 BUCKET_GT14 = "gt14"
-DUE_FILTERS = (DUE_PLANNED, DUE_ONTIME, DUE_OVERDUE, BUCKET_LT7, BUCKET_7_14, BUCKET_GT14)
+DUE_FILTERS = (
+    DUE_PLANNED,
+    DUE_ONTIME,
+    DUE_OVERDUE,
+    DUE_OVERDUE_OPEN,
+    BUCKET_LT7,
+    BUCKET_7_14,
+    BUCKET_GT14,
+)
 
 
 def site_date(value: dt.datetime | None) -> dt.date | None:
@@ -73,6 +82,8 @@ def due_matches(due: dict | None, wanted: str | None) -> bool:
         return True
     if due is None:
         return False
+    if wanted == DUE_OVERDUE_OPEN:
+        return due["status"] == DUE_OVERDUE and due["doneAt"] is None
     if wanted in (DUE_PLANNED, DUE_ONTIME, DUE_OVERDUE):
         return due["status"] == wanted
     return due["bucket"] == wanted

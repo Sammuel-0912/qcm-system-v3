@@ -13,7 +13,7 @@ export const EMPTY_FILTER: ListFilter = {
 }
 
 // 圓餅的四塊：未到期用藍、逾期依天數由淺到深的紅
-const SLICES: { key: Exclude<DueKey, 'overdue' | 'ontime'>; label: string; color: string }[] = [
+const SLICES: { key: Exclude<DueKey, 'overdue' | 'overdue_open' | 'ontime'>; label: string; color: string }[] = [
   { key: 'planned', label: '預計完成（未到期）', color: '#38bdf8' },
   { key: 'lt7', label: '逾期 7 天內', color: '#fca5a5' },
   { key: 'd7_14', label: '逾期 7–14 天', color: '#f87171' },
@@ -24,6 +24,7 @@ export const DUE_LABELS: Record<DueKey, string> = {
   planned: '預計完成（未到期）',
   ontime: '已完成（準時）',
   overdue: '全部逾期',
+  overdue_open: '逾期且未完成',
   lt7: '逾期 7 天內',
   d7_14: '逾期 7–14 天',
   gt14: '逾期 14 天以上',
@@ -114,7 +115,7 @@ function DuePieCard({
             const sweep = (stats[s.key] / total) * Math.PI * 2
             const start = angle
             angle += sweep
-            const dim = selected && selected !== s.key && !(selected === 'overdue' && s.key !== 'planned')
+            const dim = selected && selected !== s.key && !((selected === 'overdue' || selected === 'overdue_open') && s.key !== 'planned')
             const props = {
               fill: 'none',
               stroke: s.color,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 
 import { api, type PhotoInspection, type PhotoInspectionStat } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
@@ -134,7 +134,9 @@ export default function ArDashboardPage() {
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
   // 點檢結果篩選（v2.17）：全部／正常／異常
-  const [status, setStatus] = useState<'' | 'ok' | 'warn'>('')
+  // 從模塊頁「點檢異常」點進來時先篩出異常（v2.41）
+  const [params] = useSearchParams()
+  const [status, setStatus] = useState<'' | 'ok' | 'warn'>(params.get('status') === 'warn' ? 'warn' : '')
   // 星期日休息：預設不算（趨勢圖與站別卡片共用）
   const [excludeOffDays, setExcludeOffDays] = useState(true)
 

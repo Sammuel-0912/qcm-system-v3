@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
-import { api, type BroadcastAlert, type BroadcastResponse, type ChangeWindow } from '../api/client'
+import { api, type ChangeWindow, type OverviewAlert, type OverviewBroadcast } from '../api/client'
 import { LevelChange } from './LevelChip'
 
 // 點檢次數每分鐘更新一次（拍照點檢是在別的裝置上做的）
@@ -8,21 +8,22 @@ const REFRESH_MS = 60_000
 // 跑馬燈速度（px／秒）：內容越多一圈越久，速度不變
 const SPEED = 60
 
-const KINDS: Record<BroadcastAlert['kind'], { label: string; chip: string; order: number }> = {
+const KINDS: Record<OverviewAlert['kind'], { label: string; chip: string; order: number }> = {
   escalatedL3: { label: '升到 Level 3', chip: 'bg-red-600 text-white', order: 0 },
   level3New: { label: '新增 Level 3', chip: 'bg-red-100 text-red-800 ring-1 ring-red-200', order: 1 },
   warn: { label: '點檢異常', chip: 'bg-amber-100 text-amber-800 ring-1 ring-amber-200', order: 2 },
   missed: { label: '漏點檢', chip: 'bg-violet-100 text-violet-800 ring-1 ring-violet-200', order: 3 },
 }
 
-function AlertItem({ alert, shiftName, windowHint }: { alert: BroadcastAlert; shiftName: string; windowHint: string }) {
+function AlertItem({ alert, windowHint, showLine }: { alert: OverviewAlert; windowHint: string; showLine: boolean }) {
   const kind = KINDS[alert.kind]
-  const scope = alert.kind === 'missed' || alert.kind === 'warn' ? shiftName : windowHint
+  const scope = alert.kind === 'missed' || alert.kind === 'warn' ? alert.shift : windowHint
   return (
     <span className="inline-flex items-center gap-2 whitespace-nowrap text-sm text-slate-700">
       <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${kind.chip}`}>
         {kind.label}・{scope}
       </span>
+      {showLine && <span className="font-mono text-xs text-slate-500">{alert.dataset}</span>}
       <span className="font-medium text-slate-800">{alert.station}</span>
       {alert.text && <span className="text-slate-600">{alert.text}</span>}
       {alert.kind === 'escalatedL3' && <LevelChange before={alert.levelBefore ?? null} after={3} />}
@@ -80,25 +81,32 @@ function Marquee({ contentKey, children }: { contentKey: string; children: React
 }
 
 /**
- * 總覽頁頂端的廣播（spec §16）：整條線、不吃篩選器，Level 相關跟期間連動。
+ * 總覽頁頂端的廣播（spec §16）：跟著總覽的範圍（v2.40：CNE／廠區／產品廠會合併多條線並標出線別），
+ * Level 相關跟期間連動。
  * v2.7 起改為跑馬燈，只列需要關注的項目：升到 Level 3、新增 Level 3、當班點檢異常、當班漏點檢。
  */
 export function BroadcastBar({
+  path,
   window,
   windowHint,
+  showLine,
   reloadKey,
 }: {
+  /** 廠區/產品廠/線別；空字串為 CNE */
+  path: string
   window: ChangeWindow
   windowHint: string
+  /** 範圍不只一條線時，每則標出線別 */
+  showLine: boolean
   reloadKey: number
 }) {
-  const [data, setData] = useState<BroadcastResponse | null>(null)
+  const [data, setData] = useState<OverviewBroadcast | null>(null)
 
   useEffect(() => {
     let alive = true
     const load = () =>
       api
-        .broadcast(window)
+        .overviewBroadcast(path, window)
         .then((d) => alive && setData(d))
         .catch(() => alive && setData(null))
     void load()
@@ -107,12 +115,11 @@ export function BroadcastBar({
       alive = false
       clearInterval(timer)
     }
-  }, [window, reloadKey])
+  }, [path, window, reloadKey])
 
   if (!data) return null
   const alerts = [...data.alerts].sort((a, b) => KINDS[a.kind].order - KINDS[b.kind].order)
-  const shiftName = data.inspection.shift.name
-  const contentKey = JSON.stringify(alerts) + shiftName + windowHint
+  const contentKey = JSON.stringify(alerts) + windowHint
 
   return (
     <section aria-label="廣播" className="flex items-center gap-3 overflow-hidden rounded-lg border border-slate-200 bg-white px-3 py-2.5">
@@ -128,12 +135,12 @@ export function BroadcastBar({
       </div>
       {alerts.length === 0 ? (
         <p className="min-w-0 truncate text-sm text-emerald-700">
-          目前沒有需要關注的項目（{data.inspection.shift.label}無漏點檢與異常、{windowHint}無新增 Level 3）
+          目前沒有需要關注的項目（{data.shiftLabel}無漏點檢與異常、{windowHint}無新增 Level 3）
         </p>
       ) : (
         <Marquee contentKey={contentKey}>
           {alerts.map((a) => (
-            <AlertItem key={`${a.kind}:${a.equipmentCode}:${a.kpovNo}:${a.text}`} alert={a} shiftName={shiftName} windowHint={windowHint} />
+            <AlertItem key={`${a.dataset}:${a.kind}:${a.equipmentCode}:${a.kpovNo}:${a.text}`} alert={a} windowHint={windowHint} showLine={showLine} />
           ))}
         </Marquee>
       )}

@@ -82,6 +82,8 @@ def test_kpiv_device_counts_take_highest_grade(su, tmp_path):
         "grades": {"1": 0, "2": 1, "3": 1, "4": 0, "5": 1},
         "ungraded": 1,
     }
+    # 模塊頁：4、5 級設備台數（v2.41）
+    assert su.get("/api/v1/modules/kpis").json()["highGradeDevices"] == 1
     # COATING／Coating 合併成一個 SPU 選項
     spus = {o["label"]: o["count"] for o in body["options"]["spus"]}
     assert spus == {"COATING": 2, "测试": 1, "鎖螺絲": 2}
