@@ -135,10 +135,19 @@ function writePinned(pinned: boolean) {
   }
 }
 
+/** 平台名稱，點了回模塊頁 */
+export function PlatformLink({ className = '' }: { className?: string }) {
+  return (
+    <Link to="/home" title="回模塊頁" className={`font-bold text-slate-900 transition hover:text-[#0086DB] ${className}`}>
+      {PLATFORM_NAME}
+    </Link>
+  )
+}
+
 function SidebarTitle() {
   return (
-    <div className="whitespace-nowrap border-b border-slate-100 px-4 py-4 text-lg font-semibold text-slate-1200">
-      {PLATFORM_NAME}
+    <div className="whitespace-nowrap border-b border-slate-100 px-4 py-4">
+      <PlatformLink className="text-xl" />
     </div>
   )
 }
@@ -147,7 +156,7 @@ type Props = {
   title: string
   /** 右側的頁面專屬操作（口徑切換、匯入…） */
   actions?: ReactNode
-  /** 不顯示資料集（線別）選單：管理層看板等跨線的頁面 */
+  /** 不顯示資料集（線別）選單：總覽等自己有範圍篩選的頁面 */
   hideDataset?: boolean
   children: ReactNode
 }

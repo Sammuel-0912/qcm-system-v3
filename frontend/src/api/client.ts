@@ -2,15 +2,6 @@ import { DATASET_HEADER, apiFetch, withDataset } from './session'
 
 const BASE = '/api/v1'
 
-export type LevelCounts = {
-  level0: number
-  level1: number
-  level2: number
-  level3: number
-  unrated: number
-  total: number
-}
-
 export type BatchInfo = { id: number; filename: string; importedAt: string | null }
 
 /** 匯入歷程的一筆（一次數據庫 Excel 匯入） */
@@ -28,58 +19,6 @@ export type ImportHistoryRow = BatchInfo & {
   levelEventSummary: { total: number; escalated: number; improved: number; unchanged: number } | null
   unmatchedCount: number
   skippedRepairCount: number
-}
-
-export type LineInheritance = {
-  inherited: boolean
-  inheritedFrom: string | null
-  inheritedStations: string[]
-  opExemptFromLineFilter?: boolean
-}
-
-export type QuadrantResponse = {
-  view: string
-  scope: LevelCounts
-  plant: LevelCounts
-  baseline: LevelCounts
-  /** 期間第一天當時的 Level 分佈（同一組 KPOV）；未給期間時為 null */
-  start: LevelCounts | null
-  filtered: boolean
-  deviationCount: number
-  lineInheritance: LineInheritance
-  batch: BatchInfo
-}
-
-export type StationOption = {
-  attribute: string
-  code: string
-  equipmentCode: string | null
-  targetId: string
-  kpovCount: number
-  worstLevel: number | null
-  levelCounts: Record<string, number>
-}
-
-export type FiltersResponse = {
-  stations: StationOption[]
-  attributes: string[]
-  lines: { code: string; label: string }[]
-  batch: BatchInfo
-}
-
-export type TrendPoint = {
-  period: string
-  escalated: number
-  improved: number
-  escalatedCumulative: number
-  improvedCumulative: number
-}
-
-export type TrendResponse = {
-  granularity: string
-  points: TrendPoint[]
-  totals: { escalated: number; improved: number }
-  emptyReason: string | null
 }
 
 export type KpovItem = {
@@ -135,30 +74,10 @@ export type ChangeWindow = 'day' | 'week' | 'month' | 'year'
 export type StationRef = { equipmentCode: string; station: string; displayName: string; attribute: string }
 /** 依 Level 的筆數，鍵為 '0'～'3' */
 export type StationLevelCounts = Record<string, number>
-export type ChangeKind = 'escalated' | 'improved'
-
-/** 等級異動總覽：區間內的一筆惡化或改善（列內容同 MeasureRow） */
-export type LevelChangeItem = MeasureRow & {
-  transition: 'ESCALATED' | 'IMPROVED'
-  effectiveAt: string
-}
-
-export type LevelChangesResponse = {
-  window: ChangeWindow
-  since: string
-  kind: ChangeKind
-  counts: Record<ChangeKind, number>
-  page: number
-  pageSize: number
-  total: number
-  pages: number
-  items: LevelChangeItem[]
-}
-
 export type Paged<T> = { page: number; pageSize: number; total: number; pages: number; items: T[] }
 
 /** 完成期限（spec §17）：8D 預計完成 vs 實際完成 */
-export type DueKey = 'planned' | 'ontime' | 'overdue' | 'lt7' | 'd7_14' | 'gt14'
+export type DueKey = 'planned' | 'ontime' | 'overdue' | 'overdue_open' | 'lt7' | 'd7_14' | 'gt14'
 export type Due = {
   status: 'planned' | 'ontime' | 'overdue'
   overdueDays: number
@@ -546,19 +465,6 @@ export type CheckMonitorRow = {
   count24h: number
 }
 
-export type CheckMonitorResponse = {
-  items: (CheckMonitorRow & { kpiv: KpivDeviceLevel })[]
-  /** false＝這條線還沒有匯入盤查資料 */
-  hasKpiv: boolean
-  summary: Record<CheckStatus, number> & {
-    total: number
-    progress: number
-    missedSlots: number
-    warnSlots: number
-  }
-  shift: CheckShift
-}
-
 export type HistoryResponse = {
   kpovNo: string
   kpovName: string
@@ -744,54 +650,58 @@ export type LineSettingsIn = {
   stations: { equipmentCode: string; displayName: string }[]
 }
 
-/** 管理層看板（v2.39，spec §44） */
-export type ExecPeriod = 1 | 3 | 12
-export type ExecMetrics = {
-  kpovTotal: number
-  rated: number
-  unrated: number
-  levels: [number, number, number, number]
-  highRisk: number
-  risk: number | null
-  startHigh: number
-  newHigh: number
-  improved: number
-  improveRate: number | null
-  d8Total: number
-  d8Done: number
-  d8Rate: number | null
-  d8Overdue: number
-}
-export type ExecTrendPoint = { risk: number | null; highRisk: number; rated: number; newHigh: number; improved: number }
-export type ExecChild = {
+/** Level 0～3 的 KPOV 數 */
+export type LevelTuple = [number, number, number, number]
+/** 總覽（v2.40，spec §45）：Level 2／3 的一個 KPOV */
+export type OverviewBubble = {
   key: string
-  path: string
-  off: boolean
-  lineCount: number
-  current: ExecMetrics | null
-  previous: ExecMetrics | null
+  dataset: string
+  kpovNo: string | null
+  kpovName: string
+  station: string
+  equipmentCode: string
+  level: number
+  smallY: number
+  bigY: number
+  score: number
+  repairs: number
+  complaints: number
 }
-export type ExecSummary = {
+export type OverviewChecks = {
+  inspected: number
+  warn: number
+  warnRate: number | null
+  /** 已到點檢時間的格數（不含進行中與未到的時段） */
+  due: number
+  missed: number
+  missedRate: number | null
+  items: { checkContent: string; warn: number }[]
+}
+export type OverviewResponse = {
   path: string[]
   level: 'company' | 'plant' | 'factory' | 'line'
-  levelLabel: string
-  childLevel: 'plant' | 'factory' | 'line' | null
-  childLevelLabel: string | null
-  period: ExecPeriod
-  target: number
-  asOf: string
-  range: { start: string; end: string }
-  previousRange: { start: string; end: string }
-  lineCount: number
-  current: ExecMetrics
-  previous: ExecMetrics
-  children: ExecChild[]
-  trend: { months: string[]; total: ExecTrendPoint[]; children: Record<string, ExecTrendPoint[]> }
-  dataset: string | null
+  window: ChangeWindow
+  since: string
+  lines: string[]
+  levels: LevelTuple
+  unrated: number
+  repairs: number
+  complaints: number
+  bubbles: OverviewBubble[]
+  checks: OverviewChecks
 }
+export type AttentionKey = 'level3New' | 'checkWarn' | 'checkMissed' | 'overdue'
+/** 模塊頁（v2.41，spec §46）：只算看得到的廠區 */
 export type ModuleKpis = {
-  quality?: { label: string; value: number; lines: number }
-  board?: { label: string; value: number | null; unit: string }
+  lines: number
+  level3: number
+  /** 設備參數 4、5 級的台數；還沒匯入盤查表時為 null */
+  highGradeDevices: number | null
+  checkMissed: number
+  lastImport: string | null
+  attention: { key: AttentionKey; total: number; lines: { dataset: string; count: number }[] }[]
+  updates: { dataset: string; date: string; days: number; stale: boolean }[]
+  staleDays: number
 }
 
 export type AuthUser = {
@@ -1138,9 +1048,11 @@ async function get<T>(path: string, params: Record<string, string | string[] | u
   return res.json() as Promise<T>
 }
 
-/** 總覽廣播（spec §16）：整條線、不吃篩選器 */
 /** 廣播跑馬燈的關注項目（spec §16，v2.7） */
-export type BroadcastAlert = {
+export type OverviewAlert = {
+  /** 哪一條線、該線的班別名稱（v2.40） */
+  dataset: string
+  shift: string
   kind: 'missed' | 'warn' | 'escalatedL3' | 'level3New'
   station: string | null
   equipmentCode: string | null
@@ -1153,28 +1065,11 @@ export type BroadcastAlert = {
   levelAfter?: number
 }
 
-export type BroadcastResponse = {
+export type OverviewBroadcast = {
   window: ChangeWindow
-  since: string
-  alerts: BroadcastAlert[]
-  level3: { start: number; now: number; delta: number }
-  inspection: {
-    shift: { name: string; label: string; start: string; end: string; ended: boolean }
-    items: number
-    expected: number
-    completed: number
-    warn: number
-  }
-  escalations: {
-    station: string
-    kpovNo: string
-    kpovName: string
-    equipmentCode: string
-    levelBefore: number | null
-    levelAfter: number
-    at: string
-  }[]
-  escalatedStations: string[]
+  alerts: OverviewAlert[]
+  /** 當班說明，例：白班；各線班別不同時為「當班」 */
+  shiftLabel: string
 }
 
 type Scope = { station?: string; line?: string; attribute?: string; target?: string }
@@ -1241,11 +1136,6 @@ export type QcView = EquipLibMeta & {
 }
 
 export const api = {
-  filters: () => get<FiltersResponse>('/filters'),
-  quadrant: (p: Scope & { view: string; window?: ChangeWindow }) => get<QuadrantResponse>('/quadrant', p),
-  checkMonitor: (p: Scope) => get<CheckMonitorResponse>('/check-monitor', p),
-  broadcast: (window: ChangeWindow) => get<BroadcastResponse>('/broadcast', { window }),
-  trend: (p: Scope) => get<TrendResponse>('/trend', p),
   kpov: (p: Scope & { view: string; level?: string; deviatedOnly?: string; window?: ChangeWindow }) =>
     get<{ total: number; items: KpovItem[] }>('/kpov', p),
   history: (kpovNo: string, equipmentCode: string) =>
@@ -1336,18 +1226,6 @@ export const api = {
       unrated: number
       unratedCurrent: number
     }>('/station-levels/kpov'),
-  /** 期間內各站客訴／維修筆數，依發生當時的 Level */
-  stationEventLevels: (p: Scope & { window: ChangeWindow }) =>
-    get<{
-      window: ChangeWindow
-      /** current：篩選範圍內 KPOV 的現況 Level 項數（不分期間，與四象限一致，v2.21） */
-      stations: (StationRef & { complaints: StationLevelCounts; repairs: StationLevelCounts; current: StationLevelCounts })[]
-      unmappedComplaints: number
-      unknownLevel: { complaints: number; repairs: number; current: number }
-    }>('/station-levels/events', p),
-  levelChanges: (p: Scope & { window: ChangeWindow; kind: ChangeKind; page: number }) =>
-    // 總覽面板每頁 5 筆，避免右欄拉得太長
-    get<LevelChangesResponse>('/level-changes', { ...p, page: String(p.page), pageSize: '5' }),
   checkItems: (station?: string) =>
     get<{ stations: string[]; items: CheckMonitorRow[]; shift: CheckShift }>('/check-items', { station }),
   /** 拍照點檢：照片上傳成功即記一次點檢 */
@@ -1470,8 +1348,10 @@ export const api = {
   riskGridSearch: (weights?: RiskWeights) =>
     send<GridSearchResult>('POST', '/risk/grid-search', { weights: weights ?? {} }, '網格搜尋失敗'),
   agentStatus: () => get<AgentStatus>('/agent/status'),
-  execSummary: (path: string, period: ExecPeriod) =>
-    get<ExecSummary>('/exec/summary', { path: path || undefined, period: String(period) }),
+  overview: (path: string, window: ChangeWindow) =>
+    get<OverviewResponse>('/overview', { path: path || undefined, window }),
+  overviewBroadcast: (path: string, window: ChangeWindow) =>
+    get<OverviewBroadcast>('/overview/broadcast', { path: path || undefined, window }),
   moduleKpis: () => get<ModuleKpis>('/modules/kpis'),
   agentRuns: () => get<AgentRunSummary[]>('/agent/runs'),
   agentRun: (id: number) => get<AgentRun>(`/agent/runs/${id}`),

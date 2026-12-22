@@ -79,7 +79,7 @@ def test_trend_counts_warn_and_missed_slots_from_first_inspection():
         "missed": 0,
         "expected": 3,
     }
-    assert out["totals"] == {"total": 3, "ok": 2, "warn": 1, "missed": 4, "imported": 0}
+    assert out["totals"] == {"total": 3, "ok": 2, "warn": 1, "missed": 4, "due": 7, "imported": 0}
     a = out["items"][0]
     assert (a["equipmentCode"], a["total"], a["warn"], a["station"]) == ("A", 2, 1, "站A")
     assert out["trackingFrom"] == _site(25, 8).astimezone(dt.timezone.utc).isoformat()
@@ -92,6 +92,7 @@ def test_trend_without_records():
         "ok": 0,
         "warn": 0,
         "missed": 0,
+        "due": 0,
         "imported": 0,
     }
     assert out["trackingFrom"] is None and out["items"] == []
@@ -159,6 +160,7 @@ def test_trend_includes_imported_counts_and_fills_missed_slots():
         "ok": 2,
         "warn": 2,
         "missed": base["totals"]["missed"] - 1,
+        "due": base["totals"]["due"],  # 匯入只把漏的格補成已點檢，應點檢格數不變
         "imported": 3,
     }
     by_code = {i["equipmentCode"]: i for i in out["items"]}

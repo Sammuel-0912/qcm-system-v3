@@ -22,7 +22,6 @@ import KpovDictionaryPage from './pages/KpovDictionaryPage'
 import EquipKpivPage from './pages/EquipKpivPage'
 import EquipQcPage from './pages/EquipQcPage'
 import ModulesPage from './pages/ModulesPage'
-import ExecBoardPage from './pages/ExecBoardPage'
 import { canOpen, lockReason } from './modules'
 
 /**
@@ -66,7 +65,8 @@ export default function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/" element={<Navigate to="/home" replace />} />
       <Route path="/home" element={<Protected><ModulesPage /></Protected>} />
-      <Route path="/exec" element={<Protected><ExecBoardPage /></Protected>} />
+      {/* 管理層看板併入總覽（v2.40），舊網址導過去 */}
+      <Route path="/exec" element={<Navigate to="/quality" replace />} />
       <Route path="/admin/users" element={<Protected admin><UsersPage /></Protected>} />
       <Route path="/admin/imports" element={<Protected admin><ImportHistoryPage /></Protected>} />
       <Route path="/admin/kpov-master" element={<Protected superOnly><KpovMasterPage /></Protected>} />

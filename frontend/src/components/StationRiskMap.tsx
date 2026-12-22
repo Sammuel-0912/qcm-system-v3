@@ -1,22 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
-import { api, type ChangeWindow, type StationLevelCounts, type StationRef } from '../api/client'
+import { api, type ChangeWindow, type StationLevelCounts } from '../api/client'
 import { LEVEL_COLORS } from '../constants'
 
 type Props = {
-  /** 與等級異動總覽共用的期間（近 1／7／30／365 天） */
   window: ChangeWindow
-  selected: string | null
-  onSelect: (targetId: string | null) => void
+  scopeLabel: string
   reloadKey?: number
-  /** 顏色依據的說明（基準／現況，跟著「站別 Level 分佈」的切換） */
-  levelBasis?: string
-  /**
-   * 與上方「站別 Level 分佈」同一份站別清單（後端依資料集整理好站名與順序，v2.25）；
-   * counts＝目前檢視（基準／現況）的各 Level KPOV 個數，決定卡片顏色
-   */
-  stations: (StationRef & { counts: StationLevelCounts })[] | null
 }
 
 /** 該站 KPOV 出現過的最高 Level；沒有 KPOV 時為 null */
@@ -33,41 +24,49 @@ const WINDOW_HINT: Record<ChangeWindow, string> = {
 }
 
 type Risk = Awaited<ReturnType<typeof api.stationRisk>>
+type Stations = Awaited<ReturnType<typeof api.stationKpovLevels>>['stations']
 
 /**
- * 站別風險地圖：每站一張卡片，底色＝上方「站別 Level 分佈」該站出現過的最高 Level（v2.15；例：鎖 Fuse 有 Level 3 的 KPOV 就是 L3 色），
- * 跟著上方的「基準／現況」切換（v2.22，spec §28），兩邊永遠一致；
- * 與象限圖同一套 Level 顏色；該站沒有 KPOV 時為白色。期間內的維修／客訴次數仍以標籤顯示。
- * 點卡片等同點 Layout 熱區（下方趨勢與點檢表切到該站），再點取消。
+ * 站別風險地圖：目前這條線每站一張卡片，底色＝該站現況的最高 Level（與象限圖同一套顏色），沒有 KPOV 時為白色；
+ * 期間內的維修／客訴次數以標籤顯示。v2.40（spec §45）起只看現況、不能點，選到線別才顯示。
  */
-export function StationRiskMap({ window, selected, onSelect, reloadKey, levelBasis, stations: list }: Props) {
+export function StationRiskMap({ window, scopeLabel, reloadKey }: Props) {
   const [risk, setRisk] = useState<Risk | null>(null)
-  // v2.25：卡片來自該資料集 KPOV 庫的站（不再寫死 PM1 的 18 站），順序與上方柱狀圖相同
-  const stations = (list ?? []).map((s) => ({
-    ...s,
-    targetId: `equip:${s.equipmentCode}`,
-    kind: s.attribute,
-  }))
+  const [stations, setStations] = useState<Stations | null>(null)
 
   useEffect(() => {
+    let alive = true
+    api
+      .stationKpovLevels()
+      .then((d) => alive && setStations(d.stations))
+      .catch(() => alive && setStations([]))
+    return () => {
+      alive = false
+    }
+  }, [reloadKey])
+
+  useEffect(() => {
+    let alive = true
     api
       .stationRisk(window)
-      .then(setRisk)
-      .catch(() => setRisk(null))
+      .then((d) => alive && setRisk(d))
+      .catch(() => alive && setRisk(null))
+    return () => {
+      alive = false
+    }
   }, [window, reloadKey])
 
-  const alerted = stations.filter((s) => {
+  const alerted = (stations ?? []).filter((s) => {
     const c = risk?.stations[s.equipmentCode]
     return c && (c.repairs > 0 || c.complaints > 0)
   }).length
 
   return (
-    <div className="mt-5 border-t border-slate-100 pt-4">
+    <div>
       <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h3 className="text-base font-semibold text-slate-800">站別風險地圖</h3>
+        <h2 className="text-base font-semibold text-slate-900">站別風險地圖</h2>
         <span className="text-sm text-slate-500">
-          {levelBasis && `${levelBasis}・`}
-          {WINDOW_HINT[window]}・{risk && list ? `${alerted} / ${stations.length} 站有預警` : '載入中…'}
+          {scopeLabel}・底色依現況 Level・{WINDOW_HINT[window]}・{risk && stations ? `${alerted} / ${stations.length} 站有預警` : '載入中…'}
         </span>
         {risk && risk.unmappedComplaints > 0 && (
           <Link to="/complaints" className="text-xs text-amber-700 underline underline-offset-2">
@@ -76,31 +75,26 @@ export function StationRiskMap({ window, selected, onSelect, reloadKey, levelBas
         )}
       </div>
 
-      {list && stations.length === 0 && <p className="py-6 text-center text-sm text-slate-400">尚無 KPOV 資料</p>}
+      {stations?.length === 0 && <p className="py-6 text-center text-sm text-slate-400">尚無 KPOV 資料</p>}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        {stations.map((station) => {
+        {stations?.map((station) => {
           const counts = risk?.stations[station.equipmentCode] ?? { repairs: 0, complaints: 0, worstLevel: null }
           const alert = counts.repairs > 0 || counts.complaints > 0
-          const level = highestLevel(station.counts)
-          const active = selected === station.targetId
+          const level = highestLevel(station.current)
           return (
-            <button
-              key={station.targetId}
-              type="button"
-              onClick={() => onSelect(active ? null : station.targetId)}
-              aria-pressed={active}
-              className={`rounded-lg border p-3 text-left transition hover:shadow-md ${
-                active ? 'border-slate-900 ring-2 ring-slate-900' : 'border-black/10'
-              }`}
+            <div
+              key={station.equipmentCode}
+              data-station={station.equipmentCode}
+              className="rounded-lg border border-black/10 p-3"
               style={{ backgroundColor: level !== null ? LEVEL_COLORS[level] : '#FFFFFF' }}
             >
               <span className="flex items-center justify-between gap-2">
                 <span
                   className={`rounded px-1.5 text-[10px] font-semibold ${
-                    station.kind === 'CTP' ? 'bg-sky-100 text-sky-800' : 'bg-slate-200 text-slate-700'
+                    station.attribute === 'CTP' ? 'bg-sky-100 text-sky-800' : 'bg-slate-200 text-slate-700'
                   }`}
                 >
-                  {station.kind}
+                  {station.attribute}
                 </span>
                 <span className="text-[11px] font-semibold text-slate-700">
                   {level === 3 ? '高風險・L3' : level !== null ? `L${level}` : '無 KPOV'}
@@ -126,7 +120,7 @@ export function StationRiskMap({ window, selected, onSelect, reloadKey, levelBas
                   </span>
                 )}
               </span>
-            </button>
+            </div>
           )
         })}
       </div>

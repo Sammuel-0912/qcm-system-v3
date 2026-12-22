@@ -4,7 +4,7 @@ import type { Role } from './api/client'
  * 模塊（v2.39，spec §44）：登入後先到模塊頁選模塊，左側選單只列目前模塊的頁面。
  * 角色能用哪些模塊在這裡統一決定（ACCESS）；新增頁面也只改這裡。
  */
-export type ModuleId = 'quality' | 'equip' | 'check' | 'board' | 'ai' | 'admin' | 'bricks'
+export type ModuleId = 'quality' | 'equip' | 'check' | 'ai' | 'admin' | 'bricks'
 /** full：可用；read：只能看；none：鎖住 */
 export type Access = 'full' | 'read' | 'none'
 
@@ -42,10 +42,7 @@ export const MODULES: ModuleDef[] = [
       { to: '/quality', label: '總覽', hint: 'Overview' },
       { to: '/process', label: '製程風險管理', hint: 'Process Risk Mgmt' },
       { to: '/complaints', label: '客訴案件管理', hint: 'RMA Event' },
-      { to: '/risk', label: '本週優先處理清單', hint: 'Risk Priority' },
       { to: '/level3', label: 'Level 3 管理', hint: 'Level 3 Mgmt' },
-      { to: '/kpov-dictionary', label: 'KPOV 字典', hint: 'KPOV Dictionary' },
-      { to: '/import-check', label: 'Excel 填寫檢查', hint: 'Data Check' },
     ],
   },
   {
@@ -71,13 +68,23 @@ export const MODULES: ModuleDef[] = [
     ],
   },
   {
-    id: 'board',
-    name: '管理層看板',
-    hint: 'Executive Dashboard',
-    desc: '全公司 → 廠區 → 產品廠 → 線別的風險佔比、高風險與改善',
-    icon: 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z',
-    pages: [{ to: '/exec', label: '管理層看板', hint: 'Executive Dashboard' }],
-    need: '管理層',
+    id: 'admin',
+    name: '系統管理',
+    hint: 'Administration',
+    desc: '使用者、匯入與填寫檢查、KPOV 總表與字典、產線設定、本週優先清單與風險權重',
+    icon: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
+    pages: [
+      { to: '/admin/users', label: '使用者管理', hint: 'Users & Roles' },
+      { to: '/admin/imports', label: '匯入歷程', hint: 'Import History' },
+      { to: '/import-check', label: 'Excel 填寫檢查', hint: 'Data Check' },
+      { to: '/admin/kpov-master', label: 'KPOV 總表', hint: 'KPOV Master Import', superOnly: true },
+      { to: '/kpov-dictionary', label: 'KPOV 字典', hint: 'KPOV Dictionary' },
+      { to: '/admin/settings', label: '產線設定', hint: 'Line Settings' },
+      { to: '/risk', label: '本週優先處理清單', hint: 'Risk Priority' },
+      { to: '/admin/risk', label: '風險權重設定', hint: 'Risk Weights' },
+      { to: '/admin/risk-compare', label: '主管成對比較', hint: 'Pairwise Judgement' },
+    ],
+    need: '廠管理者以上',
   },
   {
     id: 'ai',
@@ -87,22 +94,6 @@ export const MODULES: ModuleDef[] = [
     icon: 'M12 3l1.9 5.8L20 10l-5 3.9L16.2 20 12 16.8 7.8 20 9 13.9 4 10l6.1-1.2z',
     pages: [{ to: '/agent', label: 'AI 風險助理（試用）', hint: 'AI Risk Assistant' }],
     need: '最高權限管理者',
-  },
-  {
-    id: 'admin',
-    name: '系統管理',
-    hint: 'Administration',
-    desc: '使用者、匯入歷程、KPOV 總表、產線與風險權重設定',
-    icon: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
-    pages: [
-      { to: '/admin/users', label: '使用者管理', hint: 'Users & Roles' },
-      { to: '/admin/imports', label: '匯入歷程', hint: 'Import History' },
-      { to: '/admin/kpov-master', label: 'KPOV 總表', hint: 'KPOV Master Import', superOnly: true },
-      { to: '/admin/settings', label: '產線設定', hint: 'Line Settings' },
-      { to: '/admin/risk', label: '風險權重設定', hint: 'Risk Weights' },
-      { to: '/admin/risk-compare', label: '主管成對比較', hint: 'Pairwise Judgement' },
-    ],
-    need: '廠管理者以上',
   },
   {
     id: 'bricks',
@@ -120,7 +111,6 @@ const ACCESS: Record<ModuleId, Record<Role, Access>> = {
   quality: { super_admin: 'full', manager: 'read', plant_admin: 'full', user: 'full' },
   equip: { super_admin: 'full', manager: 'read', plant_admin: 'full', user: 'full' },
   check: { super_admin: 'full', manager: 'read', plant_admin: 'full', user: 'full' },
-  board: { super_admin: 'full', manager: 'full', plant_admin: 'none', user: 'none' },
   ai: { super_admin: 'full', manager: 'none', plant_admin: 'none', user: 'none' },
   admin: { super_admin: 'full', manager: 'none', plant_admin: 'full', user: 'none' },
   bricks: { super_admin: 'none', manager: 'none', plant_admin: 'none', user: 'none' },

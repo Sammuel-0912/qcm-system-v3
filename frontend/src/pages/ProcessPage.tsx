@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 
 import { api, type FilteredPaged, type ListFilter, type RepairRow } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
@@ -21,7 +22,11 @@ function stamp(value: string | null) {
  * 上方為預計完成／逾期圓餅與篩選（測試時間、機種、站別、KPOV、改善時間、完成期限，spec §17）。
  */
 export default function ProcessPage() {
-  const [filter, setFilter] = useState<ListFilter>(EMPTY_FILTER)
+  // 從模塊頁「8D 逾期」點進來時先篩出逾期且未完成（v2.41）
+  const [params] = useSearchParams()
+  const [filter, setFilter] = useState<ListFilter>(() =>
+    params.get('due') === 'overdue_open' ? { ...EMPTY_FILTER, due: 'overdue_open' } : EMPTY_FILTER,
+  )
   const [page, setPage] = useState(1)
   const [data, setData] = useState<FilteredPaged<RepairRow> | null>(null)
   const [error, setError] = useState<string | null>(null)
