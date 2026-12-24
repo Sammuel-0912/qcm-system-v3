@@ -3,12 +3,13 @@ import { useEffect, useState } from 'react'
 import { api, type Complaint, type FilteredPaged, type ListFilter } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { AppShell } from '../components/AppShell'
-import { DuePie, EMPTY_FILTER, ListFilterBar, DueBadge } from '../components/DueTracking'
+import { EMPTY_FILTER, ListFilterBar, DueBadge } from '../components/DueTracking'
 import { LevelChange } from '../components/LevelChip'
 import { Pager } from '../components/ListToolbar'
 import { RecordCreateForm } from '../components/RecordCreateForm'
 import { RecordDetailDrawer, type RecordTarget } from '../components/RecordDetailDrawer'
 import { OriginTags, SourceBanner } from '../components/RecordSource'
+import { TrackingPies } from '../components/TrackingPies'
 
 function day(value: string | null) {
   return value ? value.slice(0, 10) : '—'
@@ -16,7 +17,7 @@ function day(value: string | null) {
 
 /**
  * 客訴案件管理（RMA Event）：客訴報表基本資訊與緊急措施；點列開 8D 明細／等級歷程。
- * 上方為預計完成／逾期圓餅與篩選（日期、客戶、站別、KPOV、改善時間、完成期限，spec §17）。
+ * 上方為結案率、逾期、KPOV 分布三個圓餅，下方一列篩選（客戶、站別、KPOV、完成期限；spec §17、§50）。
  * 客訴報表沒有機種欄位，第二個篩選用客戶。
  */
 export default function ComplaintsPage() {
@@ -62,20 +63,15 @@ export default function ComplaintsPage() {
     >
       <main className="mx-auto max-w-7xl space-y-4 px-6 py-6">
         {data && (
-          <DuePie
-            stats={data.dueStats}
-            selected={filter.due}
-            onSelect={(due) => changeFilter({ ...filter, due })}
-            rate={{
-              title: '結案率',
-              done: data.rate.done,
-              total: data.rate.total,
-              doneLabel: 'OK',
-              hint: '結案＝客訴報表「改善判定」（AX 欄）為 OK；總數依目前篩選（不含完成期限）。',
-            }}
+          <TrackingPies
+            data={data}
+            filter={filter}
+            onChange={changeFilter}
+            rateText={{ title: '結案率', hint: '已結案＝客訴報表「改善判定」（AX 欄）為 OK', done: '已結案', open: '未結案' }}
+            countLabel="客訴筆數"
           />
         )}
-        <ListFilterBar value={filter} onChange={changeFilter} options={data?.options} occurredLabel="日期" groupLabel="客戶" />
+        <ListFilterBar value={filter} onChange={changeFilter} options={data?.options} groupLabel="客戶" />
         <SourceBanner counts={data?.sourceCounts} filter={filter} onChange={changeFilter} />
         {error && <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
         {notice && (

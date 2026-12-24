@@ -61,6 +61,11 @@ def test_measure_photos_survive_reimport_and_follow_deletion(app_ctx):  # noqa: 
     assert _add(op1, path).status_code == 409
     assert _add(op1, path, "long").status_code == 201
 
+    # v2.48：基本資料、改善對策照片
+    for slot in ("basic", "action"):
+        assert _add(op1, path, slot).status_code == 201
+    assert {p["slot"] for p in _photos(op1, path)} == {"short", "long", "basic", "action"}
+
     complaint = _all(su, "/api/v1/complaints")[0]
     assert _add(op1, f"complaints/{complaint['id']}").status_code == 201
 
@@ -72,7 +77,7 @@ def test_measure_photos_survive_reimport_and_follow_deletion(app_ctx):  # noqa: 
     assert op1.delete(f"/api/v1/{path}/{target}", headers=H).status_code == 204
     assert not _exists(photo["url"])
     before = [p["url"] for p in _photos(op1, path)]
-    assert len(before) == MAX_PER_SLOT + 1
+    assert len(before) == MAX_PER_SLOT + 3
 
     # 重新匯入：紀錄換了 id，照片還在
     _post(su, raw)

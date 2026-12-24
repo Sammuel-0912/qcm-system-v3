@@ -11,8 +11,9 @@ import {
   type RecordKind,
 } from '../api/client'
 import { formatLocalDateTime } from '../utils/datetime'
+import { finishPairs } from './actionPairs'
 import { computeLevel, toForm } from './EightDForm'
-import { CountermeasureTable, InspectionTable, type EightDCell } from './EightDTables'
+import { CauseFields, CountermeasureTable, InspectionTable, type EightDCell } from './EightDTables'
 import { Card, FullScreenForm, scrollToFirstError } from './FullScreenForm'
 import { MeasurePhotos } from './MeasurePhotos'
 
@@ -86,10 +87,22 @@ export function EightDEditScreen({
   }
 
   const save = async () => {
+    let body = form
+    // 對策內容、責任人有改才整理和檢查，Excel 原本的寫法不動
+    if (form.countermeasure !== initial.countermeasure || form.owner !== initial.owner) {
+      const { values, errors: missing } = finishPairs(form.countermeasure, form.owner)
+      if (Object.keys(missing).length) {
+        setErrors(missing)
+        setMessage('有欄位需要修正，請看標紅的欄位')
+        scrollToFirstError()
+        return
+      }
+      body = { ...form, ...values }
+    }
     setSaving(true)
     setMessage(null)
     try {
-      await api.saveEightD(kind, recordId, form)
+      await api.saveEightD(kind, recordId, body)
       onClose(true)
     } catch (err) {
       if (err instanceof EightDFormError) {
@@ -133,6 +146,20 @@ export function EightDEditScreen({
     }
   }
 
+  const photoArea = (label: string, slot: MeasurePhotoSlot) => (
+    <MeasurePhotos
+      label={label}
+      photos={photos
+        .filter((p) => p.slot === slot)
+        .map((p) => ({ key: p.id, url: p.url, note: `${p.uploadedBy}・${formatLocalDateTime(p.uploadedAt).slice(0, 16)}` }))}
+      busy={busySlot !== null}
+      onAdd={(files) => addPhotos(slot, files)}
+      onRemove={(id) => void removePhoto(slot, Number(id))}
+    />
+  )
+  // 系統新增的維修沒有短期、長期對策（v2.48）；之前填過的照樣顯示
+  const showMeasure = (slot: MeasurePhotoSlot, { text }: MeasureText) =>
+    kind !== 'repair' || !system || Boolean(text) || initialPhotos.some((p) => p.slot === slot)
   const measure = (title: string, slot: MeasurePhotoSlot, { text, at }: MeasureText, atLabel: string, note: string) => (
     <Card title={title} note={note}>
       <div className="space-y-3 p-4">
@@ -142,35 +169,10 @@ export function EightDEditScreen({
             {atLabel} {at.slice(0, 10)}
           </p>
         )}
-        <MeasurePhotos
-          label={title}
-          photos={photos
-            .filter((p) => p.slot === slot)
-            .map((p) => ({ key: p.id, url: p.url, note: `${p.uploadedBy}・${formatLocalDateTime(p.uploadedAt).slice(0, 16)}` }))}
-          busy={busySlot !== null}
-          onAdd={(files) => addPhotos(slot, files)}
-          onRemove={(id) => void removePhoto(slot, Number(id))}
-        />
+        {photoArea(title, slot)}
       </div>
     </Card>
   )
-  const cause = (name: string, label: string) => (
-    <div className="min-w-0">
-      <label htmlFor={`eightd-${name}`} className="mb-0.5 block text-sm text-slate-600">
-        {label}
-      </label>
-      <textarea
-        id={`eightd-${name}`}
-        rows={3}
-        value={form[name]}
-        onChange={(e) => cell.set({ [name]: e.target.value })}
-        className={`w-full rounded-md border px-2 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0086DB]/30 ${
-          form[name] !== initial[name] ? 'border-amber-300 bg-amber-50' : 'border-slate-300 bg-white'
-        }`}
-      />
-    </div>
-  )
-
   return (
     <FullScreenForm
       title={`${data ? '編輯' : '新增'} 8D：${heading}`}
@@ -184,20 +186,19 @@ export function EightDEditScreen({
     >
       <Card title="基本資料" note="存檔後不能改">
         <div className="[&>dl]:border-0">{facts}</div>
+        {kind === 'repair' && <div className="px-4 pb-4">{photoArea('基本資料', 'basic')}</div>}
       </Card>
       <Card title="原因分析">
-        <div className="grid gap-3 p-4 md:grid-cols-2">
-          {cause('cause_occur', '發生原因')}
-          {cause('cause_escape', '流出原因')}
-        </div>
+        <CauseFields cell={cell} />
       </Card>
-      {measure('短期對策', 'short', shortTerm, '執行日期', '即緊急措施；照片選了就會上傳')}
-      {measure('長期對策', 'long', longTerm, '改善生效日期', '即改善措施；照片選了就會上傳')}
+      {showMeasure('short', shortTerm) && measure('短期對策', 'short', shortTerm, '執行日期', '即緊急措施；照片選了就會上傳')}
+      {showMeasure('long', longTerm) && measure('長期對策', 'long', longTerm, '改善生效日期', '即改善措施；照片選了就會上傳')}
       <Card title={`${kind === 'repair' ? '製程' : '客訴'}分析--品質管控力現狀盤查`}>
         <InspectionTable side="before" cell={cell} level={level('before')} />
       </Card>
       <Card title="改善對策">
         <CountermeasureTable cell={cell} />
+        <div className="px-3 pb-4">{photoArea('改善對策', 'action')}</div>
       </Card>
       <Card title="改善後--品質管控力盤查">
         <InspectionTable side="after" cell={cell} level={level('after')} />

@@ -116,6 +116,19 @@ def test_repairs_filters_and_due_pie(app_ctx):
     )
     assert any(o["value"] == kpov for o in base["options"]["kpovs"])
 
+    # KPOV 分布（v2.45）：同名合併、多到少、合計等於總筆數；選了 KPOV 或完成期限時不變
+    dist = base["kpovStats"]
+    assert sum(k["count"] for k in dist) == 30
+    assert [k["count"] for k in dist] == sorted((k["count"] for k in dist), reverse=True)
+    for k in dist:
+        assert k["count"] == sum(1 for r in rows if r["kpovNo"] in k["nos"])
+        got = su.get("/api/v1/repairs", params=[("kpov", no) for no in k["nos"]]).json()
+        assert got["total"] == k["count"] and got["kpovStats"] == dist
+    late = su.get("/api/v1/repairs", params={"due": "overdue"}).json()
+    assert late["kpovStats"] == dist
+    # 其他篩選會影響分布
+    assert sum(k["count"] for k in by_model["kpovStats"]) == by_model["total"]
+
     # 測試時間、改善時間（廠區日期、起訖皆含）
     oct_ = su.get(
         "/api/v1/repairs",

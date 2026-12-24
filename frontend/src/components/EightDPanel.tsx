@@ -219,11 +219,18 @@ export function EightDPanel({
         <LevelLine level={data.before.level} edited={edited.has('level_before')} />
       </Block>
       <Block
-        title="原因"
+        title="原因分析"
         edited={edited}
         lines={[
           ['發生原因', data.causes.occur, ['cause_occur']],
           ['流出原因', data.causes.escape, ['cause_escape']],
+          ['風險排查', data.risk.check, ['risk_check']],
+          ['風險判定', data.risk.verdict, ['risk_verdict']],
+          ['風險區間', data.risk.range, ['risk_range']],
+          ['產品數量', data.risk.productQty, ['product_qty']],
+          ['風險評估', data.risk.assessment, ['risk_assessment']],
+          ['處理方式', data.risk.action, ['risk_action']],
+          ['完成時間', data.risk.doneText, ['risk_done_text']],
         ]}
       />
       <Block

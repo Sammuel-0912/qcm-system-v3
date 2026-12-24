@@ -53,6 +53,20 @@ function Measure({
   )
 }
 
+/** 基本資料、改善對策的照片（v2.48）；沒有照片就不顯示 */
+function PhotoBox({ title, photos }: { title: string; photos: MeasurePhoto[] }) {
+  if (photos.length === 0) return null
+  return (
+    <div className="rounded-md border border-slate-200 bg-white p-3">
+      <h4 className="mb-2 text-xs font-semibold text-[#1F5C7A]">{title}照片</h4>
+      <MeasurePhotos
+        label={title}
+        photos={photos.map((p) => ({ key: p.id, url: p.url, note: `${p.uploadedBy}・${formatLocalDateTime(p.uploadedAt).slice(0, 16)}` }))}
+      />
+    </div>
+  )
+}
+
 /** 系統新增的紀錄：新增者與時間；Excel 也有同一筆時列出兩邊不同的欄位，讓新增者或管理者決定（v2.38） */
 function OriginBox({
   kind,
@@ -277,10 +291,16 @@ export function RecordDetailDrawer({
         ['站別', repair.station],
         ['機種／工單', [repair.productModel, repair.workOrder].filter(Boolean).join('／') || null],
         ['線別／組別', [repair.line, repair.team].filter(Boolean).join('／') || null],
+        ['不良代碼', repair.defectCode],
+        ['產品不良代碼', repair.productDefectCode],
+        ['不良描述', repair.defectDesc],
         ['產品不良描述', repair.productDefectDesc],
+        ['維修零件位置', repair.repairPartLocation],
+        ['責任分類', repair.responsibility],
         ['不良原因／小分類', [repair.defectCause, repair.subCategory].filter(Boolean).join('／') || null],
         ['處理對策', repair.countermeasure],
         ['維修人員', repair.technician],
+        ['修復時間', repair.repairedAt ? formatLocalDateTime(repair.repairedAt) : null],
         ['維修備註', repair.remark],
       ]}
     />
@@ -358,10 +378,15 @@ export function RecordDetailDrawer({
           <>
             {repair.record && <OriginBox kind="repair" id={repair.id} info={repair.record} onResolved={onResolved} />}
             {facts}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Measure title="緊急措施" text={repair.emergencyMeasure} at={repair.emergencyMeasureAt} tone="text-red-600" photos={photosOf('short')} />
-              <Measure title="長期措施（改善措施）" text={repair.improvement} at={repair.improvementAt} tone="text-slate-500" photos={photosOf('long')} />
-            </div>
+            <PhotoBox title="基本資料" photos={photosOf('basic')} />
+            {/* 系統新增的維修沒有短期、長期對策（v2.48）；之前填過的照樣顯示 */}
+            {(!repairSystem || repair.emergencyMeasure || repair.improvement || photosOf('short').length > 0 || photosOf('long').length > 0) && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Measure title="緊急措施" text={repair.emergencyMeasure} at={repair.emergencyMeasureAt} tone="text-red-600" photos={photosOf('short')} />
+                <Measure title="長期措施（改善措施）" text={repair.improvement} at={repair.improvementAt} tone="text-slate-500" photos={photosOf('long')} />
+              </div>
+            )}
+            <PhotoBox title="改善對策" photos={photosOf('action')} />
             <EightDPanel
               data={repair.eightD}
               edit={repair.eightDEdit}
@@ -409,6 +434,7 @@ export function RecordDetailDrawer({
                 photos={photosOf('long')}
               />
             </div>
+            <PhotoBox title="改善對策" photos={photosOf('action')} />
             <EightDPanel
               data={complaint.eightD}
               edit={complaint.eightDEdit}

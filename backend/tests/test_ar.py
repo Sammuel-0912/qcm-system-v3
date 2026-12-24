@@ -137,6 +137,51 @@ def test_photo_upload_records_inspection(client):
     assert len(list((AR_UPLOAD_DIR / "checks").iterdir())) == 1
 
 
+@pytest.mark.skipif(not V2.exists(), reason="數據庫-1019.xlsx 不存在")
+def test_photo_api_names_and_equipment_name(client):
+    """對外 API（v2.47）：Swagger 上的欄位名稱要真的能用；設備名稱選填；舊名稱照收。"""
+    client.post("/api/v1/import", files={"file": (DATA_NAME, V2.read_bytes(), "x")})
+    item = client.get("/api/v1/check-items", params={"station": "鎖PWB"}).json()["items"][0]
+    url = "/api/v1/check-inspections"
+    form = {
+        "equipment_code": item["equipmentCode"],
+        "kpov_no": item["kpovNo"],
+        "check_content": item["checkContent"],
+    }
+
+    def send(data, photo=("p.jpg", b"\xff\xd8x", "image/jpeg")):
+        return client.post(url, data=data, files={"file": photo} if photo else None)
+
+    spec = client.get("/openapi.json").json()
+    body = spec["paths"][url]["post"]["requestBody"]["content"]
+    assert list(body) == ["multipart/form-data"]
+    schema = body["multipart/form-data"]["schema"]
+    schema = spec["components"]["schemas"][schema["$ref"].rsplit("/", 1)[1]]
+    assert set(schema["properties"]) == {
+        "equipment_code", "equipment_name", "kpov_no", "check_content", "status", "note", "file"}
+    assert set(schema["required"]) == {"equipment_code", "check_content", "file"}
+
+    assert send(form).status_code == 201
+    assert send({**form, "equipment_name": "   "}).status_code == 201
+    assert send({**form, "equipment_name": " 鎖螺絲機 ", "status": "warn"}).status_code == 201
+    camel = {"equipmentCode": item["equipmentCode"], "kpovNo": item["kpovNo"],
+             "checkContent": item["checkContent"], "equipmentName": "舊名稱"}
+    assert send(camel).status_code == 201
+    items = client.get(url).json()["items"]
+    assert [i["equipmentName"] for i in items] == ["舊名稱", "鎖螺絲機", None, None]
+    assert [i["status"] for i in items] == ["ok", "warn", "ok", "ok"]
+
+    for missing in ("equipment_code", "check_content"):
+        res = send({k: v for k, v in form.items() if k != missing})
+        assert res.status_code == 422 and res.json()["detail"][0]["loc"][-1] == missing
+    assert send(form, photo=None).status_code == 422
+    assert send({**form, "status": "bad"}).status_code == 422
+    # 設備名稱不參與比對：設備代碼錯了，名稱對也沒用
+    assert send({**form, "equipment_code": "NOPE", "equipment_name": "鎖螺絲機"}).status_code == 404
+    client.cookies.clear()
+    assert send(form).status_code == 401
+
+
 def _png() -> bytes:
     from PIL import Image
 

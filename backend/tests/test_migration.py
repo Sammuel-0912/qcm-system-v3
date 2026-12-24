@@ -53,3 +53,44 @@ def test_old_schema_is_migrated_and_op_rows_import(tmp_path):
 
     # 冪等：再跑一次不應有任何動作
     assert ensure_schema(engine) == []
+
+
+def test_measure_photo_slots_are_widened(tmp_path):
+    """v2.42 的 measure_photo 只收 short／long；升級後收 basic、action，舊照片和索引留著。"""
+    db = tmp_path / "old.db"
+    con = sqlite3.connect(db)
+    con.executescript(
+        """
+        CREATE TABLE measure_photo (
+          id INTEGER NOT NULL, dataset TEXT NOT NULL, kind VARCHAR(16) NOT NULL,
+          record_key TEXT NOT NULL, slot VARCHAR(8) NOT NULL, photo_url TEXT NOT NULL,
+          uploaded_by TEXT NOT NULL, uploaded_at DATETIME NOT NULL, PRIMARY KEY (id),
+          CONSTRAINT ck_measure_photo_kind CHECK (kind IN ('repair','complaint')),
+          CONSTRAINT ck_measure_photo_slot CHECK (slot IN ('short','long')));
+        CREATE INDEX ix_measure_photo_record ON measure_photo (dataset, kind, record_key);
+        INSERT INTO measure_photo VALUES
+          (7, 'WJ1-DCS-PM1', 'repair', 'A|K|E', 'short', '/u', 'op', '2026-12-01 00:00:00');
+        """
+    )
+    con.commit()
+    con.close()
+
+    from sqlalchemy import create_engine
+
+    from app.migrations import _widen_photo_slots
+
+    engine = create_engine(f"sqlite:///{db.as_posix()}")
+    assert _widen_photo_slots(engine)
+    assert _widen_photo_slots(engine) == []
+    engine.dispose()
+    insert = "INSERT INTO measure_photo VALUES (?, 'd', ?, 'k', ?, '/u', 'op', '2026-12-01')"
+    con = sqlite3.connect(db)
+    assert con.execute("SELECT id, slot FROM measure_photo").fetchall() == [(7, "short")]
+    con.execute(insert, (8, "repair", "basic"))
+    con.execute(insert, (9, "complaint", "action"))
+    for bad in (("repair", "other"), ("other", "basic")):
+        with pytest.raises(sqlite3.IntegrityError):
+            con.execute(insert, (10, *bad))
+    names = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+    assert "ix_measure_photo_record" in names
+    con.close()

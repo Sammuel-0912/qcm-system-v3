@@ -39,12 +39,12 @@ def _record(path: str, record_id: int, scope: Scope, session: Session):
 def upload_measure_photo(
     path: Path,
     record_id: int,
-    slot: Literal["short", "long"] = Form(...),
+    slot: Literal["short", "long", "basic", "action"] = Form(...),
     file: UploadFile = File(...),
     scope: Scope = Depends(current_scope),
     session: Session = Depends(get_session),
 ):
-    """替一筆維修或客訴加一張短期（short）或長期（long）對策照片。"""
+    """替一筆維修或客訴加一張照片：基本資料（basic）、改善對策（action）、短期（short）或長期（long）對策。"""
     kind, record = _record(path, record_id, scope, session)
     existing = P.photos_of(session, scope.dataset, kind, record)
     if sum(1 for p in existing if p.slot == slot) >= P.MAX_PER_SLOT:

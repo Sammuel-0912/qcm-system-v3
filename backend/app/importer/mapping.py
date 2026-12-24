@@ -206,6 +206,9 @@ _REPAIR_COMMON: dict[str, str] = {
     "處理對策": "countermeasure",
     "責任部門": "responsible_dept",
     "維修備註": "remark",
+    # 預留：修護報表日後加這兩欄時自動匯入（v2.48）
+    "不良代碼": "defect_code",
+    "產品不良代碼": "product_defect_code",
     "站別": "station",
     "設備ID": "equipment_code",
     "KPOV 编号": "kpov_no",
@@ -369,6 +372,18 @@ EIGHT_D_COLUMNS: dict[str, str] = {
     "AW": "kpiv_level_after",
     "AX": "verdict",
 }
+# 原因分析的風險欄位（v2.49）：只在系統上填，Excel 沒有對應的欄
+EIGHT_D_SYSTEM_FIELDS = (
+    "risk_check",
+    "risk_verdict",
+    "risk_range",
+    "product_qty",
+    "risk_assessment",
+    "risk_action",
+    "risk_done_text",
+)
+# 8D 的全部欄位（Excel 有的＋只在系統上填的）
+EIGHT_D_FIELDS = (*EIGHT_D_COLUMNS.values(), *EIGHT_D_SYSTEM_FIELDS)
 EIGHT_D_INT_FIELDS = (
     "big_y_score_before",
     "small_y_score_before",

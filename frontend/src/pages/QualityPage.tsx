@@ -16,6 +16,7 @@ import { CheckRates } from '../components/CheckRates'
 import { ImportDialog } from '../components/ImportDialog'
 import { KpovList } from '../components/KpovList'
 import { LevelTimeline } from '../components/LevelTimeline'
+import { PlantBoard } from '../components/PlantBoard'
 import { QuadrantChart } from '../components/QuadrantChart'
 import { RiskBubbleChart } from '../components/RiskBubbleChart'
 import { ScopeFilter, linesIn, scopeName, type ScopePath } from '../components/ScopeFilter'
@@ -36,6 +37,8 @@ const pathOf = (d: DatasetInfo): ScopePath => [d.plant, d.factory, d.line]
 
 /**
  * 總覽（v2.40，spec §45）：CNE › 廠區 › 產品廠 › 線別 四層篩選，同一塊畫面跟著範圍變。
+ *
+ * CNE 層是 WJ1～WJ8 的彙總版面（PlantBoard，v2.46，spec §51），廠區以下才是象限圖、氣泡圖與點檢。
  *
  * 範圍與期間只存在網址（?scope=WJ1/DCS/PM1&window=month），沒寫就是預設：管理層與最高權限管理者看 CNE，
  * 其他人看目前的線別。選到線別時同步切換資料集，切到其他頁就是同一條線；切換資料集會重新掛載本頁
@@ -69,6 +72,8 @@ export default function QualityPage() {
     return line ? pathOf(line) : []
   }, [rawScope, datasets, dataset, canSeeAll])
   const pathKey = path.join('/')
+  // CNE 層整頁換成各廠彙總（v2.46，spec §51），不抓單一範圍的總覽
+  const showBoard = canSeeAll && path.length === 0
   const line = path.length === 3 ? linesIn(datasets, path)[0] : undefined
   // 線別專用的 API 用資料集 header，等資料集切到這條線才抓
   const lineReady = !!line && line.key === dataset
@@ -90,6 +95,10 @@ export default function QualityPage() {
   )
 
   useEffect(() => {
+    if (showBoard) {
+      setError(null)
+      return
+    }
     let alive = true
     const load = (silent: boolean) =>
       api
@@ -106,7 +115,7 @@ export default function QualityPage() {
       alive = false
       clearInterval(timer)
     }
-  }, [pathKey, window, reloadKey])
+  }, [showBoard, pathKey, window, reloadKey])
 
   useEffect(() => {
     if (selectedLevel === null || !lineReady) return
@@ -137,7 +146,7 @@ export default function QualityPage() {
     void api.history(kpovNo, equipmentCode).then(setHistory).catch(() => setHistory(null))
   }
 
-  if (error) {
+  if (error && !showBoard) {
     // 包在 AppShell 裡：沒有資料時仍能管理使用者、登出
     return (
       <AppShell title="總覽" hideDataset>
@@ -181,13 +190,15 @@ export default function QualityPage() {
       }
     >
       <main className="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-6">
-        <BroadcastBar
-          path={pathKey}
-          window={window}
-          windowHint={window_.hint}
-          showLine={path.length < 3}
-          reloadKey={reloadKey}
-        />
+        {!showBoard && (
+          <BroadcastBar
+            path={pathKey}
+            window={window}
+            windowHint={window_.hint}
+            showLine={path.length < 3}
+            reloadKey={reloadKey}
+          />
+        )}
 
         <section
           aria-label="篩選"
@@ -220,7 +231,9 @@ export default function QualityPage() {
           </div>
         </section>
 
-        {!data ? (
+        {showBoard ? (
+          <PlantBoard window={window} reloadKey={reloadKey} onEnter={(plant) => navigateTo([plant], window)} />
+        ) : !data ? (
           <div className="py-20 text-center text-slate-500">載入中…</div>
         ) : (
           <div className={`space-y-5 transition-opacity ${stale ? 'opacity-50' : ''}`} aria-busy={stale}>
@@ -237,14 +250,13 @@ export default function QualityPage() {
               </div>
               <div className="grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr] gap-5">
                 <div className="grid grid-cols-2 gap-5">
-                  <NumberCard title="製程件數" value={data.repairs} caption={caption} />
-                  <NumberCard title="客訴筆數" value={data.complaints} caption={caption} />
+                  <NumberCard className="bg-[#0076C8]" title="製程件數" value={data.bubbles.length} />
+                  <NumberCard className="bg-[#0A4F86]" title="客訴筆數" value={data.complaints} />
                 </div>
                 <div className="rounded-lg border border-slate-200 bg-white p-4">
                   <RiskBubbleChart
                     key={`${pathKey}|${window}`}
                     items={data.bubbles}
-                    windowHint={window_.hint}
                     showLine={path.length < 3}
                   />
                 </div>
@@ -313,12 +325,13 @@ export default function QualityPage() {
   )
 }
 
-function NumberCard({ title, value, caption }: { title: string; value: number; caption: string }) {
+type NumberCardProps = { title: string; value: number; className: string }
+
+function NumberCard({ title, value, className }: NumberCardProps) {
   return (
-    <div className="rounded-lg border border-slate-200 bg-white px-4 py-3.5">
-      <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
-      <p className="text-4xl font-bold leading-tight tabular-nums text-slate-900 sm:text-5xl">{value.toLocaleString()}</p>
-      <p className="mt-0.5 text-xs text-slate-500">{caption}</p>
+    <div className={`rounded-lg px-4 py-3.5 text-center text-white ${className}`}>
+      <h2 className="text-sm font-semibold">{title}</h2>
+      <p className="text-4xl font-bold leading-tight tabular-nums sm:text-5xl">{value.toLocaleString()}</p>
     </div>
   )
 }

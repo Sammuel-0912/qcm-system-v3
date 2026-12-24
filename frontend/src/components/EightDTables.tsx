@@ -1,3 +1,4 @@
+import { joinPairs, parsePairs, type ActionPair } from './actionPairs'
 import { computeLevel } from './EightDForm'
 import { LevelChip } from './LevelChip'
 
@@ -30,9 +31,9 @@ function extraValues(cell: EightDCell, name: string, known: string[]) {
   return [...new Set([cell.initial?.(name) ?? '', cell.value(name)])].filter((v) => v && !known.includes(v))
 }
 
-function Wrap({ error, children }: { error?: string; children: React.ReactNode }) {
+function Wrap({ error, rowSpan, children }: { error?: string; rowSpan?: number; children: React.ReactNode }) {
   return (
-    <td className={TD} data-invalid={!!error}>
+    <td className={TD} rowSpan={rowSpan} data-invalid={!!error}>
       {children}
       {error && <p className="mt-0.5 text-xs text-red-600">{error}</p>}
     </td>
@@ -52,6 +53,49 @@ function TextCell({ cell, name, label }: Props) {
         className={`${CONTROL} ${tone(cell, name)} block resize-y`}
       />
     </Wrap>
+  )
+}
+
+/** 原因分析：[欄位, 名稱, 型別]，long 佔兩欄；風險欄位（v2.49）只在系統上填，Excel 沒有 */
+const CAUSE_FIELDS: [name: string, label: string, type: 'long' | 'area' | 'text' | 'number' | 'date'][] = [
+  ['cause_occur', '發生原因', 'long'],
+  ['cause_escape', '流出原因', 'long'],
+  ['risk_check', '風險排查', 'long'],
+  ['risk_verdict', '風險判定', 'text'],
+  ['risk_range', '風險區間', 'text'],
+  ['product_qty', '產品數量', 'number'],
+  ['risk_assessment', '風險評估', 'area'],
+  ['risk_action', '處理方式', 'area'],
+  ['risk_done_text', '完成時間', 'date'],
+]
+
+/** 原因分析的欄位（新增表單與 8D 編輯共用） */
+export function CauseFields({ cell }: { cell: EightDCell }) {
+  return (
+    <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
+      {CAUSE_FIELDS.map(([name, label, type]) => {
+        const error = cell.error(name)
+        const shared = {
+          id: `eightd-${name}`,
+          value: cell.value(name),
+          onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => cell.set({ [name]: e.target.value }),
+          className: `${CONTROL} ${tone(cell, name)}`,
+        }
+        return (
+          <div key={name} data-invalid={!!error} className={`min-w-0 ${type === 'long' ? 'sm:col-span-2' : ''}`}>
+            <label htmlFor={shared.id} className="mb-0.5 block text-sm text-slate-600">
+              {label}
+            </label>
+            {type === 'long' || type === 'area' ? (
+              <textarea rows={3} {...shared} />
+            ) : (
+              <input type={type} {...(type === 'number' ? { min: 0, step: 1 } : {})} {...shared} />
+            )}
+            {error && <p className="mt-0.5 text-xs text-red-600">{error}</p>}
+          </div>
+        )
+      })}
+    </div>
   )
 }
 
@@ -77,10 +121,10 @@ function SelectCell({ cell, name, label, options }: Props & { options: [value: s
   )
 }
 
-function DateCell({ cell, name, label }: Props) {
+function DateCell({ cell, name, label, rowSpan }: Props & { rowSpan?: number }) {
   const error = cell.error(name)
   return (
-    <Wrap error={error}>
+    <Wrap error={error} rowSpan={rowSpan}>
       <input
         id={`eightd-${name}`}
         aria-label={label}
@@ -252,8 +296,14 @@ export function InspectionTable({
   )
 }
 
-/** 改善對策表：管理解、技術解與有效性判定；第二張為對策總結 */
+/** 改善對策表：管理解、技術解與有效性判定；第二張為對策總結，一個對策內容對應一位責任人 */
 export function CountermeasureTable({ cell }: { cell: EightDCell }) {
+  const pairs = parsePairs(cell.value('countermeasure'), cell.value('owner'))
+  const write = (next: ActionPair[]) => cell.set(joinPairs(next))
+  const change = (i: number, patch: Partial<ActionPair>) => write(pairs.map((p, n) => (n === i ? { ...p, ...patch } : p)))
+  // 錯誤是「只填了一邊」：只標還空著的那一格
+  const pairTone = (name: 'countermeasure' | 'owner', value: string) =>
+    cell.error(name) && value.trim() ? 'border-slate-300 bg-white' : tone(cell, name)
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[1100px] table-fixed border-collapse">
@@ -295,30 +345,78 @@ export function CountermeasureTable({ cell }: { cell: EightDCell }) {
       </table>
       <table className="-mt-px w-full min-w-[1100px] table-fixed border-collapse">
         <colgroup>
-          <col className="w-[50%]" />
+          <col className="w-[4%]" />
+          <col className="w-[48%]" />
           <col className="w-[16%]" />
-          <col className="w-[17%]" />
-          <col className="w-[17%]" />
+          <col className="w-[6%]" />
+          <col className="w-[13%]" />
+          <col className="w-[13%]" />
         </colgroup>
         <thead>
           <tr>
-            <th colSpan={4} className={TH}>改善對策總結</th>
+            <th colSpan={6} className={TH}>改善對策總結</th>
           </tr>
           <tr>
-            {['對策內容', '責任人', '預計完成時間', '實際完成時間'].map((h) => (
-              <th key={h} className={TH}>{h}</th>
+            {['項次', '對策內容', '責任人', '', '預計完成時間', '實際完成時間'].map((h, i) => (
+              <th key={i} className={TH}>{h}</th>
             ))}
           </tr>
         </thead>
         <tbody>
-          <tr>
-            <TextCell cell={cell} name="countermeasure" label="對策內容" />
-            <TextCell cell={cell} name="owner" label="責任人" />
-            <DateCell cell={cell} name="planned_text" label="預計完成時間" />
-            <DateCell cell={cell} name="done_text" label="實際完成時間" />
-          </tr>
+          {pairs.map((p, i) => (
+            <tr key={i}>
+              <td className={`${TD} text-center align-middle text-sm tabular-nums text-slate-700`}>{i + 1}</td>
+              <Wrap error={p.content.trim() ? undefined : cell.error('countermeasure')}>
+                <textarea
+                  id={i === 0 ? 'eightd-countermeasure' : `eightd-countermeasure-${i + 1}`}
+                  aria-label={`對策內容 ${i + 1}`}
+                  rows={2}
+                  value={p.content}
+                  onChange={(e) => change(i, { content: e.target.value })}
+                  className={`${CONTROL} ${pairTone('countermeasure', p.content)} block resize-y`}
+                />
+              </Wrap>
+              <Wrap error={p.owner.trim() ? undefined : cell.error('owner')}>
+                <textarea
+                  id={i === 0 ? 'eightd-owner' : `eightd-owner-${i + 1}`}
+                  aria-label={`責任人 ${i + 1}`}
+                  rows={2}
+                  value={p.owner}
+                  onChange={(e) => change(i, { owner: e.target.value })}
+                  className={`${CONTROL} ${pairTone('owner', p.owner)} block resize-y`}
+                />
+              </Wrap>
+              <td className={`${TD} text-center align-middle`}>
+                {pairs.length > 1 && (
+                  <button
+                    type="button"
+                    aria-label={`刪除對策 ${i + 1}`}
+                    onClick={() => write(pairs.filter((_, n) => n !== i))}
+                    className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-600 hover:border-red-400 hover:text-red-600"
+                  >
+                    刪除
+                  </button>
+                )}
+              </td>
+              {i === 0 && (
+                <>
+                  <DateCell cell={cell} name="planned_text" label="預計完成時間" rowSpan={pairs.length} />
+                  <DateCell cell={cell} name="done_text" label="實際完成時間" rowSpan={pairs.length} />
+                </>
+              )}
+            </tr>
+          ))}
         </tbody>
       </table>
+      <div className="p-3">
+        <button
+          type="button"
+          onClick={() => write([...pairs, { content: '', owner: '' }])}
+          className="rounded-md border border-[#0086DB] px-3 py-1.5 text-sm font-medium text-[#0086DB] hover:bg-[#0086DB]/10"
+        >
+          ＋ 新增對策
+        </button>
+      </div>
     </div>
   )
 }

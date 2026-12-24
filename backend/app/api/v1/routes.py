@@ -9,10 +9,11 @@ import shutil
 import tempfile
 import uuid
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -884,25 +885,46 @@ class ListFilters:
         self.page = page
         self.page_size = page_size
 
-    def keep(self, row: dict) -> bool:
-        """除 due 以外的條件（圓餅圖依這組結果統計，再由 due 決定清單）。"""
+    def keep(self, row: dict, *, ignore_kpov: bool = False) -> bool:
+        """除 due 以外的條件（圓餅圖依這組結果統計，再由 due 決定清單）。
+
+        ignore_kpov：KPOV 分布圓餅用，選了 KPOV 之後仍看得到其他 KPOV。
+        """
         return (
             in_day_range(row["_occurred"], *self.occurred)
             and (not self.groups or row["_group"] in self.groups)
             and (not self.stations or row["station"] in self.stations)
-            and (not self.kpovs or row["kpovNo"] in self.kpovs)
+            and (ignore_kpov or not self.kpovs or row["kpovNo"] in self.kpovs)
             and in_day_range(row["_improved"], *self.improved)
             and (self.source != "system" or row["origin"] == "system")
             and (self.source != "pending" or row["pending"])
         )
 
 
+def _kpov_stats(rows: list[dict], labels: dict[str, str]) -> list[dict]:
+    """KPOV 分布（v2.45）：同名的 KPOV 合併，依筆數多到少；nos 供點選篩選。
+
+    名稱一律由編號查 labels：有的設備對不到名稱，直接用列上的名稱會把同一編號拆成兩塊。
+    """
+    groups: dict[str, dict] = {}
+    for r in rows:
+        name = labels[r["kpovNo"]] if r["kpovNo"] else r.get("kpovName") or "未填 KPOV"
+        g = groups.setdefault(name, {"name": name, "count": 0, "nos": set()})
+        g["count"] += 1
+        if r["kpovNo"]:
+            g["nos"].add(r["kpovNo"])
+    ordered = sorted(groups.values(), key=lambda g: (-g["count"], g["name"]))
+    return [{**g, "nos": sorted(g["nos"])} for g in ordered]
+
+
 def _filtered_listing(rows: list[dict], f: ListFilters) -> dict:
     """rows 帶 _occurred／_group／_improved 私有欄位與 due；回傳分頁清單＋圓餅統計＋篩選選項。"""
     kpov_labels: dict[str, str] = {}
     for r in rows:
-        if r["kpovNo"] and r["kpovNo"] not in kpov_labels:
-            kpov_labels[r["kpovNo"]] = r.get("kpovName") or r["kpovNo"]
+        no = r["kpovNo"]
+        # 同一編號取第一個有名稱的；都沒有名稱才用編號
+        if no and kpov_labels.get(no, no) == no:
+            kpov_labels[no] = r.get("kpovName") or no
     filter_options = {
         "groups": sorted({r["_group"] for r in rows if r["_group"]}),
         "stations": sorted({r["station"] for r in rows if r["station"]}),
@@ -922,6 +944,7 @@ def _filtered_listing(rows: list[dict], f: ListFilters) -> dict:
         **paginate(listed, f.page, f.page_size),
         "dueStats": stats,
         "rate": rate,
+        "kpovStats": _kpov_stats([r for r in rows if f.keep(r, ignore_kpov=True)], kpov_labels),
         "options": filter_options,
         # v2.38：系統新增、與 Excel 重複待決定的筆數（不受篩選影響）
         "sourceCounts": {
@@ -1059,6 +1082,8 @@ def get_repair(
         "countermeasure": r.countermeasure,
         "responsibleDept": r.responsible_dept,
         "remark": r.remark,
+        "defectCode": r.defect_code,
+        "productDefectCode": r.product_defect_code,
         "station": r.station,
         "equipmentCode": r.equipment_code,
         "kpovNo": r.kpov_no,
@@ -1283,20 +1308,45 @@ def get_check_items(
     }
 
 
+class CheckInspectionForm(BaseModel):
+    """拍照點檢的表單欄位（v2.47）。
+
+    對外名稱是 snake_case，與 Swagger 一致；也收舊的 camelCase（系統自己的點檢頁在用）。
+    不用 Form(alias=...)：FastAPI 的 Swagger 會顯示參數名而不是 alias，外部照文件呼叫會 422。
+    """
+
+    equipment_code: str = Field(description="設備代碼，須與點檢項目相同")
+    equipment_name: str | None = Field(None, description="設備名稱（選填，只留存，不參與比對）")
+    kpov_no: str | None = Field(None, description="KPOV 編號；點檢項目有 KPOV 編號時必須帶")
+    check_content: str = Field(description="點檢內容，須與點檢項目的文字相同")
+    status: str = Field("ok", pattern="^(ok|warn)$", description="ok 正常、warn 異常")
+    note: str | None = Field(None, description="異常說明")
+    file: UploadFile = Field(description="點檢照片")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_camel_case(cls, data):
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        for name in ("equipment_code", "equipment_name", "kpov_no", "check_content"):
+            head, *rest = name.split("_")
+            old = data.pop(head + "".join(w.title() for w in rest), None)
+            if old is not None and data.get(name) is None:
+                data[name] = old
+        return data
+
+
 @router.post("/check-inspections", status_code=201)
 def create_check_inspection(
-    equipment_code: str = Form(..., alias="equipmentCode"),
-    kpov_no: str | None = Form(None, alias="kpovNo"),
-    check_content: str = Form(..., alias="checkContent"),
-    status: str = Form("ok", pattern="^(ok|warn)$"),
-    note: str | None = Form(None),
-    file: UploadFile = File(...),
+    form: Annotated[CheckInspectionForm, File()],
     scope: Scope = Depends(current_scope),
     session: Session = Depends(get_session),
 ):
     """拍照點檢：照片上傳成功即記一次點檢（預設正常，可回報異常）。"""
     batch = scope.batch
-    content = check_content.strip()
+    equipment_code, kpov_no, file = form.equipment_code, form.kpov_no or None, form.file
+    content = form.check_content.strip()
     item = session.scalars(
         select(FactCheckItem).where(
             FactCheckItem.batch_id == batch.id,
@@ -1315,10 +1365,11 @@ def create_check_inspection(
     try:
         record = CheckPhotoInspection(
             equipment_code=equipment_code,
+            equipment_name=(form.equipment_name or "").strip() or None,
             kpov_no=kpov_no,
             check_content=content,
-            status=status,
-            note=(note or "").strip() or None,
+            status=form.status,
+            note=(form.note or "").strip() or None,
             photo_url=storage_url_for(key),
             dataset=scope.dataset,
         )
@@ -1398,6 +1449,7 @@ def _photo_out(
     return {
         "id": record.id,
         "equipmentCode": record.equipment_code,
+        "equipmentName": record.equipment_name,
         "station": names.get(record.equipment_code, record.equipment_code),
         "kpovNo": record.kpov_no,
         "checkContent": record.check_content,

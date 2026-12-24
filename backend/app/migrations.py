@@ -209,6 +209,26 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("check_photo_inspection", "emergency_measure", "TEXT"),
     ("check_photo_inspection", "emergency_measure_by", "TEXT"),
     ("check_photo_inspection", "emergency_measure_at", "TIMESTAMP WITH TIME ZONE"),
+    # 維修的不良代碼（v2.48）
+    ("fact_repair", "defect_code", "TEXT"),
+    ("fact_repair", "product_defect_code", "TEXT"),
+    # 原因分析的風險欄位（v2.49）
+    ("fact_repair", "d8_risk_check", "TEXT"),
+    ("fact_repair", "d8_risk_verdict", "TEXT"),
+    ("fact_repair", "d8_risk_range", "TEXT"),
+    ("fact_repair", "d8_product_qty", "INTEGER"),
+    ("fact_repair", "d8_risk_assessment", "TEXT"),
+    ("fact_repair", "d8_risk_action", "TEXT"),
+    ("fact_repair", "d8_risk_done_text", "TEXT"),
+    ("fact_complaint", "risk_check", "TEXT"),
+    ("fact_complaint", "risk_verdict", "TEXT"),
+    ("fact_complaint", "risk_range", "TEXT"),
+    ("fact_complaint", "product_qty", "INTEGER"),
+    ("fact_complaint", "risk_assessment", "TEXT"),
+    ("fact_complaint", "risk_action", "TEXT"),
+    ("fact_complaint", "risk_done_text", "TEXT"),
+    # 拍照點檢 API 的設備名稱（v2.47）
+    ("check_photo_inspection", "equipment_name", "TEXT"),
 )
 
 
@@ -301,63 +321,93 @@ def _widen_event_types(engine: Engine) -> list[str]:
     return ["fact_level_event 重建：事件類型加入 PCN"]
 
 
-def _widen_user_roles(engine: Engine) -> list[str]:
-    """v2.39：帳號多了「管理層」(manager) 角色，既有資料庫的 ck_user_role 檢查條件要放寬。
+def _widen_check(
+    engine: Engine, table: str, column: str, constraint: str, values: tuple[str, ...], note: str
+) -> list[str]:
+    """放寬「column IN (...)」檢查條件；已經包含全部的值就不動。
 
-    PostgreSQL 直接換掉檢查條件；SQLite 不能改檢查條件，以新的建表語法重建 app_user 再搬資料
-    （沒有其他表以外鍵指向 app_user）。
+    PostgreSQL 直接換掉檢查條件；SQLite 不能改檢查條件，以新的建表語法重建該表再搬資料
+    （只用在沒有其他表以外鍵指向的表）。
     """
-    from .models import USER_ROLES
-
-    if "app_user" not in inspect(engine).get_table_names():
+    if table not in inspect(engine).get_table_names():
         return []
-    allowed = ", ".join(f"'{r}'" for r in USER_ROLES)
+    allowed = ", ".join(f"'{v}'" for v in values)
+
+    def is_wide(definition: str) -> bool:
+        return all(f"'{v}'" in definition for v in values)
+
     if engine.dialect.name == "postgresql":
         with engine.begin() as conn:
             current = conn.execute(
                 text(
                     "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
-                    "WHERE conname = 'ck_user_role' AND conrelid = 'app_user'::regclass"
+                    f"WHERE conname = '{constraint}' AND conrelid = '{table}'::regclass"
                 )
             ).scalar()
-            if current is None or "manager" in current:
+            if current is None or is_wide(current):
                 return []
-            conn.execute(text("ALTER TABLE app_user DROP CONSTRAINT IF EXISTS ck_user_role"))
+            conn.execute(text(f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {constraint}"))
             conn.execute(
-                text(f"ALTER TABLE app_user ADD CONSTRAINT ck_user_role CHECK (role IN ({allowed}))")
+                text(
+                    f"ALTER TABLE {table} ADD CONSTRAINT {constraint} "
+                    f"CHECK ({column} IN ({allowed}))"
+                )
             )
-        return ["app_user.ck_user_role 加入 manager（管理層）"]
+        return [f"{table}.{constraint} {note}"]
     if engine.dialect.name != "sqlite":  # pragma: no cover - 其他方言未支援
         return []
     with engine.begin() as conn:
         sql = conn.execute(
-            text("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'app_user'")
+            text(f"SELECT sql FROM sqlite_master WHERE type = 'table' AND name = '{table}'")
         ).scalar()
-        if not sql or "'manager'" in sql:
+        if not sql or is_wide(sql):
             return []
-        new_sql, n = re.subn(r"role IN \([^)]*\)", f"role IN ({allowed})", sql, count=1)
+        new_sql, n = re.subn(
+            rf"\b{column} IN \([^)]*\)", f"{column} IN ({allowed})", sql, count=1
+        )
         if not n:
             return []
-        new_sql = re.sub(r"^CREATE TABLE\s+\"?app_user\"?", "CREATE TABLE app_user__new", new_sql)
+        new_sql = re.sub(rf"^CREATE TABLE\s+\"?{table}\"?", f"CREATE TABLE {table}__new", new_sql)
         indexes = [
             row[0]
             for row in conn.execute(
                 text(
-                    "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'app_user' "
+                    f"SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = '{table}' "
                     "AND sql IS NOT NULL"
                 )
             )
         ]
-        columns = ", ".join(c["name"] for c in inspect(conn).get_columns("app_user"))
+        columns = ", ".join(c["name"] for c in inspect(conn).get_columns(table))
         conn.execute(text(new_sql))
-        conn.execute(
-            text(f"INSERT INTO app_user__new ({columns}) SELECT {columns} FROM app_user")
-        )
-        conn.execute(text("DROP TABLE app_user"))
-        conn.execute(text("ALTER TABLE app_user__new RENAME TO app_user"))
+        conn.execute(text(f"INSERT INTO {table}__new ({columns}) SELECT {columns} FROM {table}"))
+        conn.execute(text(f"DROP TABLE {table}"))
+        conn.execute(text(f"ALTER TABLE {table}__new RENAME TO {table}"))
         for index_sql in indexes:
             conn.execute(text(index_sql))
-    return ["app_user 重建：角色加入 manager（管理層）"]
+    return [f"{table} 重建：{note}"]
+
+
+def _widen_user_roles(engine: Engine) -> list[str]:
+    """v2.39：帳號多了「管理層」(manager) 角色。"""
+    from .models import USER_ROLES
+
+    return _widen_check(
+        engine, "app_user", "role", "ck_user_role", USER_ROLES, "角色加入 manager（管理層）"
+    )
+
+
+def _widen_photo_slots(engine: Engine) -> list[str]:
+    """v2.48：紀錄照片多了基本資料（basic）與改善對策（action）。"""
+    from .models import MEASURE_PHOTO_SLOTS
+
+    return _widen_check(
+        engine,
+        "measure_photo",
+        "slot",
+        "ck_measure_photo_slot",
+        MEASURE_PHOTO_SLOTS,
+        "照片位置加入 basic、action",
+    )
 
 
 DEFAULT_DATASET = ("WJ1", "DCS", "PM1")
@@ -421,6 +471,7 @@ def ensure_schema(engine: Engine) -> list[str]:
     applied.extend(_add_missing_columns(engine))
     applied.extend(_widen_event_types(engine))
     applied.extend(_widen_user_roles(engine))
+    applied.extend(_widen_photo_slots(engine))
     applied.extend(_backfill_dataset(engine))
 
     for action in applied:

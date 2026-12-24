@@ -1,13 +1,13 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-/** 全螢幕表單裡的一段：灰底標題列＋內容 */
+/** 全螢幕表單裡的一段：深藍底粗體標題列＋內容 */
 export function Card({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
   return (
     <section className="overflow-hidden rounded-lg border border-slate-300 bg-white">
-      <h3 className="flex flex-wrap items-baseline gap-x-3 border-b border-slate-300 bg-slate-200/70 px-4 py-2 text-base font-bold text-slate-800">
+      <h3 className="flex flex-wrap items-baseline gap-x-3 border-l-8 border-[#38BDF8] bg-[#0B4A78] px-4 py-2.5 text-xl font-extrabold tracking-wide text-white">
         {title}
-        {note && <span className="text-xs font-normal text-slate-600">{note}</span>}
+        {note && <span className="text-sm font-normal tracking-normal text-sky-100">{note}</span>}
       </h3>
       {children}
     </section>
@@ -59,9 +59,9 @@ export function FullScreenForm({
   })
 
   useEffect(() => {
-    // capture：先於底下明細側欄的 Esc，只關最上面這一層；正在看照片大圖時讓大圖自己關
+    // capture：先於底下明細側欄的 Esc，只關最上面這一層；正在看照片大圖、下拉清單打開時讓它們自己關
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || document.querySelector('[data-photo-viewer]')) return
+      if (e.key !== 'Escape' || document.querySelector('[data-photo-viewer], [data-dropdown-open]')) return
       e.stopPropagation()
       latest.current()
     }

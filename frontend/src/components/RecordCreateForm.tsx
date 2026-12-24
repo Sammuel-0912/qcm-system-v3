@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 
 import { api, RecordFormError, type MeasurePhotoSlot, type RecordFormOptions, type RecordKind } from '../api/client'
 import { localInputToIso } from '../utils/datetime'
+import { finishPairs } from './actionPairs'
 import { computeLevel, toForm } from './EightDForm'
-import { CountermeasureTable, InspectionTable, type EightDCell } from './EightDTables'
+import { CauseFields, CountermeasureTable, InspectionTable, type EightDCell } from './EightDTables'
 import { Card, FullScreenForm, scrollToFirstError } from './FullScreenForm'
 import { MeasurePhotos } from './MeasurePhotos'
 
@@ -31,11 +32,15 @@ const REPAIR_BASIC: FieldDef[] = [
   { name: 'line', label: '線別' },
   { name: 'team', label: '組別' },
   { name: 'technician', label: '維修人員' },
-  { name: 'remark', label: '備註' },
-  { name: 'productDefectDesc', label: '產品不良描述', type: 'long' },
+  { name: 'repairedAt', label: '修復時間', type: 'datetime' },
+  { name: 'defectCode', label: '不良代碼' },
+  { name: 'productDefectCode', label: '產品不良代碼' },
+  { name: 'repairPartLocation', label: '維修零件位置' },
+  { name: 'responsibility', label: '責任分類' },
   { name: 'defectDesc', label: '不良描述', type: 'long' },
+  { name: 'productDefectDesc', label: '產品不良描述', type: 'long' },
   { name: 'defectCause', label: '不良原因', type: 'long' },
-  { name: 'countermeasure', label: '處理對策', type: 'long' },
+  { name: 'remark', label: '維修備註', type: 'long' },
 ]
 const COMPLAINT_BASIC: FieldDef[] = [
   { name: 'complainedAt', label: '客訴日期', type: 'date', required: true },
@@ -60,7 +65,7 @@ function kpovLabel(k: Kpov) {
   return `${k.station} · ${k.name} · ${k.kpovNo}${k.equipmentCode ? ` × ${k.equipmentCode}` : ''}`
 }
 
-/** KPOV × 設備：輸入關鍵字篩選，點一下選取（選了自動帶出站別） */
+/** KPOV × 設備下拉：預設收合，點了才打開清單，可輸入關鍵字篩選（選了自動帶出站別） */
 function KpovPicker({
   kpovs,
   value,
@@ -69,10 +74,29 @@ function KpovPicker({
 }: {
   kpovs: Kpov[]
   value: Kpov | null
-  onChange: (k: Kpov | null) => void
+  onChange: (k: Kpov) => void
   error?: string
 }) {
   const [query, setQuery] = useState('')
+  const [open, setOpen] = useState(false)
+  const boxRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    // 用 click 而不是 mousedown：先收合會讓畫面位移，點到的按鈕就收不到 click
+    const onOutside = (e: MouseEvent) => {
+      if (!boxRef.current?.contains(e.target as Node)) setOpen(false)
+    }
+    // 全螢幕表單的 Esc 先收到，看到 data-dropdown-open 就不關表單，由這裡只收合清單
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('click', onOutside)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('click', onOutside)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
   const matches = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
     return kpovs.filter((k) => {
@@ -80,48 +104,54 @@ function KpovPicker({
       return words.every((w) => text.includes(w))
     })
   }, [kpovs, query])
-  if (value) {
-    return (
-      <div className="flex items-center justify-between gap-2 rounded-md border border-[#0086DB]/40 bg-[#0086DB]/5 px-2 py-1.5 text-sm">
-        <span className="min-w-0">
-          <span className="block text-slate-800">{value.name}</span>
-          <span className="font-mono text-xs text-slate-500">
-            站別 {value.station} · {value.kpovNo}
-            {value.equipmentCode ? ` × ${value.equipmentCode}` : ''}
-          </span>
-        </span>
-        <button type="button" onClick={() => onChange(null)} className="shrink-0 text-xs text-[#0086DB] hover:underline">
-          重選
-        </button>
-      </div>
-    )
-  }
   return (
-    <div>
-      <input
+    <div ref={boxRef} data-dropdown-open={open || undefined}>
+      <button
+        type="button"
         id="rc-kpov"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder="輸入站別、KPOV 名稱、編號或設備ID 篩選"
-        className={`${INPUT} ${error ? 'border-red-400 bg-red-50' : 'border-slate-300 bg-white'}`}
-      />
-      <ul className="mt-1 max-h-48 overflow-y-auto rounded-md border border-slate-200 bg-white text-sm" role="listbox" aria-label="KPOV 清單">
-        {matches.slice(0, 80).map((k) => (
-          <li key={`${k.kpovNo}|${k.equipmentCode}`}>
-            <button
-              type="button"
-              role="option"
-              aria-selected={false}
-              onClick={() => onChange(k)}
-              className="block w-full px-2 py-1 text-left hover:bg-slate-100"
-            >
-              {kpovLabel(k)}
-            </button>
-          </li>
-        ))}
-        {matches.length === 0 && <li className="px-2 py-2 text-slate-400">找不到符合的 KPOV</li>}
-        {matches.length > 80 && <li className="px-2 py-1 text-xs text-slate-400">還有 {matches.length - 80} 筆，請再輸入關鍵字</li>}
-      </ul>
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className={`${INPUT} flex items-center justify-between gap-2 text-left ${error ? 'border-red-400 bg-red-50' : 'border-slate-300 bg-white'}`}
+      >
+        <span className={`min-w-0 break-words ${value ? '' : 'text-slate-500'}`}>{value ? kpovLabel(value) : '請選擇'}</span>
+        <span aria-hidden className={`shrink-0 text-slate-500 transition-transform ${open ? 'rotate-180' : ''}`}>
+          ▾
+        </span>
+      </button>
+      {open && (
+        <div className="mt-1 rounded-md border border-slate-300 bg-white p-2 shadow-lg">
+          <input
+            autoFocus
+            aria-label="篩選 KPOV"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="輸入站別、KPOV 名稱、編號或設備ID 篩選"
+            className={`${INPUT} border-slate-300 bg-white`}
+          />
+          <ul className="mt-1 max-h-60 overflow-y-auto rounded-md border border-slate-200 bg-white text-sm" role="listbox" aria-label="KPOV 清單">
+            {matches.slice(0, 80).map((k) => (
+              <li key={`${k.kpovNo}|${k.equipmentCode}`}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={k === value}
+                  onClick={() => {
+                    onChange(k)
+                    setOpen(false)
+                    setQuery('')
+                  }}
+                  className="block w-full px-2 py-1 text-left hover:bg-slate-100"
+                >
+                  {kpovLabel(k)}
+                </button>
+              </li>
+            ))}
+            {matches.length === 0 && <li className="px-2 py-2 text-slate-400">找不到符合的 KPOV</li>}
+            {matches.length > 80 && <li className="px-2 py-1 text-xs text-slate-400">還有 {matches.length - 80} 筆，請再輸入關鍵字</li>}
+          </ul>
+        </div>
+      )}
       {error && <p className="mt-0.5 text-xs text-red-600">{error}</p>}
     </div>
   )
@@ -161,6 +191,7 @@ export function RecordCreateForm({
   )
   const [eightD, setEightD] = useState<Form>(EMPTY_8D)
   const [kpov, setKpov] = useState<Kpov | null>(null)
+  const [station, setStation] = useState('')
   const [dirty, setDirty] = useState(false)
   const [touched8D, setTouched8D] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -196,9 +227,16 @@ export function RecordCreateForm({
   }
   const chooseKpov = (k: Kpov | null) => {
     setKpov(k)
+    if (k) setStation(k.station)
     // 製程單元、產品 KPOV 跟著選的 KPOV 帶出，仍可改
     setEightD((f) => ({ ...f, process_unit: k?.processUnit ?? '', product_kpov: k?.name ?? '', product_kpov_after: k?.name ?? '' }))
     clearError('kpov')
+  }
+  // 站別只是縮小 KPOV 清單；存檔的站別一律是所選 KPOV 的站別，換站別時不合的 KPOV 要重選
+  const chooseStation = (value: string) => {
+    setStation(value)
+    setDirty(true)
+    if (kpov && value && kpov.station !== value) chooseKpov(null)
   }
   const cell: EightDCell = {
     value: (name) => eightD[name] ?? '',
@@ -213,16 +251,24 @@ export function RecordCreateForm({
   const levelAfter = computeLevel(eightD.small_y_score_after, eightD.big_y_score_after)
 
   const submit = async () => {
+    const actions = finishPairs(eightD.countermeasure, eightD.owner)
+    if (Object.keys(actions.errors).length) {
+      setErrors(Object.fromEntries(Object.entries(actions.errors).map(([k, v]) => [`eightD.${k}`, v])))
+      setMessage('有欄位需要填寫或修正，請看標紅的欄位')
+      scrollToFirstError()
+      return
+    }
     setSaving(true)
     setMessage(null)
     setExistingId(null)
     const body: Record<string, string | Form> = { ...form, kpovNo: kpov?.kpovNo ?? '', equipmentCode: kpov?.equipmentCode ?? '' }
     if (kind === 'repair') {
       body.testedAt = localInputToIso(form.testedAt ?? '') ?? form.testedAt ?? ''
+      body.repairedAt = localInputToIso(form.repairedAt ?? '') ?? form.repairedAt ?? ''
       for (const [target, source] of Object.entries(LEVEL_METHODS)) body[target] = eightD[source]
     }
     // 只有自動帶出的欄位、沒有真的填 8D 時不送
-    if (touched8D) body.eightD = eightD
+    if (touched8D) body.eightD = { ...eightD, ...actions.values }
     try {
       const { id } = await api.createRecord(kind, body)
       // 紀錄已經存了：照片失敗不擋，改由清單提示去補傳，避免再按一次變成重複新增
@@ -277,42 +323,42 @@ export function RecordCreateForm({
       </div>
     )
   }
-  const long8D = (name: string, label: string) => (
-    <div className="min-w-0">
-      <label htmlFor={`eightd-${name}`} className="mb-0.5 block text-sm text-slate-600">
-        {label}
-      </label>
-      <textarea
-        id={`eightd-${name}`}
-        rows={3}
-        value={cell.value(name)}
-        onChange={(e) => cell.set({ [name]: e.target.value })}
-        className={`${INPUT} border-slate-300 bg-white`}
-      />
-    </div>
+  const photoArea = (label: string, slot: MeasurePhotoSlot) => (
+    <MeasurePhotos
+      label={label}
+      photos={photos.filter((p) => p.slot === slot)}
+      onAdd={(files) => {
+        setPhotos((list) => [
+          ...list,
+          ...files.map((file) => ({ key: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, slot, file, url: URL.createObjectURL(file) })),
+        ])
+        setDirty(true)
+      }}
+      onRemove={(key) => {
+        const gone = photos.find((p) => p.key === key)
+        if (gone) URL.revokeObjectURL(gone.url)
+        setPhotos((list) => list.filter((p) => p.key !== key))
+      }}
+    />
   )
-  const measure = (label: string, slot: MeasurePhotoSlot, fields: FieldDef[], extra?: React.ReactNode) => (
+  const measure = (label: string, slot: MeasurePhotoSlot, fields: FieldDef[]) => (
     <div className="grid gap-3 p-4 md:grid-cols-[minmax(0,1fr)_12rem]">
       {fields.map(field)}
-      {extra}
-      <div className="md:col-span-2">
-        <MeasurePhotos
-          label={label}
-          photos={photos.filter((p) => p.slot === slot)}
-          onAdd={(files) => {
-            setPhotos((list) => [
-              ...list,
-              ...files.map((file) => ({ key: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, slot, file, url: URL.createObjectURL(file) })),
-            ])
-            setDirty(true)
-          }}
-          onRemove={(key) => {
-            const gone = photos.find((p) => p.key === key)
-            if (gone) URL.revokeObjectURL(gone.url)
-            setPhotos((list) => list.filter((p) => p.key !== key))
-          }}
-        />
-      </div>
+      <div className="md:col-span-2">{photoArea(label, slot)}</div>
+    </div>
+  )
+  const stations = [...new Set((options?.kpovs ?? []).map((k) => k.station))]
+  const kpovField = options && (
+    <div data-invalid={!!errors.kpov}>
+      <label htmlFor="rc-kpov" className="mb-0.5 block text-sm text-slate-600">
+        KPOV × 設備<span className="ml-0.5 text-red-600">*</span>
+      </label>
+      <KpovPicker
+        kpovs={kind === 'repair' && station ? options.kpovs.filter((k) => k.station === station) : options.kpovs}
+        value={kpov}
+        onChange={chooseKpov}
+        error={errors.kpov}
+      />
     </div>
   )
 
@@ -343,36 +389,48 @@ export function RecordCreateForm({
             <>
               <Card title="基本資料">
                 <div className="space-y-3 p-4">
-                  <div data-invalid={!!errors.kpov}>
-                    <label htmlFor="rc-kpov" className="mb-0.5 block text-sm text-slate-600">
-                      KPOV × 設備<span className="ml-0.5 text-red-600">*</span>
-                    </label>
-                    <KpovPicker kpovs={options.kpovs} value={kpov} onChange={chooseKpov} error={errors.kpov} />
-                  </div>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    {(kind === 'repair' ? REPAIR_BASIC : COMPLAINT_BASIC).map(field)}
+                    {(kind === 'repair' ? REPAIR_BASIC : COMPLAINT_BASIC).map((f) => (
+                      <Fragment key={f.name}>
+                        {field(f)}
+                        {f.name === 'team' && (
+                          <div className="min-w-0">
+                            <label htmlFor="rc-station" className="mb-0.5 block text-sm text-slate-600">
+                              站別
+                            </label>
+                            <select
+                              id="rc-station"
+                              value={station}
+                              onChange={(e) => chooseStation(e.target.value)}
+                              className={`${INPUT} border-slate-300 bg-white`}
+                            >
+                              <option value="">請選擇</option>
+                              {stations.map((s) => (
+                                <option key={s}>{s}</option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                      </Fragment>
+                    ))}
                   </div>
+                  {kind === 'repair' && photoArea('基本資料', 'basic')}
                 </div>
               </Card>
               <Card title="原因分析">
-                <div className="grid gap-3 p-4 md:grid-cols-2">
-                  {long8D('cause_occur', '發生原因')}
-                  {long8D('cause_escape', '流出原因')}
-                </div>
+                <div className="px-4 pt-4">{kpovField}</div>
+                <CauseFields cell={cell} />
               </Card>
-              <Card title="短期對策" note="即緊急措施">
-                {measure('短期對策', 'short', SHORT_TERM)}
-              </Card>
-              <Card title="長期對策" note="即改善措施">
-                {measure(
-                  '長期對策',
-                  'long',
-                  LONG_TERM,
-                  kind === 'repair' && levelAfter !== null && !form.improvementEffectiveAt ? (
-                    <p className="text-sm text-amber-800 md:col-span-2">改善後的偵測方式已選，還要填「改善生效日期」，等級才會更新成改善後的 Level。</p>
-                  ) : undefined,
-                )}
-              </Card>
+              {kind === 'complaint' && (
+                <>
+                  <Card title="短期對策" note="即緊急措施">
+                    {measure('短期對策', 'short', SHORT_TERM)}
+                  </Card>
+                  <Card title="長期對策" note="即改善措施">
+                    {measure('長期對策', 'long', LONG_TERM)}
+                  </Card>
+                </>
+              )}
               <Card
                 title={`${kind === 'repair' ? '製程' : '客訴'}分析--品質管控力現狀盤查`}
                 note={kind === 'repair' ? 'Y、y 的偵測方式都選，這筆維修才會改變 KPOV 的等級' : undefined}
@@ -381,9 +439,13 @@ export function RecordCreateForm({
               </Card>
               <Card title="改善對策">
                 <CountermeasureTable cell={cell} />
+                <div className="px-3 pb-4">{photoArea('改善對策', 'action')}</div>
               </Card>
               <Card title="改善後--品質管控力盤查">
                 <InspectionTable side="after" cell={cell} />
+                {kind === 'repair' && levelAfter !== null && !eightD.done_text && (
+                  <p className="px-4 py-2 text-sm text-amber-800">還要在「改善對策」填實際完成時間，等級才會更新成改善後的 Level。</p>
+                )}
               </Card>
             </>
           )}

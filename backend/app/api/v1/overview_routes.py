@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from ...db import get_session
 from ...models import ImportBatch, User
 from ...services import auth as A
-from ...services import home, overview
+from ...services import home, overview, plant_board
 from ...services.broadcast import merged_broadcast
 from ..deps import current_user, visible_batches
 
@@ -50,6 +50,18 @@ def get_overview(
     return overview.summary(session, scope.batches, scope.parts, window)
 
 
+@router.get("/overview/plants")
+def get_plant_board(
+    window: str = WINDOW,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+):
+    """CNE 層：WJ1～WJ8 各廠彙總；沒有資料的廠為 0（v2.46，spec §51）。"""
+    if user.role not in A.ALL_PLANT_ROLES:
+        raise HTTPException(status_code=403, detail="只有管理層可以看 CNE（全公司）")
+    return plant_board.summary(session, visible_batches(session, user), window)
+
+
 @router.get("/overview/broadcast")
 def get_overview_broadcast(
     window: str = WINDOW,
@@ -61,6 +73,6 @@ def get_overview_broadcast(
 
 @router.get("/modules/kpis")
 def module_kpis(user: User = Depends(current_user), session: Session = Depends(get_session)):
-    """模塊頁：卡片關鍵數字、今日需要關注、各線資料更新時間；只算看得到的廠區。"""
+    """模塊頁卡片的關鍵數字；只算看得到的廠區。"""
     plants = None if user.role in A.ALL_PLANT_ROLES else [user.plant] if user.plant else []
     return home.summary(session, visible_batches(session, user), plants)

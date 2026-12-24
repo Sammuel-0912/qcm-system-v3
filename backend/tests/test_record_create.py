@@ -328,3 +328,49 @@ def test_create_with_eight_d_in_one_request(app_ctx):
     res = su.post("/api/v1/complaints", json=complaint, headers=H)
     assert res.status_code == 201, res.text
     assert _list(su, "/api/v1/complaints")["rate"]["done"] == done + 1
+
+
+@needs_1213
+def test_repair_new_basic_fields_and_done_date_improves(app_ctx):
+    """v2.48：基本資料新欄位；改善生效時間由改善對策的實際完成日帶出。"""
+    su = app_ctx(ADMIN)
+    _post(su, V1213.read_bytes())
+    options = su.get("/api/v1/records/form-options", headers=H).json()
+    scores = {m["name"]: m["score"] for m in options["methods"]}
+    worst, best = max(scores, key=scores.get), min(scores, key=scores.get)
+    k = options["kpovs"][0]
+    key = (k["kpovNo"], k["equipmentCode"])
+    fields = {
+        "defectCode": "D01", "productDefectCode": "P02", "productDefectDesc": "外觀刮傷",
+        "repairPartLocation": "C12", "responsibility": "製程", "defectCause": "治具磨損",
+        "remark": "已複測",
+    }
+    form = {
+        **fields, "serialNo": "NEW48A", "kpovNo": key[0], "equipmentCode": key[1],
+        "testedAt": f"{YESTERDAY}T15:30:00+08:00", "repairedAt": f"{YESTERDAY}T14:00:00+08:00",
+        "smallYMethodAfter": worst, "bigYMethodAfter": worst,
+        "smallYMethodImproved": best, "bigYMethodImproved": best,
+    }
+    res = su.post("/api/v1/repairs", json=form, headers=H)
+    assert res.status_code == 422
+    assert set(res.json()["detail"]["errors"]) == {"repairedAt"}
+    form["repairedAt"] = f"{YESTERDAY}T16:00:00+08:00"
+
+    # 沒有實際完成日：停在失效後的 Level
+    res = su.post("/api/v1/repairs", json=form, headers=H)
+    assert res.status_code == 201, res.text
+    d = su.get(f"/api/v1/repairs/{res.json()['id']}", headers=H).json()
+    assert {f: d[f] for f in fields} == fields
+    assert d["repairedAt"].startswith(f"{YESTERDAY}T08:00") and d["station"] == k["station"]
+    assert d["improvementAt"] is None and _levels(su)[key][1] == 3
+    assert su.delete(f"/api/v1/repairs/{d['id']}", headers=H).status_code == 200
+
+    # 同一天完成：改善排在失效之後，Level 變成改善後
+    pairs = {"countermeasure": "1. 換治具\n2. 加檔塊", "owner": "1. 甲\n2. 乙"}
+    form["eightD"] = {**pairs, "done_text": YESTERDAY}
+    res = su.post("/api/v1/repairs", json=form, headers=H)
+    assert res.status_code == 201, res.text
+    d = su.get(f"/api/v1/repairs/{res.json()['id']}", headers=H).json()
+    assert d["improvementAt"] == d["testedAt"] and _levels(su)[key][1] == 0
+    assert d["eightD"]["measures"]["content"] == pairs["countermeasure"]
+    assert d["eightD"]["measures"]["owner"] == pairs["owner"]

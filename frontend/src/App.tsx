@@ -75,6 +75,7 @@ export default function App() {
       <Route path="/admin/risk-compare" element={<Protected admin><RiskComparePage /></Protected>} />
       <Route path="/risk" element={<Protected><RiskPriorityPage /></Protected>} />
       <Route path="/level3" element={<Protected><Level3Page /></Protected>} />
+      <Route path="/level3/dashboard" element={<Protected><ArDashboardPage /></Protected>} />
       <Route path="/agent" element={<Protected><AgentPage /></Protected>} />
       <Route path="/import-check" element={<Protected><ImportCheckPage /></Protected>} />
       <Route path="/kpov-dictionary" element={<Protected><KpovDictionaryPage /></Protected>} />

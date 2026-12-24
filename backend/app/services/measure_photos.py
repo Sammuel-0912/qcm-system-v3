@@ -1,4 +1,4 @@
-"""維修／客訴的短期、長期對策照片（v2.42，spec §47）。"""
+"""維修／客訴的照片：短期、長期對策（v2.42，spec §47）、基本資料與改善對策（v2.48，spec §53）。"""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from ..models import MeasurePhoto
 from .check_monitor import utc
 from .eight_d_edit import record_key
 
-SLOTS = {"short": "短期對策", "long": "長期對策"}
+SLOTS = {"short": "短期對策", "long": "長期對策", "basic": "基本資料", "action": "改善對策"}
 MAX_PER_SLOT = 6
 
 
