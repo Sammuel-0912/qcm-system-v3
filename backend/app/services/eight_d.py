@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from ..importer.mapping import EIGHT_D_COLUMNS
+from ..importer.mapping import EIGHT_D_FIELDS
 
 
 def _iso(value: dt.datetime | None) -> str | None:
@@ -47,12 +47,21 @@ def eight_d_out(record, prefix: str = "") -> dict | None:
     def get(field: str):
         return getattr(record, prefix + field, None)
 
-    if not any(get(f) not in (None, "") for f in EIGHT_D_COLUMNS.values()):
+    if not any(get(f) not in (None, "") for f in EIGHT_D_FIELDS):
         return None
     return {
         "processUnit": get("process_unit"),
         "before": _side(get, "before", "product_kpov", "big_y_item_before"),
         "causes": {"occur": get("cause_occur"), "escape": get("cause_escape")},
+        "risk": {
+            "check": get("risk_check"),
+            "verdict": get("risk_verdict"),
+            "range": get("risk_range"),
+            "productQty": get("product_qty"),
+            "assessment": get("risk_assessment"),
+            "action": get("risk_action"),
+            "doneText": get("risk_done_text"),
+        },
         "measures": {
             "mgmtVerdict": get("mgmt_verdict"),
             "mgmt": get("mgmt_measure"),

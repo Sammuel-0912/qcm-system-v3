@@ -214,7 +214,7 @@ export default function ArDashboardPage() {
   const filtered = Boolean(equipmentCode || start || end || status)
 
   return (
-    <AppShell title="點檢看板" actions={actions}>
+    <AppShell title="高風險點檢看板" actions={actions}>
       <main className="mx-auto max-w-7xl space-y-6 px-6 py-6">
         {error && (
           <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>

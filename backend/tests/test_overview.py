@@ -13,15 +13,13 @@ import datetime as dt
 import sqlite3
 import tempfile
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import create_engine, select, text
 
 from app.services import auth as A
-from app.services import overview
-from app.services.due import due_matches, due_status
-from app.services.home import line_updates
+from app.services import overview, plant_board
+from app.services.due import due_matches, due_status, site_date
 from tests.test_eight_d_edit import H, V1213, _post
 from tests.test_rbac import ADMIN, V1026, app_ctx  # noqa: F401  (app_ctx 為 fixture)
 
@@ -180,8 +178,7 @@ def test_overview_scope_permissions(app_ctx, pm1_template_everywhere):
         one = app_ctx({"username": login, "password": f"{login}-password"})
         kpis = one.get("/api/v1/modules/kpis").json()
         assert kpis["lines"] == 1
-        assert [u["dataset"] for u in kpis["updates"]] == ["WJ1-DCS-PM1"]
-        assert {x["dataset"] for a in kpis["attention"] for x in a["lines"]} <= {"WJ1-DCS-PM1"}
+        assert not {"attention", "updates", "staleDays"} & set(kpis)  # v2.43 拿掉
 
 
 @needs_data
@@ -191,41 +188,17 @@ def test_home_numbers_match_pages(app_ctx, pm1_template_everywhere):
     _post(su, V1213.read_bytes())
     _post(su, V1026.read_bytes(), name="WJ2-ICS-AT1-數據庫-1026.xlsx")
     home = su.get("/api/v1/modules/kpis").json()
-    attention = {a["key"]: a for a in home["attention"]}
-    assert list(attention) == ["level3New", "checkWarn", "checkMissed", "overdue"]
     assert home["level3"] == _get(su, None, "year")["levels"][3]
-    assert home["checkMissed"] == attention["checkMissed"]["total"]
     alerts = su.get("/api/v1/overview/broadcast", params={"window": "month"}).json()["alerts"]
-    for key, kind in (("checkMissed", "missed"), ("checkWarn", "warn")):
-        assert attention[key]["total"] == sum(a["count"] for a in alerts if a["kind"] == kind)
-    overdue = {x["dataset"]: x["count"] for x in attention["overdue"]["lines"]}
-    for dataset in ("WJ1-DCS-PM1", "WJ2-ICS-AT1"):
-        res = su.get(
-            "/api/v1/repairs",
-            params={"due": "overdue_open", "pageSize": 50},
-            headers={"X-QCM-Dataset": dataset},
-        ).json()
-        assert res["total"] == overdue.get(dataset, 0)
-        assert all(r["due"]["doneAt"] is None for r in res["items"])
-    for a in home["attention"]:
-        assert a["total"] == sum(x["count"] for x in a["lines"])
-        assert [x["count"] for x in a["lines"]] == sorted(
-            (x["count"] for x in a["lines"]), reverse=True
-        )
-
-
-def test_home_line_updates_stale_after_30_days():
-    now = dt.datetime(2026, 12, 22, 4, tzinfo=dt.timezone.utc)
-    lines = [
-        SimpleNamespace(dataset=f"L{d}", imported_at=now - dt.timedelta(days=d))
-        for d in (0, 30, 31)
-    ]
-    rows = line_updates(lines, now)
-    assert [(r["dataset"], r["days"], r["stale"]) for r in rows] == [
-        ("L31", 31, True),
-        ("L30", 30, False),
-        ("L0", 0, False),
-    ]
+    assert home["checkMissed"] == sum(a["count"] for a in alerts if a["kind"] == "missed")
+    assert home["lastImport"] == site_date(dt.datetime.now(dt.timezone.utc)).isoformat()
+    # 製程風險「逾期且未完成」只列還沒完成的
+    res = su.get(
+        "/api/v1/repairs",
+        params={"due": "overdue_open", "pageSize": 50},
+        headers={"X-QCM-Dataset": "WJ1-DCS-PM1"},
+    ).json()
+    assert all(r["due"]["doneAt"] is None for r in res["items"])
 
 
 def test_due_overdue_open_excludes_done_late():
@@ -235,6 +208,35 @@ def test_due_overdue_open_excludes_done_late():
     assert not due_matches(due_status(day(1), day(5), today), "overdue_open")
     assert due_matches(due_status(day(1), day(5), today), "overdue")
     assert not due_matches(due_status(day(25), None, today), "overdue_open")
+
+
+def test_focus_items_include_any_worsening(monkeypatch):
+    """Level 0→1、1→2 的惡化也要進氣泡圖；沒有惡化的 Level 2 不進。"""
+    from types import SimpleNamespace as NS
+
+    from app.services import risk
+
+    def state(before, after):
+        return NS(level_baseline=before, level_current=after, small_y_current=3, big_y_current=7,
+                  is_escalated_open=after is not None and before is not None and after > before,
+                  events=[], last_event=None,
+                  kpov=NS(kpov_no=f"K{before}{after}", kpov_name="x", equipment_code="E1",
+                          station="s", attribute1=None))
+
+    pairs = [(0, 1), (1, 2), (2, 2), (3, 2), (3, 3), (0, 3), (1, 1), (None, None)]
+    monkeypatch.setattr(risk, "build_states", lambda *a, **k: [state(*p) for p in pairs])
+    monkeypatch.setattr(risk, "check_items", lambda *a: [])
+    monkeypatch.setattr(risk, "get_settings", lambda *a: None)
+    monkeypatch.setattr(risk, "item_check_counts", lambda *a, **k: {})
+    monkeypatch.setattr(risk, "item_key_of", lambda k: k.kpov_no)
+    empty = NS(scalars=lambda *a: NS(all=lambda: []))
+    w = {p["key"]: p["default"] for p in risk.PARAMS}
+    got = risk.collect_items(empty, 1, "d", w, focus=True)
+    assert [i["kpovNo"] for i in got] == ["K01", "K12", "K33", "K03"]
+    points = [risk.score_item(i["factors"], w)[1]["level"] for i in got]
+    assert points == [0, w["level2"], w["level3"], w["level3"]]
+    assert [i["kpovNo"] for i in risk.collect_items(empty, 1, "d", w)] == [
+        "K12", "K22", "K32", "K33", "K03"]
 
 
 def _merge(parts):
@@ -273,9 +275,15 @@ def test_overview_rollup_matches_each_line(app_ctx, pm1_template_everywhere):
     quad = su.get("/api/v1/quadrant", params={"view": "current"}, headers=H).json()["scope"]
     assert pm1["levels"] == [quad[f"level{i}"] for i in range(4)]
     assert pm1["unrated"] == quad["unrated"]
-    # 氣泡＝Level 2＋3 全部，key 不重複，依風險分數由高到低，分數與本週優先清單相同來源
-    assert len(pm1["bubbles"]) == pm1["levels"][2] + pm1["levels"][3]
-    assert {b["level"] for b in pm1["bubbles"]} <= {2, 3}
+    # 氣泡＝Level 3 全部＋惡化中（現況比基準嚴重），與 KPOV 明細一致；key 不重複，依分數由高到低
+    for b in cne["bubbles"]:
+        assert b["level"] == 3 or b["level"] > b["levelBaseline"]
+    assert sum(b["level"] == 3 for b in pm1["bubbles"]) == pm1["levels"][3]
+    kpovs = [k for lv in range(4) for k in su.get(
+        "/api/v1/kpov", params={"view": "current", "level": lv, "pageSize": 500}, headers=H).json()["items"]]
+    assert len(kpovs) == sum(pm1["levels"])
+    assert len(pm1["bubbles"]) == sum(
+        k["levelCurrent"] == 3 or k["escalatedOpen"] for k in kpovs)
     assert len({b["key"] for b in cne["bubbles"]}) == len(cne["bubbles"])
     scores = [b["score"] for b in cne["bubbles"]]
     assert scores == sorted(scores, reverse=True)
@@ -326,3 +334,64 @@ def test_overview_check_rates(app_ctx, pm1_template_everywhere):
     assert checks["missedRate"] == pytest.approx(checks["missed"] / checks["due"])
     assert checks["missed"] <= checks["due"] <= sum(r["expected"] for r in trend["series"])
     assert checks["items"] == [{"checkContent": top, "warn": checks["warn"]}]
+
+
+def test_recent_months_cross_year():
+    months = plant_board.recent_months(dt.date(2026, 2, 28))
+    assert len(months) == 12 and months[0] == "2025-03" and months[-1] == "2026-02"
+    assert "2025-12" in months and "2026-01" in months
+
+
+@needs_data
+def test_plant_board_matches_pages(app_ctx, pm1_template_everywhere):
+    """各廠數字要等於該廠總覽與製程風險管理；沒有資料的廠為 0；只有管理層與最高權限看得到。"""
+    su = app_ctx(ADMIN)
+    url = "/api/v1/overview/plants"
+    empty = su.get(url).json()  # 還沒有任何資料也回 0，不是 404
+    assert [p["plant"] for p in empty["plants"]] == list(A.PLANTS)
+    _post(su, V1213.read_bytes())
+    _post(su, V1026.read_bytes(), name="WJ1-DCS-PM2-數據庫-1026.xlsx")
+    _post(su, V1026.read_bytes(), name="WJ2-ICS-AT1-數據庫-1026.xlsx")
+    _user(su, "boss", A.ROLE_MANAGER, plant=None)
+    _user(su, "wj1admin", A.ROLE_PLANT_ADMIN)
+    _user(su, "op1", A.ROLE_USER)
+    assert app_ctx(MANAGER).get(url).status_code == 200
+    for login in ("wj1admin", "op1"):
+        res = app_ctx({"username": login, "password": f"{login}-password"}).get(url)
+        assert res.status_code == 403
+    assert su.get(url, params={"window": "quarter"}).status_code == 422
+
+    keys = {"WJ1": ["WJ1-DCS-PM1", "WJ1-DCS-PM2"], "WJ2": ["WJ2-ICS-AT1"]}
+    for window in ("day", "week", "month", "year"):
+        board = su.get(url, params={"window": window}).json()
+        rows = {p["plant"]: p for p in board["plants"]}
+        for plant in A.PLANTS[2:]:
+            assert rows[plant] == next(p for p in empty["plants"] if p["plant"] == plant)
+        for plant, datasets in keys.items():
+            row, page = rows[plant], _get(su, plant, window)
+            assert row["lines"] == len(datasets)
+            assert row["levels"] == page["levels"] and row["level3"] == page["levels"][3]
+            assert row["level3"] + row["escalated"] == len(page["bubbles"])
+            assert row["complaints"] == page["complaints"]
+            assert row["checks"] == {k: page["checks"][k] for k in row["checks"]}
+            assert sum(k["count"] for k in row["kpovs"]) == page["repairs"]
+            lists = [su.get("/api/v1/repairs", params={"pageSize": 1},
+                            headers={"X-QCM-Dataset": d}).json() for d in datasets]
+            assert row["eightD"] == {
+                "done": sum(x["rate"]["done"] for x in lists),
+                "total": sum(x["rate"]["total"] for x in lists),
+                "overdue": sum(x["dueStats"]["overdue"] for x in lists),
+            }
+    # 近 12 個月：由資料庫直接數
+    from app.db import SessionLocal
+    from app.models import FactRepair, ImportBatch
+
+    with SessionLocal() as s:
+        ats = s.scalars(select(FactRepair.tested_at).join(
+            ImportBatch, ImportBatch.id == FactRepair.batch_id).where(
+            ImportBatch.is_active.is_(True), ImportBatch.plant == "WJ1")).all()
+    today = site_date(dt.datetime.now(dt.timezone.utc))
+    days = [site_date(a) for a in ats]
+    expected = [sum(1 for d in days if d and d <= today and f"{d:%Y-%m}" == m)
+                for m in board["months"]]
+    assert rows["WJ1"]["repairsByMonth"] == expected and sum(expected) > 0

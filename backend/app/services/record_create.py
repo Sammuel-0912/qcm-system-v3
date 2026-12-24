@@ -17,7 +17,7 @@ from typing import Any
 from sqlalchemy import DateTime, select
 from sqlalchemy.orm import Session
 
-from ..importer.mapping import EIGHT_D_COLUMNS
+from ..importer.mapping import EIGHT_D_FIELDS
 from ..models import DimDetectionMethod, FactComplaint, FactKpov, FactRepair
 from . import eight_d_edit
 from .auth import can_import
@@ -36,7 +36,11 @@ REPAIR_TEXT = {
     "defect_cause": "不良原因",
     "countermeasure": "處理對策",
     "technician": "維修人員",
-    "remark": "備註",
+    "remark": "維修備註",
+    "defect_code": "不良代碼",
+    "product_defect_code": "產品不良代碼",
+    "repair_part_location": "維修零件位置",
+    "responsibility": "責任分類",
     "emergency_measure": "緊急措施",
     "improvement": "長期措施",
 }
@@ -61,6 +65,7 @@ DATE_LABELS = {
     "complained_at": "客訴日期",
     "emergency_measure_at": "緊急措施日期",
     "improvement_effective_at": "改善生效日期",
+    "repaired_at": "修復時間",
 }
 BASE_LABELS = {
     "serial_no": "序號",
@@ -73,10 +78,7 @@ BASE_LABELS = {
     **REPAIR_METHODS,
     **COMPLAINT_TEXT,
     **DATE_LABELS,
-    "responsibility": "責任分類",
     "sub_category": "子分類",
-    "repair_part_location": "維修零件位置",
-    "repaired_at": "維修時間",
     "responsible_dept": "責任單位",
 }
 FUTURE_SLACK = dt.timedelta(minutes=10)
@@ -197,6 +199,21 @@ def _stamp(record, user) -> None:
     record.created_at = dt.datetime.now(dt.timezone.utc)
 
 
+def _done_time(eight_d: Any, tested: dt.datetime | None) -> dt.datetime | None:
+    """改善生效時間＝改善對策的實際完成日（v2.48，表單不再另外填生效日期）。
+
+    完成日只有日期（存成 UTC 午夜）；和測試同一天時改用測試時間，否則改善會排在失效之前。
+    """
+    from ..importer.excel import _complaint_dates
+
+    done, all_done = _complaint_dates(_text((eight_d or {}).get("done_text")))
+    if done is None or not all_done:
+        return None
+    if tested is not None and done.date() == tested.astimezone(SITE_TZ).date():
+        return max(done, tested)
+    return done
+
+
 def build_repair(session: Session, batch, form: dict, user) -> FactRepair:
     """驗證表單並建立維修紀錄（尚未重算等級）。"""
     errors: dict[str, str] = {}
@@ -222,8 +239,23 @@ def build_repair(session: Session, batch, form: dict, user) -> FactRepair:
         values[field] = _parse_time(
             form.get(_camel(field)), DATE_LABELS[field], _camel(field), errors, required=False
         )
+    repaired = _parse_time(
+        form.get("repairedAt"), "修復時間", "repairedAt", errors, required=False
+    )
+    if repaired is not None:
+        if repaired > dt.datetime.now(dt.timezone.utc) + FUTURE_SLACK:
+            errors["repairedAt"] = "修復時間不能晚於現在"
+        elif tested is not None and repaired < tested:
+            errors["repairedAt"] = "修復時間不能早於測試時間"
+    values["repaired_at"] = repaired
     if errors:
         raise RecordInvalid(errors)
+    if (
+        values["improvement_effective_at"] is None
+        and values["small_y_method_improved"]
+        and values["big_y_method_improved"]
+    ):
+        values["improvement_effective_at"] = _done_time(form.get("eightD"), tested)
     assert kpov is not None and serial is not None and tested is not None
     serial = serial.upper()
     existing = session.scalar(
@@ -338,7 +370,7 @@ def _label(kind: str, field: str) -> tuple[str, str]:
     return field, "base"
 
 
-_EIGHT_D_FIELDS = set(EIGHT_D_COLUMNS.values())
+_EIGHT_D_FIELDS = set(EIGHT_D_FIELDS)
 
 
 def _show(value: Any) -> str | None:
@@ -432,7 +464,7 @@ def use_excel(kind: str, record) -> None:
         setattr(record, name, values.get(name))
     p = eight_d_edit.prefix(kind)
     record.eight_d_source = eight_d_edit.excel_source(
-        {f: values.get(p + f) for f in EIGHT_D_COLUMNS.values()}
+        {f: values.get(p + f) for f in EIGHT_D_FIELDS}
     )
     for name in _META:
         setattr(record, name, None)

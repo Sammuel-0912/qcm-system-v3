@@ -16,7 +16,9 @@ from ...db import get_session
 from ...importer.excel import ImportReport
 from ...importer.level_events import rederive_batch_events
 from ...models import FactComplaint, FactRepair
+from ...services import eight_d_edit, measure_photos
 from ...services import record_create as R
+from ...services.photos import drop_photo
 from ..deps import Scope, current_scope
 
 router = APIRouter(prefix="/api/v1", tags=["records"])
@@ -48,6 +50,33 @@ def _conflict(err: R.RecordConflict) -> HTTPException:
     return HTTPException(status_code=409, detail={"message": str(err), "id": err.existing_id})
 
 
+def _build(build, form: dict[str, Any], scope: Scope, session: Session):
+    """驗證並建立紀錄；表單可帶 eightD，兩邊的錯誤一次回報（8D 欄位加 eightD. 前綴）。"""
+    eight_d = form.get("eightD") or {}
+    if not isinstance(eight_d, dict):
+        raise HTTPException(status_code=422, detail="eightD 格式不正確")
+    errors: dict[str, str] = {}
+    try:
+        eight_d_edit.validate(eight_d)
+    except eight_d_edit.EightDInvalid as err:
+        errors = {f"eightD.{field}": message for field, message in err.errors.items()}
+    try:
+        record = build(session, scope.batch, form, scope.user)
+    except R.RecordInvalid as err:
+        raise _invalid(R.RecordInvalid({**err.errors, **errors})) from err
+    except R.RecordConflict as err:
+        raise _conflict(err) from err
+    if errors:
+        raise _invalid(R.RecordInvalid(errors))
+    return record, eight_d
+
+
+def _write_eight_d(kind: str, record, eight_d: dict, scope: Scope, session: Session) -> None:
+    if eight_d:
+        user = scope.user.display_name or scope.user.username
+        eight_d_edit.write_system(session, scope.dataset, kind, record, eight_d, user)
+
+
 @router.get("/records/form-options")
 def form_options(scope: Scope = Depends(current_scope), session: Session = Depends(get_session)):
     """新增表單用：這條線的 KPOV × 設備清單與偵測方式字典。"""
@@ -61,14 +90,10 @@ def create_repair(
     session: Session = Depends(get_session),
 ):
     batch = scope.batch
-    try:
-        repair = R.build_repair(session, batch, form, scope.user)
-    except R.RecordInvalid as err:
-        raise _invalid(err)
-    except R.RecordConflict as err:
-        raise _conflict(err)
+    repair, eight_d = _build(R.build_repair, form, scope, session)
     session.add(repair)
     session.flush()
+    _write_eight_d("repair", repair, eight_d, scope, session)
     _bump(batch, "repairs", 1)
     _rederive(session, batch)
     session.commit()
@@ -82,13 +107,10 @@ def create_complaint(
     session: Session = Depends(get_session),
 ):
     batch = scope.batch
-    try:
-        complaint = R.build_complaint(session, batch, form, scope.user)
-    except R.RecordInvalid as err:
-        raise _invalid(err)
-    except R.RecordConflict as err:
-        raise _conflict(err)
+    complaint, eight_d = _build(R.build_complaint, form, scope, session)
     session.add(complaint)
+    session.flush()
+    _write_eight_d("complaint", complaint, eight_d, scope, session)
     _bump(batch, "complaints", 1)
     session.commit()
     return {"id": complaint.id}
@@ -109,10 +131,13 @@ def delete_complaint(
         raise HTTPException(status_code=409, detail="Excel 匯入的客訴請在客訴報表刪除後重新匯入")
     if not R.can_manage(scope.user, c, batch):
         raise HTTPException(status_code=403, detail="只有新增者本人或管理者可以刪除")
+    photo_urls = measure_photos.delete_all(session, scope.dataset, "complaint", c)
     session.delete(c)
     _bump(batch, "complaints", -1)
     _note(batch, "complaintDeletions", c.report_no or c.serial_no, c.kpov_no, scope.user.username)
     session.commit()
+    for url in photo_urls:
+        drop_photo(url)
     return {"deleted": complaint_id}
 
 

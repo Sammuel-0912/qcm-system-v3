@@ -1,13 +1,16 @@
-"""照片上傳與讀取的共用程式：拍照點檢（§13）與 Level 3 不良圖片（§38）。"""
+"""照片上傳與讀取的共用程式：拍照點檢（§13）、Level 3 不良圖片（§38）與對策照片（§47）。"""
 
 from __future__ import annotations
 
 import io
+import logging
 from pathlib import Path
 
 from fastapi import HTTPException, UploadFile
 
 from .storage import get_storage, key_from_url
+
+log = logging.getLogger(__name__)
 
 PHOTO_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 PHOTO_MAX_BYTES = 10 * 1024 * 1024
@@ -66,6 +69,17 @@ def photo_bytes(photo_url: str | None) -> bytes | None:
         return get_storage().get(key)
     except Exception:
         return None
+
+
+def drop_photo(photo_url: str) -> None:
+    """刪除已不再使用的照片檔；失敗只留紀錄，不影響已完成的更新。"""
+    key = key_from_url(photo_url)
+    if key is None:
+        return
+    try:
+        get_storage().delete(key)
+    except Exception:
+        log.warning("無法刪除舊照片檔 %s", key, exc_info=True)
 
 
 def thumbnail(data: bytes | None):

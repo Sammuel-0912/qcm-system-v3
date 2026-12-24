@@ -3,10 +3,9 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 
 import { api, type ModuleKpis } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
-import { PlatformLink, useAgentEnabled } from '../components/AppShell'
-import { AttentionPanel, UpdatesPanel } from '../components/HomePanels'
+import { useAgentEnabled } from '../components/AppShell'
 import { LineArt } from '../components/LineArt'
-import { UserMenu } from '../components/SessionControls'
+import { ModuleHeader } from '../components/ModuleHeader'
 import { MODULES, accessOf, lockReason, pagesFor, usableModules, type ModuleDef } from '../modules'
 
 function greeting(now = new Date()) {
@@ -18,10 +17,10 @@ function Icon({ d, muted }: { d: string; muted?: boolean }) {
   return (
     <span
       className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-xl ${
-        muted ? 'bg-slate-200/70 text-slate-500' : 'bg-white/15 text-white ring-1 ring-white/30'
+        muted ? 'bg-white/60 text-slate-600' : 'bg-white/15 text-white ring-1 ring-white/30'
       }`}
     >
-      <svg viewBox="0 0 24 24" className="h-8 w-8" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <svg viewBox="0 0 24 24" className="h-10 w-10" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <path d={d} />
       </svg>
     </span>
@@ -61,7 +60,8 @@ function Kpi({ mod, kpis }: { mod: ModuleDef; kpis: ModuleKpis | null }) {
 /**
  * 模塊頁（v2.39，spec §44）：登入後先到這裡。沒有權限的模塊照樣顯示但鎖住，點了說明需要什麼權限；
  * 只有一個模塊可用時直接進去。
- * v2.41（spec §46）：深藍橫幅＋產線圖，卡片放關鍵數字，下方是今日需要關注與各線資料更新時間。
+ * v2.41（spec §46）：深藍橫幅＋產線圖，卡片放關鍵數字。
+ * v2.43（spec §48）：頁首改 Delta 樣式並加地區，只留 6 個模塊。
  */
 export default function ModulesPage() {
   const { user } = useAuth()
@@ -70,7 +70,6 @@ export default function ModulesPage() {
   const role = user?.role
   const agent = useAgentEnabled(role === 'super_admin')
   const [kpis, setKpis] = useState<ModuleKpis | null>(null)
-  const [failed, setFailed] = useState(false)
   const denied = (location.state as { denied?: string } | null)?.denied
   const [toast, setToast] = useState<string | null>(denied ?? null)
 
@@ -79,7 +78,7 @@ export default function ModulesPage() {
     api
       .moduleKpis()
       .then((k) => alive && setKpis(k))
-      .catch(() => alive && setFailed(true)) // 數字只是輔助，拿不到仍可進模塊
+      .catch(() => undefined) // 數字只是輔助，拿不到仍可進模塊
     return () => {
       alive = false
     }
@@ -105,16 +104,9 @@ export default function ModulesPage() {
 
   return (
     <div className="min-h-screen bg-[#eef6fd] text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center gap-3 px-6 py-3">
-          <PlatformLink className="text-xl sm:text-[26px]" />
-          <div className="ml-auto">
-            <UserMenu />
-          </div>
-        </div>
-      </header>
+      <ModuleHeader />
       <div className="relative">
-      <div className="absolute inset-x-0 top-0 h-[300px] bg-[linear-gradient(115deg,#062c4d,#0a4f86_60%,#0b6cb4)]" aria-hidden>
+      <div className="absolute inset-x-0 top-0 h-[368px] bg-[linear-gradient(115deg,#062c4d,#0a4f86_60%,#0b6cb4)]" aria-hidden>
         <div className="mx-auto flex max-w-6xl justify-end px-6 pt-3">
           <LineArt className="hidden w-[380px] pt-5 text-[#8fd0fb] opacity-75 md:block lg:w-[560px] lg:pt-0" />
         </div>
@@ -146,25 +138,25 @@ export default function ModulesPage() {
                   title={locked ?? m.desc}
                   className={`flex h-full min-h-52 w-full flex-col gap-4 rounded-xl border-2 p-6 text-left transition ${
                     m.comingSoon
-                      ? 'cursor-default border-dashed border-slate-300 bg-[#eef6fd]'
+                      ? 'cursor-default border-dashed border-[#7fbdeb] bg-[#CDE7FB]'
                       : locked
-                        ? 'cursor-not-allowed border-slate-200 bg-slate-100'
+                        ? 'cursor-not-allowed border-[#9fd0f4] bg-[#CDE7FB]'
                         : 'border-[#5bb8f2] bg-[#0086DB] shadow-sm hover:-translate-y-0.5 hover:bg-[#0078C6] hover:shadow-lg'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <Icon d={m.icon} muted={!!locked} />
-                    {m.comingSoon && <span className="rounded bg-slate-200 px-2 py-0.5 text-sm text-slate-600">規劃中</span>}
+                    {m.comingSoon && <span className="rounded bg-white px-2 py-0.5 text-sm text-slate-600">規劃中</span>}
                     {!locked && access === 'read' && (
                       <span className="rounded bg-white px-2 py-0.5 text-sm font-medium text-amber-700">只能看</span>
                     )}
                     {locked && !m.comingSoon && (
-                      <span className="text-slate-400">
+                      <span className="text-slate-500">
                         <LockIcon />
                       </span>
                     )}
                   </div>
-                  <span className={`text-[28px] font-bold leading-tight ${locked ? 'text-slate-500' : 'text-white'}`}>
+                  <span className={`text-[28px] font-bold leading-tight ${locked ? 'text-slate-600' : 'text-white'}`}>
                     {m.name}
                   </span>
                   {!locked && <Kpi mod={m} kpis={kpis} />}
@@ -173,17 +165,6 @@ export default function ModulesPage() {
             )
           })}
         </ul>
-
-        {kpis ? (
-          <div className="mt-4 grid items-start gap-4 lg:grid-cols-[1.25fr_1fr]">
-            <AttentionPanel attention={kpis.attention} />
-            <UpdatesPanel updates={kpis.updates} staleDays={kpis.staleDays} />
-          </div>
-        ) : (
-          <p className="mt-4 rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600" role="status">
-            {failed ? '今日需要關注與資料更新時間載入失敗，請重新整理' : '載入今日需要關注…'}
-          </p>
-        )}
       </main>
       </div>
       {toast && (

@@ -344,7 +344,7 @@ REPAIR_FIELDS = tuple(
             # 1019 版起的 8D 區塊（含由預計／實際完成時間推出的日期）
             *(
                 M.REPAIR_EIGHT_D_PREFIX + f
-                for f in (*M.EIGHT_D_COLUMNS.values(), "planned_at", "done_at")
+                for f in (*M.EIGHT_D_FIELDS, "planned_at", "done_at")
             ),
         ]
     )
@@ -882,7 +882,7 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
             values = _repair_values(old)
             if old.eight_d_source:
                 # v2.37：8D 以 Excel 原值比對與沿用，系統修改匯入後再套回（避免被算成「內容有變」）
-                for field in M.EIGHT_D_COLUMNS.values():
+                for field in M.EIGHT_D_FIELDS:
                     values[M.REPAIR_EIGHT_D_PREFIX + field] = old.eight_d_source.get(field)
                 planned, _ = _complaint_dates(values[M.REPAIR_EIGHT_D_PREFIX + "planned_text"])
                 done, all_done = _complaint_dates(values[M.REPAIR_EIGHT_D_PREFIX + "done_text"])
@@ -923,7 +923,7 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
             eight_d_source=None
             if meta
             else excel_source(
-                {f: values.get(M.REPAIR_EIGHT_D_PREFIX + f) for f in M.EIGHT_D_COLUMNS.values()}
+                {f: values.get(M.REPAIR_EIGHT_D_PREFIX + f) for f in M.EIGHT_D_FIELDS}
             ),
         )
         session.add(repair)
@@ -1450,7 +1450,7 @@ def _eight_d_values(row: tuple, index: dict[str, int]) -> dict[str, Any]:
         i = index.get(field)
         return row[i] if i is not None and i < len(row) else None
 
-    data: dict[str, Any] = {field: _clean_text(raw(field)) for field in M.EIGHT_D_COLUMNS.values()}
+    data: dict[str, Any] = {field: _clean_text(raw(field)) for field in M.EIGHT_D_FIELDS}
     for field in M.EIGHT_D_INT_FIELDS:
         data[field] = _to_int(data[field])
     for field in M.EIGHT_D_LEVEL_FIELDS:

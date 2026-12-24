@@ -1,5 +1,6 @@
 import type { DatasetInfo } from '../api/client'
 import { PLANTS } from '../api/client'
+import { ACTIVE_REGION, REGIONS } from '../regions'
 
 /** 總覽的範圍：[] = CNE（全公司）、[廠區]、[廠區, 產品廠]、[廠區, 產品廠, 線別] */
 export type ScopePath = string[]
@@ -91,6 +92,22 @@ export function ScopeFilter({ datasets, path, canSeeAll, onChange }: Props) {
               CNE
             </button>
           </div>
+          {arrow}
+          <label className="min-w-0 flex-[1_1_44%] sm:flex-none">
+            <span className="mb-1 block text-xs font-medium text-slate-500">地區</span>
+            <select
+              value={ACTIVE_REGION}
+              onChange={() => undefined}
+              className="h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-700 sm:min-w-28"
+            >
+              {REGIONS.map(({ name }) => (
+                <option key={name} value={name} disabled={name !== ACTIVE_REGION}>
+                  {name}
+                  {name !== ACTIVE_REGION && '（尚未開放）'}
+                </option>
+              ))}
+            </select>
+          </label>
           {arrow}
         </>
       )}

@@ -4,12 +4,13 @@ import { useSearchParams } from 'react-router-dom'
 import { api, type FilteredPaged, type ListFilter, type RepairRow } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { AppShell } from '../components/AppShell'
-import { DuePie, EMPTY_FILTER, ListFilterBar, DueBadge } from '../components/DueTracking'
+import { EMPTY_FILTER, ListFilterBar, DueBadge } from '../components/DueTracking'
 import { LevelChange } from '../components/LevelChip'
 import { Pager } from '../components/ListToolbar'
 import { RecordCreateForm } from '../components/RecordCreateForm'
 import { RecordDetailDrawer, type RecordTarget } from '../components/RecordDetailDrawer'
 import { OriginTags, SourceBanner } from '../components/RecordSource'
+import { TrackingPies } from '../components/TrackingPies'
 import { formatLocalDateTime } from '../utils/datetime'
 
 // 測試時間是實際時刻（UTC 儲存），要轉本地時間；不可直接截字串（spec REQ-CHK-07）
@@ -19,7 +20,7 @@ function stamp(value: string | null) {
 
 /**
  * 製程風險管理：修護報表的維修紀錄；點列開 8D 明細／等級歷程。
- * 上方為預計完成／逾期圓餅與篩選（測試時間、機種、站別、KPOV、改善時間、完成期限，spec §17）。
+ * 上方為完成率、逾期、KPOV 分布三個圓餅，下方一列篩選（機種、站別、KPOV、完成期限；spec §17、§50）。
  */
 export default function ProcessPage() {
   // 從模塊頁「8D 逾期」點進來時先篩出逾期且未完成（v2.41）
@@ -68,20 +69,15 @@ export default function ProcessPage() {
     >
       <main className="mx-auto max-w-7xl space-y-4 px-6 py-6">
         {data && (
-          <DuePie
-            stats={data.dueStats}
-            selected={filter.due}
-            onSelect={(due) => changeFilter({ ...filter, due })}
-            rate={{
-              title: '完成率',
-              done: data.rate.done,
-              total: data.rate.total,
-              doneLabel: '已完成',
-              hint: '已完成＝8D 有實際完成日期；總數依目前篩選（不含完成期限）。',
-            }}
+          <TrackingPies
+            data={data}
+            filter={filter}
+            onChange={changeFilter}
+            rateText={{ title: '完成率', hint: '已完成＝8D 有實際完成日期', done: '已完成', open: '未完成' }}
+            countLabel="維修筆數"
           />
         )}
-        <ListFilterBar value={filter} onChange={changeFilter} options={data?.options} occurredLabel="測試時間" groupLabel="機種" />
+        <ListFilterBar value={filter} onChange={changeFilter} options={data?.options} groupLabel="機種" />
         <SourceBanner counts={data?.sourceCounts} filter={filter} onChange={changeFilter} />
         {error && <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
         {notice && (
@@ -169,12 +165,14 @@ export default function ProcessPage() {
             setCreating(false)
             setDetail({ repairId: id })
           }}
-          onCreated={(id) => {
+          onCreated={(_id, failedPhotos) => {
             setCreating(false)
-            setReload((n) => n + 1)
-            void api.repair(id).then((r) =>
-              setDetail({ repairId: id, kpovNo: r.kpovNo, equipmentCode: r.equipmentCode, startEightD: true }),
+            setNotice(
+              failedPhotos > 0
+                ? `已新增維修紀錄，但有 ${failedPhotos} 張照片上傳失敗，請點清單上的那一列，到「編輯 8D」補傳`
+                : '已新增維修紀錄，點清單上的那一列可以看明細或補填 8D',
             )
+            setReload((n) => n + 1)
           }}
         />
       )}

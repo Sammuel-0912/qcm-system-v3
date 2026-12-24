@@ -237,6 +237,9 @@ class FactRepair(Base):
     countermeasure: Mapped[str | None] = mapped_column(Text)
     responsible_dept: Mapped[str | None] = mapped_column(Text)
     remark: Mapped[str | None] = mapped_column(Text)
+    # v2.48：不良代碼、產品不良代碼（系統新增時填；修護報表日後加同名欄位時自動匯入）
+    defect_code: Mapped[str | None] = mapped_column(Text)
+    product_defect_code: Mapped[str | None] = mapped_column(Text)
     station: Mapped[str | None] = mapped_column(Text)
     equipment_code: Mapped[str | None] = mapped_column(Text)
     kpov_no: Mapped[str | None] = mapped_column(Text)
@@ -271,6 +274,14 @@ class FactRepair(Base):
     d8_kpiv_level_before: Mapped[str | None] = mapped_column(Text)
     d8_cause_occur: Mapped[str | None] = mapped_column(Text)
     d8_cause_escape: Mapped[str | None] = mapped_column(Text)
+    # 原因分析的風險欄位（v2.49，只在系統上填）
+    d8_risk_check: Mapped[str | None] = mapped_column(Text)
+    d8_risk_verdict: Mapped[str | None] = mapped_column(Text)
+    d8_risk_range: Mapped[str | None] = mapped_column(Text)
+    d8_product_qty: Mapped[int | None] = mapped_column(Integer)
+    d8_risk_assessment: Mapped[str | None] = mapped_column(Text)
+    d8_risk_action: Mapped[str | None] = mapped_column(Text)
+    d8_risk_done_text: Mapped[str | None] = mapped_column(Text)
     d8_mgmt_verdict: Mapped[str | None] = mapped_column(Text)
     d8_mgmt_measure: Mapped[str | None] = mapped_column(Text)
     d8_tech_ccsc_interception: Mapped[str | None] = mapped_column(Text)
@@ -399,6 +410,14 @@ class FactComplaint(Base):
     level_before: Mapped[int | None] = mapped_column(SmallInteger)
     cause_occur: Mapped[str | None] = mapped_column(Text)
     cause_escape: Mapped[str | None] = mapped_column(Text)
+    # 原因分析的風險欄位（v2.49，只在系統上填）
+    risk_check: Mapped[str | None] = mapped_column(Text)
+    risk_verdict: Mapped[str | None] = mapped_column(Text)
+    risk_range: Mapped[str | None] = mapped_column(Text)
+    product_qty: Mapped[int | None] = mapped_column(Integer)
+    risk_assessment: Mapped[str | None] = mapped_column(Text)
+    risk_action: Mapped[str | None] = mapped_column(Text)
+    risk_done_text: Mapped[str | None] = mapped_column(Text)
     # 改善對策
     countermeasure: Mapped[str | None] = mapped_column(Text)
     owner: Mapped[str | None] = mapped_column(Text)
@@ -629,6 +648,8 @@ class CheckPhotoInspection(Base):
 
     id: Mapped[int] = _pk()
     equipment_code: Mapped[str] = mapped_column(Text, nullable=False)
+    # 呼叫端傳來的設備名稱（v2.47，選填）：只留存，不用來比對點檢項目
+    equipment_name: Mapped[str | None] = mapped_column(Text)
     kpov_no: Mapped[str | None] = mapped_column(Text)
     check_content: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(8), nullable=False, default="ok")
@@ -1039,6 +1060,36 @@ class EightDEdit(Base):
     fields: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     updated_by: Mapped[str | None] = mapped_column(Text)
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+MEASURE_PHOTO_SLOTS = ("short", "long", "basic", "action")
+
+
+class MeasurePhoto(Base):
+    """v2.42：維修／客訴的照片（spec §47、§53），每一種最多 6 張。
+
+    short／long 為短期、長期對策；v2.48 加 basic（基本資料）與 action（改善對策）。
+
+    和 EightDEdit 一樣以（資料集, 種類, record_key）認同一筆紀錄，重新匯入 Excel 不會洗掉。
+    """
+
+    __tablename__ = "measure_photo"
+    __table_args__ = (
+        Index("ix_measure_photo_record", "dataset", "kind", "record_key"),
+        CheckConstraint("kind IN ('repair','complaint')", name="ck_measure_photo_kind"),
+        CheckConstraint(f"slot IN {MEASURE_PHOTO_SLOTS}", name="ck_measure_photo_slot"),
+    )
+
+    id: Mapped[int] = _pk()
+    dataset: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    record_key: Mapped[str] = mapped_column(Text, nullable=False)
+    slot: Mapped[str] = mapped_column(String(8), nullable=False)
+    photo_url: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    uploaded_by: Mapped[str] = mapped_column(Text, nullable=False)
+    uploaded_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: dt.datetime.now(dt.timezone.utc)
+    )
 
 
 class EightDEditLog(Base):

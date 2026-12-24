@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 
-import { api, type Complaint, type HistoryResponse, type RecordInfo, type RecordKind, type RepairRecord } from '../api/client'
+import { api, type Complaint, type HistoryResponse, type MeasurePhoto, type RecordInfo, type RecordKind, type RepairRecord } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { formatLocalDateTime } from '../utils/datetime'
 import { FIELD_LABELS } from './EightDForm'
+import { EightDEditScreen } from './EightDEditScreen'
 import { EightDPanel } from './EightDPanel'
 import { LevelTimeline } from './LevelTimeline'
+import { MeasurePhotos } from './MeasurePhotos'
 
 /** 要開的紀錄：維修或客訴，另帶 KPOV×設備供「等級歷程」分頁使用 */
 export type RecordTarget = {
@@ -13,8 +15,6 @@ export type RecordTarget = {
   complaintId?: number | null
   kpovNo?: string | null
   equipmentCode?: string | null
-  /** v2.38：剛新增完，直接打開 8D 表單 */
-  startEightD?: boolean
 }
 
 type Tab = 'detail' | 'history'
@@ -23,12 +23,46 @@ function day(value: string | null) {
   return value ? value.slice(0, 10) : null
 }
 
-function Measure({ title, text, at, tone }: { title: string; text: string | null; at: string | null; tone: string }) {
+function Measure({
+  title,
+  text,
+  at,
+  tone,
+  photos,
+}: {
+  title: string
+  text: string | null
+  at: string | null
+  tone: string
+  photos: MeasurePhoto[]
+}) {
   return (
     <div className="rounded-md border border-slate-200 bg-white p-3">
       <h4 className="mb-1 text-xs font-semibold text-[#1F5C7A]">{title}</h4>
       <p className="whitespace-pre-wrap text-sm text-slate-800">{text || '—'}</p>
       {at && <p className={`mt-1 text-xs tabular-nums ${tone}`}>{day(at)}</p>}
+      {photos.length > 0 && (
+        <div className="mt-2">
+          <MeasurePhotos
+            label={title}
+            photos={photos.map((p) => ({ key: p.id, url: p.url, note: `${p.uploadedBy}・${formatLocalDateTime(p.uploadedAt).slice(0, 16)}` }))}
+          />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** 基本資料、改善對策的照片（v2.48）；沒有照片就不顯示 */
+function PhotoBox({ title, photos }: { title: string; photos: MeasurePhoto[] }) {
+  if (photos.length === 0) return null
+  return (
+    <div className="rounded-md border border-slate-200 bg-white p-3">
+      <h4 className="mb-2 text-xs font-semibold text-[#1F5C7A]">{title}照片</h4>
+      <MeasurePhotos
+        label={title}
+        photos={photos.map((p) => ({ key: p.id, url: p.url, note: `${p.uploadedBy}・${formatLocalDateTime(p.uploadedAt).slice(0, 16)}` }))}
+      />
     </div>
   )
 }
@@ -171,6 +205,7 @@ export function RecordDetailDrawer({
     setEightDVersion((n) => n + 1)
     onEightDChanged?.()
   }
+  const [editing, setEditing] = useState(false)
   const [resolved, setResolved] = useState<string | null>(null)
   const onResolved = (message: string) => {
     setResolved(message)
@@ -183,6 +218,7 @@ export function RecordDetailDrawer({
     setComplaint(null)
     setHistory(null)
     setResolved(null)
+    setEditing(false)
     setTab('detail')
     const fail = (err: unknown) => setError(err instanceof Error ? err.message : '載入失敗')
     if (target.repairId) void api.repair(target.repairId).then(setRepair).catch(fail)
@@ -202,7 +238,8 @@ export function RecordDetailDrawer({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      // 正在看照片大圖時，Esc 只關大圖
+      if (e.key === 'Escape' && !document.querySelector('[data-photo-viewer]')) onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -245,6 +282,39 @@ export function RecordDetailDrawer({
       setDeleting(false)
     }
   }
+  const record = repair ?? complaint
+  const photosOf = (slot: MeasurePhoto['slot']) => (record?.photos ?? []).filter((p) => p.slot === slot)
+  const facts = repair ? (
+    <Facts
+      lines={[
+        ['測試時間', repair.testedAt ? formatLocalDateTime(repair.testedAt) : null],
+        ['站別', repair.station],
+        ['機種／工單', [repair.productModel, repair.workOrder].filter(Boolean).join('／') || null],
+        ['線別／組別', [repair.line, repair.team].filter(Boolean).join('／') || null],
+        ['不良代碼', repair.defectCode],
+        ['產品不良代碼', repair.productDefectCode],
+        ['不良描述', repair.defectDesc],
+        ['產品不良描述', repair.productDefectDesc],
+        ['維修零件位置', repair.repairPartLocation],
+        ['責任分類', repair.responsibility],
+        ['不良原因／小分類', [repair.defectCause, repair.subCategory].filter(Boolean).join('／') || null],
+        ['處理對策', repair.countermeasure],
+        ['維修人員', repair.technician],
+        ['修復時間', repair.repairedAt ? formatLocalDateTime(repair.repairedAt) : null],
+        ['維修備註', repair.remark],
+      ]}
+    />
+  ) : complaint ? (
+    <Facts
+      lines={[
+        ['日期', day(complaint.complainedAt)],
+        ['客戶', complaint.customer],
+        ['類別', complaint.category],
+        ['客訴項目', complaint.item],
+        ['廠區／產品廠', [complaint.site, complaint.plant].filter(Boolean).join('／') || null],
+      ]}
+    />
+  ) : null
   const heading = repair
     ? `維修 ${repair.serialNo ?? ''}`
     : complaint
@@ -307,30 +377,23 @@ export function RecordDetailDrawer({
         ) : repair ? (
           <>
             {repair.record && <OriginBox kind="repair" id={repair.id} info={repair.record} onResolved={onResolved} />}
-            <Facts
-              lines={[
-                ['測試時間', repair.testedAt ? formatLocalDateTime(repair.testedAt) : null],
-                ['站別', repair.station],
-                ['機種／工單', [repair.productModel, repair.workOrder].filter(Boolean).join('／') || null],
-                ['線別／組別', [repair.line, repair.team].filter(Boolean).join('／') || null],
-                ['產品不良描述', repair.productDefectDesc],
-                ['不良原因／小分類', [repair.defectCause, repair.subCategory].filter(Boolean).join('／') || null],
-                ['處理對策', repair.countermeasure],
-                ['維修人員', repair.technician],
-                ['維修備註', repair.remark],
-              ]}
-            />
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Measure title="緊急措施" text={repair.emergencyMeasure} at={repair.emergencyMeasureAt} tone="text-red-600" />
-              <Measure title="長期措施（改善措施）" text={repair.improvement} at={repair.improvementAt} tone="text-slate-500" />
-            </div>
+            {facts}
+            <PhotoBox title="基本資料" photos={photosOf('basic')} />
+            {/* 系統新增的維修沒有短期、長期對策（v2.48）；之前填過的照樣顯示 */}
+            {(!repairSystem || repair.emergencyMeasure || repair.improvement || photosOf('short').length > 0 || photosOf('long').length > 0) && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Measure title="緊急措施" text={repair.emergencyMeasure} at={repair.emergencyMeasureAt} tone="text-red-600" photos={photosOf('short')} />
+                <Measure title="長期措施（改善措施）" text={repair.improvement} at={repair.improvementAt} tone="text-slate-500" photos={photosOf('long')} />
+              </div>
+            )}
+            <PhotoBox title="改善對策" photos={photosOf('action')} />
             <EightDPanel
               data={repair.eightD}
               edit={repair.eightDEdit}
               kind="repair"
               recordId={repair.id}
               onChanged={eightDChanged}
-              startEditing={target.startEightD}
+              onEdit={() => setEditing(true)}
             />
             {canDeleteRepair && (
               <div className="flex items-center justify-between gap-3 rounded-md border border-red-200 bg-white p-3">
@@ -354,36 +417,31 @@ export function RecordDetailDrawer({
             {complaint.record && (
               <OriginBox kind="complaint" id={complaint.id} info={complaint.record} onResolved={onResolved} />
             )}
-            <Facts
-              lines={[
-                ['日期', day(complaint.complainedAt)],
-                ['客戶', complaint.customer],
-                ['類別', complaint.category],
-                ['客訴項目', complaint.item],
-                ['廠區／產品廠', [complaint.site, complaint.plant].filter(Boolean).join('／') || null],
-              ]}
-            />
+            {facts}
             <div className="grid gap-3 sm:grid-cols-2">
               <Measure
                 title="緊急措施"
                 text={complaint.emergencyMeasure}
                 at={complaint.emergencyMeasureAt}
                 tone="text-red-600"
+                photos={photosOf('short')}
               />
               <Measure
                 title="長期措施（改善措施）"
                 text={complaint.improvement}
                 at={complaint.improvementAt}
                 tone="text-slate-500"
+                photos={photosOf('long')}
               />
             </div>
+            <PhotoBox title="改善對策" photos={photosOf('action')} />
             <EightDPanel
               data={complaint.eightD}
               edit={complaint.eightDEdit}
               kind="complaint"
               recordId={complaint.id}
               onChanged={eightDChanged}
-              startEditing={target.startEightD}
+              onEdit={() => setEditing(true)}
             />
             {canDeleteComplaint && (
               <div className="flex items-center justify-between gap-3 rounded-md border border-red-200 bg-white p-3">
@@ -400,6 +458,23 @@ export function RecordDetailDrawer({
           </>
         ) : null}
       </div>
+      {editing && record && (
+        <EightDEditScreen
+          kind={repair ? 'repair' : 'complaint'}
+          recordId={record.id}
+          heading={heading}
+          facts={facts}
+          data={record.eightD}
+          system={record.record?.origin === 'system'}
+          shortTerm={{ text: record.emergencyMeasure, at: record.emergencyMeasureAt }}
+          longTerm={{ text: record.improvement, at: record.improvementAt }}
+          photos={record.photos ?? []}
+          onClose={(changed) => {
+            setEditing(false)
+            if (changed) eightDChanged()
+          }}
+        />
+      )}
     </aside>
   )
 }

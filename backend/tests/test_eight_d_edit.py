@@ -43,6 +43,49 @@ def test_validate_scores_and_dates():
     assert out["level_after"] == 3 and out["level_before"] == 2
 
 
+def test_validate_risk_fields():
+    ok = E.validate({"product_qty": "120", "risk_done_text": "2026-12-31", "risk_range": " A~B "})
+    assert ok["product_qty"] == 120 and ok["risk_range"] == "A~B"
+    assert E.validate({"product_qty": 0})["product_qty"] == 0
+    assert E.validate({"product_qty": ""})["product_qty"] is None
+    for bad in ("-1", "1.5", "abc", "9999999999"):
+        with pytest.raises(E.EightDInvalid) as err:
+            E.validate({"product_qty": bad, "risk_done_text": "下週"})
+        assert set(err.value.errors) == {"product_qty", "risk_done_text"}
+
+
+RISK = {
+    "risk_check": "已排查庫存", "risk_verdict": "高", "risk_range": "2026/12/01～12/10",
+    "product_qty": "0", "risk_assessment": "影響範圍小", "risk_action": "全檢",
+    "risk_done_text": "2026-12-20",
+}
+
+
+@needs_1213
+@pytest.mark.parametrize("kind", ["repairs", "complaints"])
+def test_risk_fields_survive_reimport(app_ctx, kind):
+    """v2.49：風險欄位只在系統上填，重新匯入後還在；不影響完成時間。"""
+    su = app_ctx(ADMIN)
+    raw = V1213.read_bytes()
+    _post(su, raw)
+    row = next(r for r in _all(su, f"/api/v1/{kind}") if r["kpovNo"])
+    detail = su.get(f"/api/v1/{kind}/{row['id']}", headers=H).json()
+    res = su.put(f"/api/v1/{kind}/{row['id']}/eight-d", json={**_form(detail), **RISK}, headers=H)
+    assert res.status_code == 200, res.text
+    report = _post(su, raw)
+    assert report["rowCounts"]["eightDEdits"] == 1
+    again = next(
+        r for r in _all(su, f"/api/v1/{kind}")
+        if (r["serialNo"], r["kpovNo"], r["equipmentCode"], r.get("reportNo"))
+        == (row["serialNo"], row["kpovNo"], row["equipmentCode"], row.get("reportNo"))
+    )
+    out = su.get(f"/api/v1/{kind}/{again['id']}", headers=H).json()
+    assert {k: str(v) for k, v in _form(out).items() if k in RISK} == RISK
+    assert set(out["eightDEdit"]["edited"]) == set(RISK)
+    if detail["eightD"]:
+        assert out["eightD"]["measures"] == detail["eightD"]["measures"]
+
+
 def _post(su, raw: bytes, name: str = f"{PM1}-數據庫-1213.xlsx"):
     res = su.post("/api/v1/import", files={"file": (name, raw, XLSX)})
     assert res.status_code == 200, res.text
@@ -94,6 +137,13 @@ def _form(detail: dict) -> dict:
         **side("after", "product_kpov_after", "big_y_item_after"),
         "cause_occur": d["causes"]["occur"],
         "cause_escape": d["causes"]["escape"],
+        "risk_check": d["risk"]["check"],
+        "risk_verdict": d["risk"]["verdict"],
+        "risk_range": d["risk"]["range"],
+        "product_qty": d["risk"]["productQty"],
+        "risk_assessment": d["risk"]["assessment"],
+        "risk_action": d["risk"]["action"],
+        "risk_done_text": d["risk"]["doneText"],
         "mgmt_verdict": m["mgmtVerdict"],
         "mgmt_measure": m["mgmt"],
         "tech_ccsc_interception": m["tech"]["ccscInterception"],

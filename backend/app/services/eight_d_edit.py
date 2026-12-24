@@ -17,17 +17,19 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..importer.mapping import EIGHT_D_COLUMNS, EIGHT_D_INT_FIELDS, REPAIR_EIGHT_D_PREFIX
+from ..importer.mapping import EIGHT_D_FIELDS, EIGHT_D_INT_FIELDS, REPAIR_EIGHT_D_PREFIX
 from ..models import EightDEdit, EightDEditLog, FactComplaint, FactRepair
 from .level import compute_level
 
-FIELDS: tuple[str, ...] = tuple(EIGHT_D_COLUMNS.values())
+FIELDS: tuple[str, ...] = EIGHT_D_FIELDS
 LEVEL_SIDES = {
     "level_before": ("small_y_score_before", "big_y_score_before"),
     "level_after": ("small_y_score_after", "big_y_score_after"),
 }
 EDITABLE: tuple[str, ...] = tuple(f for f in FIELDS if f not in LEVEL_SIDES)
-DATE_FIELDS = ("planned_text", "done_text")
+DATE_FIELDS = ("planned_text", "done_text", "risk_done_text")
+QTY_FIELD = "product_qty"
+QTY_MAX = 999_999_999
 LOG_LIMIT = 20
 
 
@@ -68,7 +70,7 @@ def record_key(kind: str, record) -> str:
 def _norm(field: str, value: Any) -> Any:
     if value is None:
         return None
-    if field in EIGHT_D_INT_FIELDS or field in LEVEL_SIDES:
+    if field in EIGHT_D_INT_FIELDS or field in LEVEL_SIDES or field == QTY_FIELD:
         try:
             return int(value)
         except (TypeError, ValueError):
@@ -122,6 +124,13 @@ def validate(form: dict[str, Any], source: dict[str, Any] | None = None) -> dict
                 errors[field] = "偵測度要是 1～10 的整數"
                 continue
             out[field] = number
+            continue
+        if field == QTY_FIELD:
+            digits = str(raw if raw is not None else "").strip()
+            if digits and not (digits.isascii() and digits.isdigit() and int(digits) <= QTY_MAX):
+                errors[field] = "產品數量要是 0 以上的整數"
+                continue
+            out[field] = int(digits) if digits else None
             continue
         text = _norm(field, raw)
         if field in DATE_FIELDS and text is not None:
@@ -191,8 +200,8 @@ def _is_system(record) -> bool:
     return getattr(record, "origin", None) == "system"
 
 
-def _save_system(session, dataset, kind, record, form, user) -> bool:
-    """系統新增的紀錄：表單直接寫進紀錄，Level 一律由偵測度算出。"""
+def write_system(session, dataset, kind, record, form, user) -> bool:
+    """系統新增的紀錄：表單直接寫進紀錄，Level 一律由偵測度算出。由呼叫端 commit。"""
     before = current_values(kind, record)
     values = validate(form, before)
     after = {**before, **values}
@@ -206,7 +215,6 @@ def _save_system(session, dataset, kind, record, form, user) -> bool:
         return False
     _write(kind, record, after)
     _log(session, dataset, kind, record_key(kind, record), "save", before, after, user)
-    session.commit()
     return True
 
 
@@ -225,7 +233,9 @@ def _write(kind: str, record, values: dict[str, Any]) -> None:
 def save(session: Session, dataset: str, kind: str, record, form: dict, user: str | None) -> bool:
     """儲存整張表單；回傳是否有變動。只把與 Excel 原值不同的欄位存成修改。"""
     if _is_system(record):
-        return _save_system(session, dataset, kind, record, form, user)
+        changed = write_system(session, dataset, kind, record, form, user)
+        session.commit()
+        return changed
     source = source_values(kind, record)
     values = validate(form, source)
     edits = {f: v for f, v in values.items() if v != source.get(f)}

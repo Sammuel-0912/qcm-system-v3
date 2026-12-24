@@ -17,6 +17,7 @@ from .api.v1.kpov_master_routes import router as kpov_master_router
 from .api.v1.kpiv_routes import router as kpiv_router
 from .api.v1.equip_library_routes import router as equip_library_router
 from .api.v1.eight_d_routes import router as eight_d_router
+from .api.v1.measure_photo_routes import router as measure_photo_router
 from .api.v1.overview_routes import router as overview_router
 from .api.v1.record_routes import router as record_router
 from .api.v1.level3_routes import router as level3_router
@@ -25,7 +26,7 @@ from .api.v1.routes import router
 from .api.v1.settings_routes import router as settings_router
 from .config import AR_UPLOAD_URL_PREFIX, STATIC_DIR
 from .db import SessionLocal, get_session, init_db
-from .models import CheckPhotoInspection, Level3Photo, User
+from .models import CheckPhotoInspection, Level3Photo, MeasurePhoto, User
 from .security_headers import SecurityHeadersMiddleware
 from .services.auth import ROLE_SUPER, can_view_plant, dataset_plant
 from .services.storage import content_type_for, get_storage, url_for, valid_key
@@ -51,14 +52,15 @@ app.include_router(level3_router)
 app.include_router(kpiv_router)
 app.include_router(equip_library_router)
 app.include_router(eight_d_router)
+app.include_router(measure_photo_router)
 app.include_router(record_router)
 app.include_router(overview_router)
 
 
-# 上傳檔（拍照點檢照片、Level 3 不良圖片；舊的 AR 設備圖檔仍在儲存區）。
+# 上傳檔（拍照點檢照片、Level 3 不良圖片、對策照片；舊的 AR 設備圖檔仍在儲存區）。
 # 掛在 /api/ar/uploads 之下，前端的 /api/ 轉發規則即可涵蓋（nginx 或 Cloudflare Worker）。
 # 檔案實際存在本機磁碟或 R2，由儲存層讀出（services/storage.py）。
-# 需要登入；拍照點檢照片與 Level 3 不良圖片只給有該廠權限的人看，其餘上傳檔只給最高權限管理者。
+# 需要登入；這三種照片只給有該廠權限的人看，其餘上傳檔只給最高權限管理者。
 @app.get(AR_UPLOAD_URL_PREFIX + "/{key:path}")
 def get_upload(
     key: str, user: User = Depends(current_user), session: Session = Depends(get_session)
@@ -66,7 +68,7 @@ def get_upload(
     if not valid_key(key):
         raise HTTPException(status_code=404, detail="找不到檔案")
     record = None
-    for model in (CheckPhotoInspection, Level3Photo):
+    for model in (CheckPhotoInspection, Level3Photo, MeasurePhoto):
         record = session.scalar(select(model).where(model.photo_url == url_for(key)))
         if record is not None:
             break

@@ -104,10 +104,14 @@ export type ListFilter = {
 
 export type RecordSource = '' | 'system' | 'pending'
 
+export type KpovStat = { name: string; count: number; nos: string[] }
+
 export type FilteredPaged<T> = Paged<T> & {
   dueStats: DueStats
   /** 完成率（製程：8D 有實際完成）／結案率（客訴：改善判定 OK）；與圓餅同一組篩選結果 */
   rate: { done: number; total: number }
+  /** v2.45：KPOV 分布（同名合併，多到少）；不受 KPOV 與完成期限篩選影響 */
+  kpovStats: KpovStat[]
   options: { groups: string[]; stations: string[]; kpovs: { value: string; label: string }[] }
   /** v2.38：系統新增、與 Excel 重複待決定的筆數（不受篩選影響） */
   sourceCounts: { system: number; pending: number }
@@ -184,6 +188,16 @@ export type EightD = {
   processUnit: string | null
   before: EightDSide
   causes: { occur: string | null; escape: string | null }
+  /** 原因分析的風險欄位（v2.49，只在系統上填） */
+  risk: {
+    check: string | null
+    verdict: string | null
+    range: string | null
+    productQty: number | null
+    assessment: string | null
+    action: string | null
+    doneText: string | null
+  }
   measures: {
     mgmtVerdict: string | null
     mgmt: string | null
@@ -250,6 +264,13 @@ export type RecordInfo = {
 
 export type RecordKind = EightDKind
 
+/** 短期（short）、長期（long）對策照片（v2.42） */
+/** basic 基本資料、action 改善對策（v2.48）；short 短期、long 長期對策 */
+export type MeasurePhotoSlot = 'short' | 'long' | 'basic' | 'action'
+export type MeasurePhoto = { id: number; slot: MeasurePhotoSlot; url: string; uploadedBy: string; uploadedAt: string }
+/** 每一種對策最多幾張（同後端 MAX_PER_SLOT） */
+export const MEASURE_PHOTO_MAX = 6
+
 /** 新增表單的選項：這條線的 KPOV × 設備、偵測方式字典 */
 export type RecordFormOptions = {
   kpovs: { kpovNo: string; equipmentCode: string | null; station: string; name: string; processUnit: string | null }[]
@@ -288,6 +309,8 @@ export type RepairRecord = {
   countermeasure: string | null
   responsibleDept: string | null
   remark: string | null
+  defectCode: string | null
+  productDefectCode: string | null
   station: string | null
   equipmentCode: string | null
   kpovNo: string | null
@@ -298,6 +321,7 @@ export type RepairRecord = {
   eightD: EightD | null
   eightDEdit?: EightDEditInfo
   record?: RecordInfo
+  photos?: MeasurePhoto[]
 }
 
 export type ComplaintSummary = Paged<MeasureRow> & {
@@ -343,6 +367,7 @@ export type Complaint = {
   /** 只有單筆明細（GET /complaints/{id}）會帶 */
   eightDEdit?: EightDEditInfo
   record?: RecordInfo
+  photos?: MeasurePhoto[]
   /** 清單才有（v2.38） */
   origin?: 'system' | 'excel'
   pending?: boolean
@@ -661,6 +686,8 @@ export type OverviewBubble = {
   station: string
   equipmentCode: string
   level: number
+  /** 基準 Level；現況比它大就是惡化中 */
+  levelBaseline: number | null
   smallY: number
   bigY: number
   score: number
@@ -690,7 +717,22 @@ export type OverviewResponse = {
   bubbles: OverviewBubble[]
   checks: OverviewChecks
 }
-export type AttentionKey = 'level3New' | 'checkWarn' | 'checkMissed' | 'overdue'
+/** 總覽 CNE 層的各廠彙總（v2.46，spec §51）；固定 WJ1～WJ8，沒有資料的廠為 0 */
+export type PlantRow = {
+  plant: string
+  lines: number
+  levels: LevelTuple
+  level3: number
+  /** 惡化中但還不到 Level 3 */
+  escalated: number
+  complaints: number
+  eightD: { done: number; total: number; overdue: number }
+  checks: { inspected: number; warn: number; due: number; missed: number }
+  repairsByMonth: number[]
+  complaintsByMonth: number[]
+  kpovs: { name: string; count: number }[]
+}
+export type PlantBoardData = { window: ChangeWindow; months: string[]; plants: PlantRow[] }
 /** 模塊頁（v2.41，spec §46）：只算看得到的廠區 */
 export type ModuleKpis = {
   lines: number
@@ -699,9 +741,6 @@ export type ModuleKpis = {
   highGradeDevices: number | null
   checkMissed: number
   lastImport: string | null
-  attention: { key: AttentionKey; total: number; lines: { dataset: string; count: number }[] }[]
-  updates: { dataset: string; date: string; days: number; stale: boolean }[]
-  staleDays: number
 }
 
 export type AuthUser = {
@@ -1177,7 +1216,7 @@ export const api = {
   /** v2.38：新增表單的選項 */
   recordFormOptions: () => get<RecordFormOptions>('/records/form-options'),
   /** v2.38：在系統上新增一筆維修或客訴（登入即可）；回傳新紀錄的 id */
-  createRecord: async (kind: RecordKind, form: Record<string, string>) => {
+  createRecord: async (kind: RecordKind, form: Record<string, string | EightDForm>) => {
     const res = await apiFetch(`${BASE}/${kind === 'repair' ? 'repairs' : 'complaints'}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1305,6 +1344,27 @@ export const api = {
     const body = await res.json().catch(() => ({ detail: res.statusText }))
     throw new ApiError(typeof body.detail === 'string' ? body.detail : '刪除失敗')
   },
+  // ── 短期、長期對策照片（v2.42）──
+  async uploadMeasurePhoto(kind: RecordKind, id: number, slot: MeasurePhotoSlot, file: File) {
+    const form = new FormData()
+    form.append('slot', slot)
+    form.append('file', file)
+    const res = await apiFetch(`${BASE}/${kind === 'repair' ? 'repairs' : 'complaints'}/${id}/photos`, {
+      method: 'POST',
+      body: form,
+    })
+    const body = await res.json().catch(() => ({ detail: res.statusText }))
+    if (!res.ok) throw new ApiError(typeof body.detail === 'string' ? body.detail : '上傳失敗')
+    return body as MeasurePhoto
+  },
+  async deleteMeasurePhoto(kind: RecordKind, id: number, photoId: number) {
+    const res = await apiFetch(`${BASE}/${kind === 'repair' ? 'repairs' : 'complaints'}/${id}/photos/${photoId}`, {
+      method: 'DELETE',
+    })
+    if (res.ok) return
+    const body = await res.json().catch(() => ({ detail: res.statusText }))
+    throw new ApiError(typeof body.detail === 'string' ? body.detail : '刪除失敗')
+  },
   level3ExportUrl: () => withDataset(`${BASE}/level3/export`),
   // ── 登入與帳號（spec §15 RBAC）──
   async login(username: string, password: string) {
@@ -1350,6 +1410,7 @@ export const api = {
   agentStatus: () => get<AgentStatus>('/agent/status'),
   overview: (path: string, window: ChangeWindow) =>
     get<OverviewResponse>('/overview', { path: path || undefined, window }),
+  plantBoard: (window: ChangeWindow) => get<PlantBoardData>('/overview/plants', { window }),
   overviewBroadcast: (path: string, window: ChangeWindow) =>
     get<OverviewBroadcast>('/overview/broadcast', { path: path || undefined, window }),
   moduleKpis: () => get<ModuleKpis>('/modules/kpis'),

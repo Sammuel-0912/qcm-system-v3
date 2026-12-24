@@ -4,7 +4,8 @@
 
 - levels：各 KPOV×設備 的現況 Level（lifecycle.build_states，與象限圖同一套）。
 - repairs／complaints：期間內的維修（測試時間）與客訴（客訴日期）筆數，含未填設備ID 的。
-- bubbles：現況 Level 2／3 的 KPOV，附風險優先分數（risk.score_item）與期間內件數。
+- bubbles：惡化中（現況比基準嚴重）與現況 Level 3 的 KPOV（v2.44），
+  附風險優先分數（risk.score_item）與期間內件數。
 - checks：Level 3 點檢，與點檢看板同一套（check_trend）。異常率＝異常 ÷ 已點檢次數，
   漏檢率＝漏檢格數 ÷ 已到時間的點檢格數；沒有分母時為 None。
 """
@@ -51,7 +52,7 @@ def in_scope(batches: list[ImportBatch], parts: list[str]) -> list[ImportBatch]:
     return [b for b in batches if key(b)[: len(parts)] == parts]
 
 
-def _checks(session: Session, batch: ImportBatch, days: int) -> dict:
+def line_checks(session: Session, batch: ImportBatch, days: int) -> dict:
     items = check_items(session, batch.id)
     current = {item_key(i.equipment_code, i.kpov_no, i.check_content) for i in items}
     records = [
@@ -100,7 +101,9 @@ def summary(session: Session, batches: list[ImportBatch], parts: list[str], wind
         n, complaint_hits = by_target(FactComplaint, FactComplaint.complained_at)
         complaints += n
 
-        for item in risk.collect_items(session, batch.id, batch.dataset, weights):
+        for item in risk.collect_items(
+            session, batch.id, batch.dataset, weights, focus=True
+        ):
             f = item["factors"]
             target = (item["kpovNo"], item["equipmentCode"])
             own = bool(item["equipmentCode"])  # 沒有設備代碼的對不到維修／客訴
@@ -115,6 +118,7 @@ def summary(session: Session, batches: list[ImportBatch], parts: list[str], wind
                     "station": item["station"],
                     "equipmentCode": item["equipmentCode"],
                     "level": f["level"],
+                    "levelBaseline": item["levelBaseline"],
                     "smallY": f["smallY"],
                     "bigY": f["bigY"],
                     "score": risk.score_item(f, weights)[0],
@@ -123,7 +127,7 @@ def summary(session: Session, batches: list[ImportBatch], parts: list[str], wind
                 }
             )
 
-        checks = _checks(session, batch, CHANGE_WINDOWS[window])
+        checks = line_checks(session, batch, CHANGE_WINDOWS[window])
         for k in ("total", "warn", "missed", "due"):
             totals[k] += checks["totals"][k]
         for row in checks["items"]:

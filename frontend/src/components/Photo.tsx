@@ -1,7 +1,17 @@
 import { useEffect, useState, type ReactNode } from 'react'
 
 /** 縮圖；照片檔遺失（例如 volume 未保留）時顯示文字，而不是破圖 */
-export function PhotoThumbnail({ url, alt, onOpen }: { url: string; alt: string; onOpen: () => void }) {
+export function PhotoThumbnail({
+  url,
+  alt,
+  onOpen,
+  size = 'h-12 w-12',
+}: {
+  url: string
+  alt: string
+  onOpen: () => void
+  size?: string
+}) {
   const [broken, setBroken] = useState(false)
   if (broken) return <span className="text-xs text-slate-400">照片遺失</span>
   return (
@@ -9,7 +19,7 @@ export function PhotoThumbnail({ url, alt, onOpen }: { url: string; alt: string;
       type="button"
       onClick={onOpen}
       title="點擊放大照片"
-      className="block h-12 w-12 shrink-0 overflow-hidden rounded border border-slate-200 bg-slate-100 transition hover:ring-2 hover:ring-[#0086DB]"
+      className={`block ${size} shrink-0 overflow-hidden rounded border border-slate-200 bg-slate-100 transition hover:ring-2 hover:ring-[#0086DB]`}
     >
       <img
         src={url}
@@ -49,6 +59,7 @@ export function PhotoViewer({ url, alt, label, children, onClose }: ViewerProps)
       role="dialog"
       aria-modal="true"
       aria-label={label}
+      data-photo-viewer
     >
       <div
         className="flex max-h-full w-full max-w-4xl flex-col overflow-hidden rounded-lg bg-white shadow-2xl"

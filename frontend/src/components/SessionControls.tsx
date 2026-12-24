@@ -47,7 +47,7 @@ export function DatasetSelect() {
 }
 
 /** 右上角使用者選單：名稱、角色與廠別、修改密碼、登出 */
-export function UserMenu() {
+export function UserMenu({ onBlue = false }: { onBlue?: boolean }) {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
@@ -70,14 +70,16 @@ export function UserMenu() {
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="flex items-center gap-2 rounded-md border border-slate-300 px-2.5 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+        className={`flex items-center gap-2 whitespace-nowrap rounded-md border px-2.5 py-1.5 text-sm ${
+          onBlue ? 'border-white/60 text-white hover:bg-white/15' : 'border-slate-300 text-slate-700 hover:bg-slate-50'
+        }`}
       >
         <span className="font-medium">{user.displayName}</span>
-        <span className="text-xs text-slate-400">
+        <span className={`text-xs ${onBlue ? 'text-white' : 'text-slate-400'}`}>
           {user.displayName === user.roleLabel ? '' : user.roleLabel}
           {user.plant ? `・${user.plant}` : ''}
         </span>
-        <span aria-hidden className="text-xs text-slate-400">▾</span>
+        <span aria-hidden className={`text-xs ${onBlue ? 'text-white' : 'text-slate-400'}`}>▾</span>
       </button>
       {open && (
         <div className="absolute right-0 z-40 mt-1 w-44 overflow-hidden rounded-md border border-slate-200 bg-white text-sm shadow-lg">

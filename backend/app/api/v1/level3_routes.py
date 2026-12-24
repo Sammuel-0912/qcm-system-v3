@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import datetime as dt
 import io
-import logging
 import uuid
 from urllib.parse import quote
 
@@ -24,15 +23,14 @@ from ...models import Level3Photo
 from ...services.check_monitor import utc
 from ...services.kpiv_params import batch_params, device_level, params_by_code
 from ...services.lifecycle import KpovState, build_states
-from ...services.photos import photo_bytes, read_photo, real_image_ext, thumbnail
+from ...services.photos import drop_photo, photo_bytes, read_photo, real_image_ext, thumbnail
 from ...services.station_display import station_list
-from ...services.storage import get_storage, key_from_url, url_for
+from ...services.storage import get_storage, url_for
 from ..deps import Scope, current_scope, current_user
 
 router = APIRouter(
     prefix="/api/v1/level3", tags=["Level 3 管理"], dependencies=[Depends(current_user)]
 )
-log = logging.getLogger(__name__)
 
 PHOTO_SUBDIR = "level3"
 EVENT_LABELS = {"DEGRADE": "維修變差", "IMPROVE": "改善完成", "PCN": "PCN 變更"}
@@ -120,17 +118,6 @@ def _items(session: Session, scope: Scope) -> list[dict]:
     return [item for _, item in sorted(rows, key=lambda r: r[0])]
 
 
-def _drop_file(photo_url: str) -> None:
-    """刪除已不再使用的照片檔；失敗只留紀錄，不影響已完成的更新。"""
-    key = key_from_url(photo_url)
-    if key is None:
-        return
-    try:
-        get_storage().delete(key)
-    except Exception:
-        log.warning("無法刪除舊照片檔 %s", key, exc_info=True)
-
-
 @router.get("")
 def list_level3(scope: Scope = Depends(current_scope), session: Session = Depends(get_session)):
     items = _items(session, scope)
@@ -208,7 +195,7 @@ def upload_photo(
             raise HTTPException(status_code=409, detail=CONFLICT) from exc
         raise
     if old_url:
-        _drop_file(old_url)
+        drop_photo(old_url)
     return _photo_out(session.scalar(select(Level3Photo).where(*item)))
 
 
@@ -232,7 +219,7 @@ def delete_photo(
         session.rollback()
         raise HTTPException(status_code=409, detail=CONFLICT)
     session.commit()
-    _drop_file(photo_url)
+    drop_photo(photo_url)
 
 
 @router.get("/export")

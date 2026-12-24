@@ -201,11 +201,20 @@ def collect_items(
     dataset: str,
     w: dict,
     now: dt.datetime | None = None,
+    *,
+    focus: bool = False,
 ) -> list[dict]:
-    """目前 Level 2／3 的每個 KPOV（KPOV × 設備）與它的計分因子（REQ-RISK-01）。"""
+    """目前 Level 2／3 的每個 KPOV（KPOV × 設備）與它的計分因子（REQ-RISK-01）。
+
+    focus=True（總覽氣泡圖，v2.44）：改取 Level 3 與惡化中（現況比基準嚴重）的。
+    """
     now = utc(now or dt.datetime.now(dt.timezone.utc))
     today = site_today(now)
-    states = [s for s in build_states(session, batch_id, as_of=now) if s.level_current in (2, 3)]
+    states = [
+        s
+        for s in build_states(session, batch_id, as_of=now)
+        if (s.level_current == 3 or s.is_escalated_open if focus else s.level_current in (2, 3))
+    ]
     if not states:
         return []
 
@@ -287,6 +296,7 @@ def collect_items(
                 "station": kpov.station,
                 "equipmentCode": equipment,
                 "attribute": kpov.attribute1,
+                "levelBaseline": state.level_baseline,
                 "factors": {
                     "level": state.level_current,
                     "smallY": small_y,
@@ -328,7 +338,7 @@ def score_item(f: dict, w: dict) -> tuple[int, dict[str, int]]:
     """→（總分 0–100, 各項分數）。"""
     check_raw = f["checkWarn"] * w["checkWarnPer"] + f["checkMissed"] * w["checkMissedPer"]
     points = {
-        "level": w["level3"] if f["level"] == 3 else w["level2"],
+        "level": {3: w["level3"], 2: w["level2"]}.get(f["level"], 0),
         "depth": min(w["depthCap"], f["depth"] * w["depthPer"]),
         "repair": min(w["repairCap"], f["repairs"] * w["repairPer"]),
         "complaint": min(w["complaintCap"], f["complaints"] * w["complaintPer"]),

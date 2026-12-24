@@ -1,15 +1,29 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 
 import { api } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { usePresence } from '../hooks/usePresence'
 import { DatasetSelect, UserMenu } from './SessionControls'
 
-import { MODULES, accessOf, moduleOf, pagesFor, type ModulePage } from '../modules'
+import { accessOf, moduleOf, pagesFor, type ModulePage } from '../modules'
 
-function isActive(pathname: string, to: string) {
-  return pathname === to || pathname.startsWith(to + '/')
+/** 目前在哪一頁：網址對得上的頁面中取最長的（/level3/dashboard 不算 /level3） */
+function activePage(pathname: string, pages: ModulePage[]): ModulePage | undefined {
+  return pages
+    .filter((p) => pathname === p.to || pathname.startsWith(p.to + '/'))
+    .sort((a, b) => b.to.length - a.to.length)[0]
+}
+
+/** 相鄰且同一個 group 的頁面收成一組 */
+function groupPages(pages: ModulePage[]): ModulePage[][] {
+  const out: ModulePage[][] = []
+  for (const p of pages) {
+    const last = out[out.length - 1]
+    if (p.group && last?.[0].group === p.group) last.push(p)
+    else out.push([p])
+  }
+  return out
 }
 
 function NavLinkItem({ item, active }: { item: ModulePage; active: boolean }) {
@@ -17,13 +31,15 @@ function NavLinkItem({ item, active }: { item: ModulePage; active: boolean }) {
     <Link
       to={item.to}
       aria-current={active ? 'page' : undefined}
-      className={`block rounded-md px-2.5 py-2 transition ${
-        active ? 'bg-[#0086DB] text-white' : 'text-slate-700 hover:bg-slate-100'
+      className={`block rounded-lg border-2 px-3 py-2 transition ${
+        active
+          ? 'border-[#0A4F86] bg-[#0076C8] text-white'
+          : 'border-[#B9DCF3] bg-white text-[#062C4D] hover:border-[#0086DB] hover:bg-[#EEF6FD]'
       }`}
     >
-      <span className="block text-sm font-medium">{item.label}</span>
+      <span className="block text-base font-bold">{item.label}</span>
       {item.hint && (
-        <span className={`block text-xs ${active ? 'text-sky-100' : 'text-slate-400'}`}>{item.hint}</span>
+        <span className={`block text-xs font-semibold ${active ? 'text-white' : 'text-slate-600'}`}>{item.hint}</span>
       )}
     </Link>
   )
@@ -52,63 +68,48 @@ export function useAgentEnabled(active = true) {
   return enabled
 }
 
-/** 側邊欄（v2.39）：只列目前模塊的頁面；上方「‹ 模塊頁」與切換模塊 */
+/** 側邊欄（v2.39）：只列目前模塊的頁面；換模塊點上方平台名稱回模塊頁 */
 function SideNav() {
   const { pathname } = useLocation()
-  const navigate = useNavigate()
   const { user } = useAuth()
   const role = user?.role
-  const agent = useAgentEnabled(role === 'super_admin')
   const current = moduleOf(pathname)
-  const switchable = MODULES.filter(
-    (m) => !m.comingSoon && accessOf(m.id, role) !== 'none' && pagesFor(m, role).length > 0 && (m.id !== 'ai' || agent),
-  )
   const pages = current ? pagesFor(current, role) : []
+  const active = activePage(pathname, pages)
   const readOnly = current ? accessOf(current.id, role) === 'read' : false
   return (
     <nav aria-label="主要導覽" className="space-y-3 px-3 py-4">
-      <Link
-        to="/home"
-        className="flex items-center gap-1 rounded-md px-2.5 py-1.5 text-sm font-medium text-[#0086DB] hover:bg-sky-50"
-      >
-        <span aria-hidden>‹</span> 模塊頁
-      </Link>
-      {switchable.length > 1 && (
-        <label className="block px-2.5">
-          <span className="mb-1 block text-xs text-slate-400">切換模塊</span>
-          <select
-            value={current?.id ?? ''}
-            onChange={(e) => {
-              const mod = MODULES.find((m) => m.id === e.target.value)
-              const first = mod && pagesFor(mod, role)[0]
-              if (first) navigate(first.to)
-            }}
-            className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-700"
-          >
-            {!current && <option value="">—</option>}
-            {switchable.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
       {current && (
         <div>
-          <div className="px-2.5 pb-1.5">
-            <span className="block text-sm font-semibold text-slate-800">{current.name}</span>
-            <span className="block text-xs text-slate-400">
+          <div className="mb-3 border-b-2 border-[#0A4F86] px-1 pb-2">
+            <span className="block text-lg font-bold text-[#062C4D]">{current.name}</span>
+            <span className="block text-xs font-semibold text-slate-600">
               {current.hint}
               {readOnly && <span className="ml-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-amber-700">只能看</span>}
             </span>
           </div>
-          <ul className="space-y-0.5">
-            {pages.map((item) => (
-              <li key={item.to}>
-                <NavLinkItem item={item} active={isActive(pathname, item.to)} />
-              </li>
-            ))}
+          <ul className="space-y-2">
+            {groupPages(pages).map((items) =>
+              items[0].group ? (
+                <li key={items[0].to} className="rounded-lg border-2 border-[#B9DCF3] bg-white p-2">
+                  <Link to={items[0].to} className="block px-1 pb-2 text-[#062C4D] hover:text-[#0076C8]">
+                    <span className="block text-base font-bold">{items[0].group}</span>
+                    <span className="block text-xs font-semibold text-slate-600">{items[0].groupHint}</span>
+                  </Link>
+                  <ul className="space-y-2 border-l-2 border-[#B9DCF3] pl-2">
+                    {items.map((item) => (
+                      <li key={item.to}>
+                        <NavLinkItem item={item} active={item === active} />
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ) : (
+                <li key={items[0].to}>
+                  <NavLinkItem item={items[0]} active={items[0] === active} />
+                </li>
+              ),
+            )}
           </ul>
         </div>
       )}
@@ -206,7 +207,7 @@ export function AppShell({ title, actions, hideDataset = false, children }: Prop
               onClick={togglePin}
               aria-pressed={pinned}
               title={pinned ? '取消固定，側邊欄收合成窄條' : '固定側邊欄，常駐展開'}
-              className="flex items-center gap-2 whitespace-nowrap border-t border-slate-100 px-4 py-3 text-left text-xs text-slate-500 transition hover:bg-slate-50 hover:text-slate-800"
+              className="flex items-center gap-2 whitespace-nowrap border-t border-[#B9DCF3] px-4 py-3 text-left text-sm font-bold text-[#062C4D] transition hover:bg-[#EEF6FD]"
             >
               <span aria-hidden>{pinned ? '«' : '📌'}</span>
               {pinned ? '收合選單' : '固定選單'}

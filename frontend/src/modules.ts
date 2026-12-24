@@ -12,6 +12,9 @@ export type ModulePage = {
   to: string
   label: string
   hint?: string
+  /** 子分頁所屬的上層名稱；同名且相鄰的頁面在選單收在一起 */
+  group?: string
+  groupHint?: string
   /** 只有最高權限管理者看得到 */
   superOnly?: boolean
   /** 只用來新增資料的頁面，只能看的角色不列（例：拍照點檢） */
@@ -31,26 +34,29 @@ export type ModuleDef = {
   comingSoon?: boolean
 }
 
+const LEVEL3_GROUP = 'Level 3 高風險項目管理'
+
 export const MODULES: ModuleDef[] = [
   {
     id: 'quality',
-    name: '製程線別品控力',
+    name: '全製程品質風險管理',
     hint: 'Line Quality Control',
-    desc: '各產線 KPOV 品控力等級、製程風險、客訴與 Level 3 管理',
-    icon: 'M3 3v18h18M7 15l4-4 3 3 5-6',
+    desc: '各產線 KPOV 品控力等級、製程風險、客訴與 Level 3 高風險項目管理',
+    icon: 'M12 1.8l5 1.9v4c0 3-2 5-5 6.2-3-1.2-5-3.2-5-6.2v-4zM9.8 7.6l1.6 1.6 2.9-3M4.6 17h14.8a2.4 2.4 0 0 1 0 4.8H4.6a2.4 2.4 0 0 1 0-4.8zM7 19.4h.01M12 19.4h.01M17 19.4h.01',
     pages: [
       { to: '/quality', label: '總覽', hint: 'Overview' },
       { to: '/process', label: '製程風險管理', hint: 'Process Risk Mgmt' },
       { to: '/complaints', label: '客訴案件管理', hint: 'RMA Event' },
-      { to: '/level3', label: 'Level 3 管理', hint: 'Level 3 Mgmt' },
+      { to: '/level3', label: 'Level 3 管理', hint: 'Level 3 Mgmt', group: LEVEL3_GROUP, groupHint: 'Level 3 High-Risk Items' },
+      { to: '/level3/dashboard', label: '高風險點檢看板', hint: 'High-Risk Inspection', group: LEVEL3_GROUP },
     ],
   },
   {
     id: 'equip',
-    name: '設備參數等級庫',
+    name: '設備參數等級管理',
     hint: 'Equipment Level Library',
     desc: '設備參數 1～5 級盤查與品控力模組',
-    icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
+    icon: 'M2.5 21.5h9M7 21.5v-3.7M9 15.8a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM7.2 13.8l1-6M10.4 5.8a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM10.4 5.5h3.4M16.6 2.8l-2.8 2.7 2.8 2.7M15 21.5v-3M18.3 21.5v-6M21.6 21.5v-9.5',
     pages: [
       { to: '/equip-levels/params', label: '參數等級管理', hint: 'Parameter Levels' },
       { to: '/equip-levels/qc', label: '品控力模組', hint: 'Quality Control Level' },
@@ -60,10 +66,10 @@ export const MODULES: ModuleDef[] = [
     id: 'check',
     name: '點檢控制中心',
     hint: 'Inspection Control Center',
-    desc: 'Level 3 點檢看板與拍照點檢',
-    icon: 'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11',
+    desc: '高風險點檢看板與拍照點檢',
+    icon: 'M9 4.2H6.2A1.7 1.7 0 0 0 4.5 5.9v14a1.7 1.7 0 0 0 1.7 1.7h11.6a1.7 1.7 0 0 0 1.7-1.7v-14a1.7 1.7 0 0 0-1.7-1.7H15M9 2.4h6v3.8H9zM8.3 13.6l2.6 2.6 4.8-5.2',
     pages: [
-      { to: '/ar/dashboard', label: '點檢看板', hint: 'Dashboard' },
+      { to: '/ar/dashboard', label: '高風險點檢看板', hint: 'High-Risk Inspection' },
       { to: '/ar/photo', label: '拍照點檢', hint: 'Photo Verification', writeOnly: true },
     ],
   },
@@ -72,7 +78,7 @@ export const MODULES: ModuleDef[] = [
     name: '系統管理',
     hint: 'Administration',
     desc: '使用者、匯入與填寫檢查、KPOV 總表與字典、產線設定、本週優先清單與風險權重',
-    icon: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
+    icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
     pages: [
       { to: '/admin/users', label: '使用者管理', hint: 'Users & Roles' },
       { to: '/admin/imports', label: '匯入歷程', hint: 'Import History' },
@@ -91,7 +97,7 @@ export const MODULES: ModuleDef[] = [
     name: 'AI 風險助理（試用）',
     hint: 'AI Risk Assistant',
     desc: '用 AI 解讀本週優先清單、回答品控力問題',
-    icon: 'M12 3l1.9 5.8L20 10l-5 3.9L16.2 20 12 16.8 7.8 20 9 13.9 4 10l6.1-1.2z',
+    icon: 'M7 8h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3zM12 8V5.2M13.4 3.8a1.4 1.4 0 1 1-2.8 0 1.4 1.4 0 0 1 2.8 0zM9 12v1.6M15 12v1.6M9.5 16.8h5M1.6 12.6v3M22.4 12.6v3',
     pages: [{ to: '/agent', label: 'AI 風險助理（試用）', hint: 'AI Risk Assistant' }],
     need: '最高權限管理者',
   },
@@ -100,7 +106,7 @@ export const MODULES: ModuleDef[] = [
     name: '產線積木',
     hint: 'Line Bricks',
     desc: '用設備積木拼出產線，看 Level 2、3 凸點',
-    icon: 'M4 7h16v13H4zM7 7V4h4v3M13 7V4h4v3',
+    icon: 'M2.5 14.2H12v7.3H2.5zM12 14.2h9.5v7.3H12zM7.2 6.9h9.6v7.3H7.2zM9 6.9V4.4h2v2.5M13 6.9V4.4h2v2.5',
     pages: [],
     comingSoon: true,
   },

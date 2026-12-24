@@ -1,36 +1,60 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import type { OverviewBubble } from '../api/client'
-import { LEVEL_COLORS, LEVEL_STROKES } from '../constants'
+import { LEVEL_COLORS } from '../constants'
+
+/** 泡泡邊框一律淺綠色；選取中的加粗 */
+const BUBBLE_STROKE = '#86DCA4'
 
 const HEIGHT = 336
 const M = { left: 46, right: 14, top: 12, bottom: 40 }
 const PER_PAGE = 10
 const PER_PAGE_NARROW = 5
-const R_MIN = 23
-const R_MAX = 27
-/** 大Y 偵測度 5 以下是 Level 2、6 以上是 Level 3（spec §2.1） */
-const Y_CUT = 5.5
+const R_MIN = 37
+const R_MAX = 44
+const LINE_WIDTH = 62
 
 type Placed = OverviewBubble & { x: number; y: number; r: number }
 
 const hits = (b: OverviewBubble) => b.repairs + b.complaints
+const worsening = (b: OverviewBubble) => b.levelBaseline !== null && b.level > b.levelBaseline
 
-function scales(width: number) {
+/** KPOV 中文名稱折成最多兩行，放不下的以 … 結尾（全名在下方說明） */
+function wrapName(name: string): string[] {
+  const widthOf = (s: string) => [...s].reduce((w, c) => w + (c.charCodeAt(0) < 256 ? 6.6 : 12), 0)
+  const lines = ['']
+  for (const token of name.trim().match(/[A-Za-z0-9.]+|\s+|./gu) ?? []) {
+    // 太長的英文單字逐字折行
+    for (const part of widthOf(token) > LINE_WIDTH ? [...token] : [token]) {
+      const last = lines.length - 1
+      if (widthOf(lines[last] + part) <= LINE_WIDTH) lines[last] += part
+      else if (part.trim()) lines.push(part)
+    }
+  }
+  if (lines.length <= 2) return lines.map((l) => l.trim())
+  let second = lines[1].trim()
+  while (widthOf(second + '…') > LINE_WIDTH) second = second.slice(0, -1)
+  return [lines[0].trim(), second + '…']
+}
+
+/** 沒有偵測度 5 以下的項目時只畫 6～10，泡泡才有空間攤開 */
+type Domain = { x: 1 | 6; y: 1 | 6 }
+const TICKS = { 1: [1, 3, 5, 6, 8, 10], 6: [6, 7, 8, 9, 10] }
+
+function scales(width: number, domain: Domain) {
   const iw = width - M.left - M.right
   const ih = HEIGHT - M.top - M.bottom
   return {
     iw,
     ih,
-    x: (v: number) => M.left + (iw * (10.4 - v)) / 4.8,
-    y: (v: number) => M.top + (ih * (v - 0.4)) / 10,
+    x: (v: number) => M.left + (iw * (10.4 - v)) / (10.8 - domain.x),
+    y: (v: number) => M.top + (ih * (v - domain.y + 0.4)) / (10.8 - domain.y),
   }
 }
 
-/** 放在小y × 大Y 的位置上，同分的推開不重疊；泡泡不會跨到另一個 Level 的區塊。結果固定，不含亂數。 */
-function place(page: OverviewBubble[], width: number, max: number): Placed[] {
-  const { ih, x, y } = scales(width)
-  const big = Math.min(R_MAX, width / 13)
+/** 放在小y × 大Y 的位置上，同分的推開不重疊。結果固定，不含亂數。 */
+function place(page: OverviewBubble[], width: number, max: number, domain: Domain): Placed[] {
+  const { ih, x, y } = scales(width, domain)
   const nodes = page.map((b, i) => {
     const ax = x(b.smallY)
     const ay = y(b.bigY)
@@ -38,7 +62,7 @@ function place(page: OverviewBubble[], width: number, max: number): Placed[] {
       b,
       ax,
       ay,
-      r: R_MIN + Math.max(0, big - R_MIN) * Math.sqrt(hits(b) / max),
+      r: R_MIN + (R_MAX - R_MIN) * Math.sqrt(hits(b) / max),
       x: ax + Math.cos(i * 2.4) * (3 + i),
       y: ay + Math.sin(i * 2.4) * (3 + i),
     }
@@ -65,10 +89,8 @@ function place(page: OverviewBubble[], width: number, max: number): Placed[] {
       }
     }
     for (const n of nodes) {
-      const lo = n.b.level === 3 ? y(Y_CUT) + 1 : 3
-      const hi = n.b.level === 2 ? y(Y_CUT) - 1 : M.top + ih
       n.x = Math.min(width - n.r - 3, Math.max(M.left + n.r + 2, n.x))
-      n.y = Math.min(hi - n.r - 1, Math.max(lo + n.r, n.y))
+      n.y = Math.min(M.top + ih - n.r - 2, Math.max(n.r + 2, n.y))
     }
   }
   return nodes.map(({ b, x: px, y: py, r }) => ({ ...b, x: px, y: py, r }))
@@ -77,13 +99,12 @@ function place(page: OverviewBubble[], width: number, max: number): Placed[] {
 type Props = {
   /** 已依風險分數由高到低排序 */
   items: OverviewBubble[]
-  windowHint: string
   /** 範圍不只一條線時，說明要寫是哪一條線 */
   showLine: boolean
 }
 
-/** Level 2＋3 的 KPOV 氣泡圖（v2.40，spec §45）：X＝小y、Y＝大Y 偵測度，與象限圖同軸。 */
-export function RiskBubbleChart({ items, windowHint, showLine }: Props) {
+/** 惡化中＋Level 3 的 KPOV 氣泡圖（v2.44，spec §49）：X＝小y、Y＝大Y 偵測度，與象限圖同軸。 */
+export function RiskBubbleChart({ items, showLine }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [page, setPage] = useState(0)
@@ -100,13 +121,18 @@ export function RiskBubbleChart({ items, windowHint, showLine }: Props) {
   const size = width < 440 ? PER_PAGE_NARROW : PER_PAGE
   const pages = Math.max(1, Math.ceil(items.length / size))
   const current = Math.min(page, pages - 1)
+  const domain = useMemo<Domain>(
+    () => ({ x: items.some((b) => b.smallY < 6) ? 1 : 6, y: items.some((b) => b.bigY < 6) ? 1 : 6 }),
+    [items],
+  )
+  const levels = [...new Set(items.map((b) => b.level))].sort((a, b) => b - a)
   const placed = useMemo(() => {
     if (!width) return []
     const max = Math.max(1, ...items.map(hits))
-    return place(items.slice(current * size, (current + 1) * size), width, max)
-  }, [items, width, current, size])
+    return place(items.slice(current * size, (current + 1) * size), width, max, domain)
+  }, [items, width, current, size, domain])
 
-  const { iw, ih, x, y } = scales(width || 600)
+  const { iw, ih, x, y } = scales(width || 600, domain)
   const shown = placed.find((b) => b.key === hover) ?? placed.find((b) => b.key === picked)
   const go = (next: number) => {
     setPage(next)
@@ -117,16 +143,13 @@ export function RiskBubbleChart({ items, windowHint, showLine }: Props) {
   return (
     <div>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">Level 2＋3 氣泡圖</h2>
-          <p className="text-xs text-slate-500">泡泡越大，{windowHint}製程＋客訴件數越多；位置相同的攤開排列</p>
-        </div>
+        <h2 className="text-base font-semibold text-slate-900">惡化中＋Level 3 氣泡圖</h2>
         <div className="flex gap-3 text-xs text-slate-700">
-          {[3, 2].map((level) => (
+          {levels.map((level) => (
             <span key={level} className="flex items-center gap-1.5">
               <span
                 className="h-3 w-3 rounded-full border"
-                style={{ backgroundColor: LEVEL_COLORS[level], borderColor: LEVEL_STROKES[level] }}
+                style={{ backgroundColor: LEVEL_COLORS[level], borderColor: BUBBLE_STROKE }}
               />
               Level {level}
             </span>
@@ -136,11 +159,9 @@ export function RiskBubbleChart({ items, windowHint, showLine }: Props) {
 
       <div ref={box} className="mt-1.5" style={{ height: HEIGHT }}>
         {width > 0 && (
-          <svg width={width} height={HEIGHT} role="group" aria-label="Level 2 與 3 的 KPOV 氣泡圖" className="block">
-            <rect x={M.left} y={M.top} width={iw} height={y(Y_CUT) - M.top} fill={LEVEL_COLORS[2]} opacity={0.3} />
-            <rect x={M.left} y={y(Y_CUT)} width={iw} height={M.top + ih - y(Y_CUT)} fill={LEVEL_COLORS[3]} opacity={0.28} />
+          <svg width={width} height={HEIGHT} role="group" aria-label="惡化中與 Level 3 的 KPOV 氣泡圖" className="block">
             <g fontSize="12" fill="#475569">
-              {[1, 3, 5, 6, 8, 10].map((v) => (
+              {TICKS[domain.y].map((v) => (
                 <g key={v}>
                   <path d={`M${M.left} ${y(v)}H${width - M.right}`} stroke="#e8edf3" />
                   <text x={M.left - 8} y={y(v) + 4} textAnchor="end">
@@ -148,7 +169,7 @@ export function RiskBubbleChart({ items, windowHint, showLine }: Props) {
                   </text>
                 </g>
               ))}
-              {[10, 9, 8, 7, 6].map((v) => (
+              {TICKS[domain.x].map((v) => (
                 <text key={v} x={x(v)} y={HEIGHT - M.bottom + 17} textAnchor="middle">
                   {v}
                 </text>
@@ -193,15 +214,10 @@ export function RiskBubbleChart({ items, windowHint, showLine }: Props) {
                   r={b.r}
                   fill={LEVEL_COLORS[b.level]}
                   fillOpacity={0.88}
-                  stroke={LEVEL_STROKES[b.level]}
-                  strokeWidth={shown?.key === b.key ? 3 : 1.3}
+                  stroke={BUBBLE_STROKE}
+                  strokeWidth={shown?.key === b.key ? 5 : 3}
                 />
-                <text x={b.x} y={b.y - 2} textAnchor="middle" fontSize="12" fontWeight="700" fill="#111827">
-                  L{b.level}
-                </text>
-                <text x={b.x} y={b.y + 11} textAnchor="middle" fontSize="11" fill="#111827">
-                  {b.kpovNo ?? '無編號'}
-                </text>
+                <BubbleLabel bubble={b} />
               </g>
             ))}
           </svg>
@@ -212,19 +228,21 @@ export function RiskBubbleChart({ items, windowHint, showLine }: Props) {
         {shown ? (
           <>
             <b>
-              L{shown.level} {shown.kpovNo} {shown.kpovName}
+              Level {shown.level} {shown.kpovName}（{shown.kpovNo ?? '無編號'}）
             </b>
+            {worsening(shown) && (
+              <span className="ml-1 font-semibold text-red-700">
+                惡化中 Level {shown.levelBaseline}→{shown.level}
+              </span>
+            )}
             ｜{showLine && `${shown.dataset}｜`}
             {shown.station}
             {shown.equipmentCode && `（${shown.equipmentCode}）`}
-            <br />
-            風險分數 {Math.round(shown.score)}・小y {shown.smallY}・大Y {shown.bigY}・製程 {shown.repairs} 件・客訴{' '}
-            {shown.complaints} 筆
           </>
         ) : items.length ? (
-          '滑過或點泡泡，看 KPOV 名稱、站別和件數。'
+          '滑過或點泡泡，看 KPOV 編號和站別。↑ 表示惡化中。'
         ) : (
-          '這個範圍沒有 Level 2＋3 的 KPOV。'
+          '這個範圍沒有惡化中或 Level 3 的 KPOV。'
         )}
       </div>
 
@@ -241,6 +259,24 @@ export function RiskBubbleChart({ items, windowHint, showLine }: Props) {
         </PageButton>
       </div>
     </div>
+  )
+}
+
+function BubbleLabel({ bubble: b }: { bubble: Placed }) {
+  const lines = wrapName(b.kpovName)
+  const top = b.y - (lines.length - 1) * 7 - 3
+  return (
+    <g textAnchor="middle" fontSize="12" fill="#111827">
+      <text x={b.x} y={top} fontWeight="700">
+        Level {b.level}
+        {worsening(b) && <tspan fill="#B91C1C"> ↑</tspan>}
+      </text>
+      {lines.map((text, i) => (
+        <text key={i} x={b.x} y={top + 15 + i * 14}>
+          {text}
+        </text>
+      ))}
+    </g>
   )
 }
 
