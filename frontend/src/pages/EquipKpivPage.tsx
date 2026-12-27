@@ -20,7 +20,7 @@ const CARD_TONES: Record<number, string> = {
   2: 'bg-[#C5E8FF] border-sky-300 text-sky-900',
   3: 'bg-[#F3EA96] border-yellow-400 text-yellow-900',
   4: 'bg-[#FFCCFF] border-fuchsia-300 text-fuchsia-900',
-  5: 'bg-fuchsia-700 border-fuchsia-800 text-white',
+  5: 'bg-[#FFCCFF] border-fuchsia-300 text-fuchsia-900',
 }
 
 type Filters = { productFactory: string; spu: string; line: string; grade: string }

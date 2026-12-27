@@ -490,6 +490,12 @@ export type CheckMonitorRow = {
   count24h: number
 }
 
+export type CheckMonitorResponse = {
+  items: CheckMonitorRow[]
+  summary: { total: number; progress: number; missedSlots: number; warnSlots: number }
+  shift: CheckShift
+}
+
 export type HistoryResponse = {
   kpovNo: string
   kpovName: string
@@ -520,40 +526,14 @@ export type HistoryResponse = {
   target: { level: number | null }
 }
 
-/** 一筆拍照點檢紀錄；inspectedAt 為帶時區的 UTC，顯示時轉本地時間 */
 /** Level 3 管理（spec §38） */
-/** 設備參數（KPIV）管理等級 1～5 級（v2.34）；null＝未判定。和品控力 Level 0～3 是不同的東西 */
-export type KpivParam = {
-  id: number
-  station: string | null
-  equipmentCode: string | null
-  equipmentName: string | null
-  param: string
-  level: number | null
-  levelSource: string | null
-  remark: string | null
-}
-/** 一台設備的最高等級與各參數；audited=false＝盤查表沒有這一站 */
+/** 一台設備的最高等級與各參數（1～5 級，和品控力 Level 0～3 不同）；audited=false＝盤查表沒有這一站 */
 export type KpivDeviceLevel = {
   level: number | null
   risk: string | null
   audited: boolean
   params: { param: string; level: number | null }[]
 }
-export type KpivCheckItem = KpivDeviceLevel & {
-  station: string | null
-  equipmentCode: string | null
-  kpovNo: string | null
-  kpovName: string | null
-  checkContents: string[]
-}
-export type KpivOverview = {
-  dataset: string
-  definitions: { level: number; risk: string; definition: string; description: string; trace: string }[]
-  items: KpivCheckItem[]
-  params: KpivParam[]
-}
-
 export type Level3Photo = { id: number; url: string; uploadedBy: string; uploadedAt: string }
 export type Level3Item = {
   station: string
@@ -608,7 +588,16 @@ export type CheckTrend = {
     total: number
     warn: number
   }[]
-  totals: { total: number; ok: number; warn: number; missed: number; /** 期間內匯入的歷史點檢次數（spec §19） */ imported: number }
+  /** 有漏點檢的點檢項目，依漏點檢次數由多到少（v2.50）；due＝已到點檢時間的次數 */
+  missedItems: {
+    station: string | null
+    equipmentCode: string | null
+    kpovNo: string | null
+    checkContent: string | null
+    missed: number
+    due: number
+  }[]
+  totals: { total: number; ok: number; warn: number; missed: number; due: number; /** 期間內匯入的歷史點檢次數（spec §19） */ imported: number }
 }
 
 export type PhotoInspectionStat = {
@@ -717,30 +706,33 @@ export type OverviewResponse = {
   bubbles: OverviewBubble[]
   checks: OverviewChecks
 }
-/** 總覽 CNE 層的各廠彙總（v2.46，spec §51）；固定 WJ1～WJ8，沒有資料的廠為 0 */
-export type PlantRow = {
-  plant: string
-  lines: number
+/** 數字卡用的分子與分母；一條線、一個廠或全公司都是同一個形狀 */
+export type BoardCounts = {
   levels: LevelTuple
-  level3: number
-  /** 惡化中但還不到 Level 3 */
-  escalated: number
-  complaints: number
+  /** 惡化中：現況比基準嚴重，含已到 Level 3 的 */
+  worsened: number
   eightD: { done: number; total: number; overdue: number }
   checks: { inspected: number; warn: number; due: number; missed: number }
-  repairsByMonth: number[]
-  complaintsByMonth: number[]
-  kpovs: { name: string; count: number }[]
 }
-export type PlantBoardData = { window: ChangeWindow; months: string[]; plants: PlantRow[] }
+/** trend 對應 PlantBoardData.buckets；kpovs 是同一段時間的筆數 */
+export type BoardRecords = { trend: number[]; kpovs: { name: string; count: number }[] }
+/** 總覽 Delta 層的各廠彙總（v2.52，spec §57）；固定 WJ1～WJ8，沒有資料的廠為 0 */
+export type PlantRow = BoardCounts & {
+  plant: string
+  lines: number
+  byLine: (BoardCounts & { dataset: string })[]
+  complaints: number
+  repairs: BoardRecords
+  complaintRecords: BoardRecords
+}
+/** buckets：YYYY-MM（期間為年）或 YYYY-MM-DD */
+export type PlantBoardData = { window: ChangeWindow; buckets: string[]; plants: PlantRow[] }
 /** 模塊頁（v2.41，spec §46）：只算看得到的廠區 */
 export type ModuleKpis = {
   lines: number
   level3: number
   /** 設備參數 4、5 級的台數；還沒匯入盤查表時為 null */
   highGradeDevices: number | null
-  checkMissed: number
-  lastImport: string | null
 }
 
 export type AuthUser = {
@@ -1265,6 +1257,8 @@ export const api = {
       unrated: number
       unratedCurrent: number
     }>('/station-levels/kpov'),
+  /** 目前線別本班的點檢項目與執行狀況 */
+  checkMonitor: () => get<CheckMonitorResponse>('/check-monitor'),
   checkItems: (station?: string) =>
     get<{ stations: string[]; items: CheckMonitorRow[]; shift: CheckShift }>('/check-items', { station }),
   /** 拍照點檢：照片上傳成功即記一次點檢 */
@@ -1311,7 +1305,6 @@ export const api = {
     return withDataset(`${BASE}/check-inspections/export${query ? `?${query}` : ''}`)
   },
   // ── Level 3 管理（spec §38）──
-  kpivParams: () => get<KpivOverview>('/kpiv-params'),
   level3: () => get<Level3List>('/level3'),
   /** dataset：清單所屬的線別；replaces：畫面上目前那張照片的網址 */
   async uploadLevel3Photo(p: {

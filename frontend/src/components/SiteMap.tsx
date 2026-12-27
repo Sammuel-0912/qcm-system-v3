@@ -33,8 +33,6 @@ function zoomAt(view: View, factor: number, u = 0.5, v = 0.5): View {
 }
 
 type Props = {
-  /** 開放地區圓點上的數字（製程件數） */
-  value: number
   tip: string
   onSelect: () => void
 }
@@ -43,7 +41,7 @@ type Props = {
  * 據點地圖（v2.46，spec §51）：可拖拉、縮放。滾輪要先點過地圖（或按住 Ctrl）才縮放，
  * 避免捲動頁面時被地圖攔住；觸控為左右拖地圖、上下捲頁面、兩指縮放。
  */
-export function SiteMap({ value, tip, onSelect }: Props) {
+export function SiteMap({ tip, onSelect }: Props) {
   const [view, setView] = useState<View>(HOME)
   const [dragging, setDragging] = useState(false)
   const svg = useRef<SVGSVGElement>(null)
@@ -122,7 +120,6 @@ export function SiteMap({ value, tip, onSelect }: Props) {
   const button =
     'h-11 min-w-11 flex-1 rounded-lg border border-slate-400 bg-white text-lg font-bold text-[#0A4F86] hover:bg-slate-50 disabled:text-slate-400 sm:flex-none'
   const atHome = view.x === HOME.x && view.y === HOME.y && view.k === HOME.k
-  const radius = 17 + Math.min(9, Math.sqrt(value))
 
   return (
     <div className="relative">
@@ -142,12 +139,19 @@ export function SiteMap({ value, tip, onSelect }: Props) {
           moved.current = false
         }}
       >
+        <defs>
+          <radialGradient id="site-glow">
+            <stop offset="20%" stopColor="#0091EA" stopOpacity={0.85} />
+            <stop offset="55%" stopColor="#29B6F6" stopOpacity={0.4} />
+            <stop offset="100%" stopColor="#29B6F6" stopOpacity={0} />
+          </radialGradient>
+        </defs>
         <path d={landDots()} stroke="#A9C3D6" strokeWidth={6} strokeLinecap="round" fill="none" />
         {REGIONS.map(({ name, at, left }) => {
           if (!at) return null
           const [x, y] = toXY(at)
           const open = name === ACTIVE_REGION
-          const r = open ? radius : 8
+          const r = open ? 11 : 8
           return (
             // 反向縮放：地圖放大時圓點與文字維持原大小
             <g key={name} transform={`translate(${x},${y}) scale(${1 / view.k})`}>
@@ -167,15 +171,18 @@ export function SiteMap({ value, tip, onSelect }: Props) {
                   },
                 })}
               >
-                {open && <circle r={r + 7} fill="#0076C8" opacity={0.32} />}
-                <circle r={r} fill={open ? '#0A4F86' : '#fff'} stroke={open ? '#fff' : '#64748B'} strokeWidth={2.5} />
                 {open && (
-                  <text y={5.5} textAnchor="middle" fontSize={16} fontWeight={700} fill="#fff">
-                    {value}
-                  </text>
+                  <g className="pointer-events-none" aria-hidden>
+                    <circle r={36} fill="url(#site-glow)" className="qcm-glow" />
+                    <circle r={36} className="qcm-ring" />
+                    <circle r={36} className="qcm-ring" style={{ animationDelay: '-1.3s' }} />
+                  </g>
                 )}
+                {/* 看不見的點選範圍，讓小圓點也好點 */}
+                {open && <circle r={24} fill="transparent" />}
+                <circle r={r} fill={open ? '#0A4F86' : '#fff'} stroke={open ? '#fff' : '#64748B'} strokeWidth={2.5} />
                 <text
-                  x={(left ? -1 : 1) * (r + 11)}
+                  x={(left ? -1 : 1) * (open ? 34 : r + 11)}
                   y={5}
                   textAnchor={left ? 'end' : 'start'}
                   fontWeight={open ? 700 : 600}

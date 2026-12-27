@@ -29,6 +29,14 @@ export const COUNT_LABELS: Record<string, string> = {
   repairsCarried: '維修紀錄・沿用舊資料',
   levelEvents: '等級異動事件',
   kpivParams: '設備參數盤查',
+  kpovOp: 'KPOV・OP',
+  kpovCtp: 'KPOV・CTP',
+  alarmsScrew: '告警事件・鎖附',
+  alarmsCoating: '告警事件・塗覆',
+  pcnRecords: 'PCN 紀錄',
+  ecnRecords: 'ECN 紀錄',
+  complaints: '客訴',
+  checkItems: '點檢項目',
 }
 
 export function ImportDialog({ onClose }: Props) {
@@ -76,7 +84,7 @@ export function ImportDialog({ onClose }: Props) {
             <p className="mb-4 text-xs text-slate-600">
               不確定檔案填完整了嗎？先用{' '}
               <Link to="/import-check" className="text-[#0086DB] hover:underline" onClick={close}>
-                Excel 填寫檢查
+                匯入自查
               </Link>
               ，會列出沒填的欄位與受影響的功能，不會匯入。
             </p>

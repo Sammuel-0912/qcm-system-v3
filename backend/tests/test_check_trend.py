@@ -83,6 +83,26 @@ def test_trend_counts_warn_and_missed_slots_from_first_inspection():
     a = out["items"][0]
     assert (a["equipmentCode"], a["total"], a["warn"], a["station"]) == ("A", 2, 1, "站A")
     assert out["trackingFrom"] == _site(25, 8).astimezone(dt.timezone.utc).isoformat()
+    # v2.50 漏點檢項目分布：只列有漏的項目（B：10/25 兩班各兩格都漏，10/26 已點一格）
+    assert out["missedItems"] == [
+        {
+            "station": "站B",
+            "equipmentCode": "B",
+            "kpovNo": "K1",
+            "checkContent": "點檢B",
+            "missed": 4,
+            "due": 5,
+        }
+    ]
+
+
+def test_missed_items_sorted_and_sum_to_total():
+    items = [_item("A", 10), _item("B", 5), _item("C", 10)]
+    records = [_rec("A", _site(25, 9)), _rec("C", _site(25, 9)), _rec("C", _site(25, 21))]
+    out = check_trend(items, records, days=2, now=_site(26, 12))
+    # 10/26 整班沒有點檢＝沒開線，不算
+    assert [(i["equipmentCode"], i["missed"]) for i in out["missedItems"]] == [("B", 4), ("A", 1)]
+    assert sum(i["missed"] for i in out["missedItems"]) == out["totals"]["missed"] == 5
 
 
 def test_trend_without_records():
@@ -95,7 +115,7 @@ def test_trend_without_records():
         "due": 0,
         "imported": 0,
     }
-    assert out["trackingFrom"] is None and out["items"] == []
+    assert out["trackingFrom"] is None and out["items"] == [] and out["missedItems"] == []
 
 
 @needs_data

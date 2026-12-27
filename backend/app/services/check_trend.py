@@ -7,6 +7,7 @@
   時段已結束卻沒有點檢的格數。只從這條線第一筆拍照點檢所在的班開始算，避免系統啟用前的日子全算漏點檢。
   v2.12：另有起算日（CHECK_MISSED_FROM，之前為試運行）；不生產的星期（CHECK_OFF_WEEKDAYS，預設週日）
   與整班沒有任何點檢紀錄的班別（視為沒開線）都不算漏點檢。
+- v2.50：漏點檢也依點檢項目分布（missedItems），各項加總等於期間內漏點檢數。
 - KPIV 點檢內容分布：期間內各點檢項目的異常次數與佔全部點檢的比例（前端只畫有異常的項目）。
 - 最高權限管理者「匯入歷史點檢數量」的資料（spec §19）也算進每日異常次數與分布；
   v2.11 起也算進點檢時段：時段內有匯入的點檢就不算漏點檢（依設備代碼＋點檢內容對回點檢項目，
@@ -141,6 +142,7 @@ def _trend(
     }
 
     per_item: dict[tuple, dict[str, int]] = {}
+    item_due: dict[tuple, int] = {}  # 各點檢項目已到點檢時間的格數
     series = []
     due = 0  # 已到點檢時間的格數（不含進行中尚未點、未到的時段）
     for offset in range(days):
@@ -160,7 +162,11 @@ def _trend(
                 key = item_key(item.equipment_code, item.kpov_no, item.check_content)
                 slots = _slots(by_item.get(key, []), shift, interval, now)
                 expected += len(slots)
-                due += sum(1 for s in slots if s["state"] not in (SLOT_CURRENT, SLOT_UPCOMING))
+                slots_due = sum(
+                    1 for s in slots if s["state"] not in (SLOT_CURRENT, SLOT_UPCOMING)
+                )
+                due += slots_due
+                item_due[key] = item_due.get(key, 0) + slots_due
                 item_missed = sum(1 for s in slots if s["state"] == SLOT_MISSED)
                 missed += item_missed
                 if item_missed:
@@ -227,6 +233,21 @@ def _trend(
         "series": series,
         "items": sorted(
             dist.values(), key=lambda e: (-e["warn"], -e["total"], e["station"] or "")
+        ),
+        "missedItems": sorted(
+            (
+                {
+                    "station": item.station,
+                    "equipmentCode": item.equipment_code,
+                    "kpovNo": item.kpov_no,
+                    "checkContent": item.check_content,
+                    "missed": per_item[key]["missed"],
+                    "due": item_due[key],
+                }
+                for key, item in meta.items()
+                if per_item.get(key, {}).get("missed")
+            ),
+            key=lambda e: (-e["missed"], e["station"] or "", e["checkContent"] or ""),
         ),
         "totals": {
             "total": total,

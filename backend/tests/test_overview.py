@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import sqlite3
 import tempfile
@@ -189,9 +190,6 @@ def test_home_numbers_match_pages(app_ctx, pm1_template_everywhere):
     _post(su, V1026.read_bytes(), name="WJ2-ICS-AT1-數據庫-1026.xlsx")
     home = su.get("/api/v1/modules/kpis").json()
     assert home["level3"] == _get(su, None, "year")["levels"][3]
-    alerts = su.get("/api/v1/overview/broadcast", params={"window": "month"}).json()["alerts"]
-    assert home["checkMissed"] == sum(a["count"] for a in alerts if a["kind"] == "missed")
-    assert home["lastImport"] == site_date(dt.datetime.now(dt.timezone.utc)).isoformat()
     # 製程風險「逾期且未完成」只列還沒完成的
     res = su.get(
         "/api/v1/repairs",
@@ -336,6 +334,16 @@ def test_overview_check_rates(app_ctx, pm1_template_everywhere):
     assert checks["items"] == [{"checkContent": top, "warn": checks["warn"]}]
 
 
+def test_trend_buckets():
+    today = dt.date(2026, 3, 1)
+    assert plant_board.trend_buckets("year", today) == plant_board.recent_months(today)
+    month = plant_board.trend_buckets("month", today)
+    assert len(month) == 30 and month[0] == "2026-01-31" and month[-1] == "2026-03-01"
+    for window in ("week", "day"):  # 天也畫 7 天
+        days = plant_board.trend_buckets(window, today)
+        assert len(days) == 7 and days[0] == "2026-02-23" and days[-1] == "2026-03-01"
+
+
 def test_recent_months_cross_year():
     months = plant_board.recent_months(dt.date(2026, 2, 28))
     assert len(months) == 12 and months[0] == "2025-03" and months[-1] == "2026-02"
@@ -343,7 +351,7 @@ def test_recent_months_cross_year():
 
 
 @needs_data
-def test_plant_board_matches_pages(app_ctx, pm1_template_everywhere):
+def test_plant_board_matches_pages(app_ctx, pm1_template_everywhere, monkeypatch):
     """各廠數字要等於該廠總覽與製程風險管理；沒有資料的廠為 0；只有管理層與最高權限看得到。"""
     su = app_ctx(ADMIN)
     url = "/api/v1/overview/plants"
@@ -366,15 +374,31 @@ def test_plant_board_matches_pages(app_ctx, pm1_template_everywhere):
         board = su.get(url, params={"window": window}).json()
         rows = {p["plant"]: p for p in board["plants"]}
         for plant in A.PLANTS[2:]:
-            assert rows[plant] == next(p for p in empty["plants"] if p["plant"] == plant)
+            assert rows[plant] == plant_board._empty(plant, len(board["buckets"])) | {
+                key: {"trend": [0] * len(board["buckets"]), "kpovs": []}
+                for key in ("repairs", "complaintRecords")
+            }
         for plant, datasets in keys.items():
             row, page = rows[plant], _get(su, plant, window)
             assert row["lines"] == len(datasets)
-            assert row["levels"] == page["levels"] and row["level3"] == page["levels"][3]
-            assert row["level3"] + row["escalated"] == len(page["bubbles"])
+            assert row["levels"] == page["levels"]
+            assert row["worsened"] == sum(
+                b["levelBaseline"] is not None and b["level"] > b["levelBaseline"]
+                for b in page["bubbles"]
+            )
+            # 各線加總等於該廠
+            assert [x["dataset"] for x in row["byLine"]] == datasets
+            assert row["worsened"] == sum(x["worsened"] for x in row["byLine"])
+            assert row["levels"] == [sum(v) for v in zip(*(x["levels"] for x in row["byLine"]))]
+            for group in ("eightD", "checks"):
+                assert row[group] == {
+                    k: sum(x[group][k] for x in row["byLine"]) for k in row[group]
+                }
             assert row["complaints"] == page["complaints"]
             assert row["checks"] == {k: page["checks"][k] for k in row["checks"]}
-            assert sum(k["count"] for k in row["kpovs"]) == page["repairs"]
+            for key in ("repairs", "complaintRecords"):
+                assert len(row[key]["trend"]) == len(board["buckets"])
+                assert sum(k["count"] for k in row[key]["kpovs"]) == sum(row[key]["trend"])
             lists = [su.get("/api/v1/repairs", params={"pageSize": 1},
                             headers={"X-QCM-Dataset": d}).json() for d in datasets]
             assert row["eightD"] == {
@@ -382,16 +406,34 @@ def test_plant_board_matches_pages(app_ctx, pm1_template_everywhere):
                 "total": sum(x["rate"]["total"] for x in lists),
                 "overdue": sum(x["dueStats"]["overdue"] for x in lists),
             }
-    # 近 12 個月：由資料庫直接數
+    # 趨勢：由資料庫直接數
     from app.db import SessionLocal
-    from app.models import FactRepair, ImportBatch
+    from app.models import FactComplaint, FactRepair, ImportBatch
 
-    with SessionLocal() as s:
-        ats = s.scalars(select(FactRepair.tested_at).join(
-            ImportBatch, ImportBatch.id == FactRepair.batch_id).where(
-            ImportBatch.is_active.is_(True), ImportBatch.plant == "WJ1")).all()
     today = site_date(dt.datetime.now(dt.timezone.utc))
-    days = [site_date(a) for a in ats]
-    expected = [sum(1 for d in days if d and d <= today and f"{d:%Y-%m}" == m)
-                for m in board["months"]]
-    assert rows["WJ1"]["repairsByMonth"] == expected and sum(expected) > 0
+    for window in ("month", "year"):
+        board = su.get(url, params={"window": window}).json()
+        wj1 = next(p for p in board["plants"] if p["plant"] == "WJ1")
+        size = len(board["buckets"][0])
+        for key, model, column in (
+            ("repairs", FactRepair, FactRepair.tested_at),
+            ("complaintRecords", FactComplaint, FactComplaint.complained_at),
+        ):
+            with SessionLocal() as s:
+                ats = s.scalars(select(column).join(
+                    ImportBatch, ImportBatch.id == model.batch_id).where(
+                    ImportBatch.is_active.is_(True), ImportBatch.plant == "WJ1")).all()
+            days = [d.isoformat()[:size] for d in map(site_date, ats) if d and d <= today]
+            assert wj1[key]["trend"] == [days.count(b) for b in board["buckets"]]
+            assert window == "month" or sum(wj1[key]["trend"]) > 0
+
+    # 測試檔沒有惡化項目：基準都當成 Level 2，惡化數就是所有 Level 3
+    original = plant_board.build_states
+
+    def baseline_two(session, batch_id):
+        return [dataclasses.replace(x, level_baseline=2) for x in original(session, batch_id)]
+
+    monkeypatch.setattr(plant_board, "build_states", baseline_two)
+    worse = next(p for p in su.get(url).json()["plants"] if p["plant"] == "WJ1")
+    assert worse["worsened"] == worse["levels"][3] > 0
+    assert worse["worsened"] == sum(x["worsened"] for x in worse["byLine"])

@@ -1,12 +1,12 @@
 import type { KpivDeviceLevel } from '../api/client'
 
-// 顏色照盤查表「定義」頁；那張圖 4、5 級同色，這裡把 5 級加深才分得出來
+// 顏色照盤查表「定義」頁，4、5 級同色（v2.51）
 const TONES: Record<number, string> = {
   1: 'bg-[#BFFFDA] text-emerald-900 ring-emerald-300',
   2: 'bg-[#C5E8FF] text-sky-900 ring-sky-300',
   3: 'bg-[#F3EA96] text-yellow-900 ring-yellow-400',
   4: 'bg-[#FFCCFF] text-fuchsia-900 ring-fuchsia-300',
-  5: 'bg-fuchsia-700 text-white ring-fuchsia-800',
+  5: 'bg-[#FFCCFF] text-fuchsia-900 ring-fuchsia-300',
 }
 const PLAIN = 'bg-slate-100 text-slate-600 ring-slate-200'
 

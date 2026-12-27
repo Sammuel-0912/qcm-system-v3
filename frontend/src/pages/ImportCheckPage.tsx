@@ -24,7 +24,7 @@ const ITEMS_FOLDED = 6
 /** 給填表單位的純文字版本（複製貼到信件或通訊軟體） */
 function asText(r: ImportCheck): string {
   const lines = [
-    `Excel 填寫檢查：${r.filename}`,
+    `匯入自查：${r.filename}`,
     `檢查時間：${formatLocalDateTime(r.checkedAt).slice(0, 16)}`,
     `需補齊 ${r.summary.error}・建議修正 ${r.summary.warn}・提醒 ${r.summary.info}`,
     '',
@@ -87,7 +87,7 @@ function IssueCard({ issue }: { issue: CheckIssue }) {
 }
 
 /**
- * Excel 填寫檢查（v2.29，spec §34）：上傳數據庫 Excel，照正式匯入的規則檢查一遍，
+ * 匯入自查（v2.29，spec §34）：上傳數據庫 Excel，照正式匯入的規則檢查一遍，
  * 列出哪些欄位沒填、哪些功能會因此出不來。不會匯入、不改動任何資料，登入的人都能用。
  */
 export default function ImportCheckPage() {
@@ -143,14 +143,14 @@ export default function ImportCheckPage() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `${result.filename.replace(/\.xlsx?m?$/i, '')}-填寫檢查.txt`
+    a.download = `${result.filename.replace(/\.xlsx?m?$/i, '')}-匯入自查.txt`
     a.click()
     URL.revokeObjectURL(url)
   }
 
   const selected = result?.features.find((f) => f.key === feature)
   return (
-    <AppShell title="Excel 填寫檢查">
+    <AppShell title="匯入自查">
       <main className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6">
         <section className="rounded-lg border border-slate-200 bg-white p-5">
           <h2 className="text-base font-semibold text-slate-800">上傳數據庫 Excel，檢查哪些欄位還沒填</h2>

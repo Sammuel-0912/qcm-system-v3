@@ -70,12 +70,12 @@ export function PhotoCheckButton({ item, onUploaded, compact = false }: Props) {
     return (
       <span className="inline-flex flex-col items-start gap-1">
         {input}
-        <span className="inline-flex gap-1">
+        <span className="inline-flex gap-2">
           <button
             type="button"
             disabled={busy}
             onClick={() => pick('ok')}
-            className="rounded border border-slate-300 px-1.5 py-0.5 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            className="h-9 rounded-md border border-slate-300 px-3 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-40"
             title="上傳照片，記為正常"
           >
             {busy ? '上傳中…' : '📷 拍照'}
@@ -87,14 +87,14 @@ export function PhotoCheckButton({ item, onUploaded, compact = false }: Props) {
               const text = window.prompt('異常說明（可留空）')
               if (text !== null) pick('warn', text)
             }}
-            className="rounded border border-red-200 px-1.5 py-0.5 text-xs text-red-700 hover:bg-red-50 disabled:opacity-40"
+            className="h-9 rounded-md border border-red-200 px-3 text-sm text-red-700 hover:bg-red-50 disabled:opacity-40"
             title="上傳照片，記為異常"
           >
             異常
           </button>
         </span>
         {message && (
-          <span className={`text-xs ${message.ok ? 'text-emerald-700' : 'text-red-700'}`}>{message.text}</span>
+          <span className={`text-sm ${message.ok ? 'text-emerald-700' : 'text-red-700'}`}>{message.text}</span>
         )}
       </span>
     )

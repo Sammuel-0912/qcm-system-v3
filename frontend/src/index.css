@@ -28,3 +28,35 @@ body {
 .qcm-marquee-viewport:hover .qcm-marquee {
   animation-play-state: paused;
 }
+
+/* 據點地圖：開放據點的光暈與向外擴散的光圈 */
+@keyframes qcm-glow {
+  50% {
+    opacity: 0.5;
+  }
+}
+@keyframes qcm-ring {
+  from {
+    transform: scale(0.3);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+.qcm-glow {
+  animation: qcm-glow 2.6s ease-in-out infinite;
+}
+.qcm-ring {
+  fill: none;
+  stroke: #0091ea;
+  stroke-width: 2.5;
+  animation: qcm-ring 2.6s ease-out infinite;
+}
+/* 系統開了「減少動態效果」：不擴散，只留明暗變化 */
+@media (prefers-reduced-motion: reduce) {
+  .qcm-ring {
+    display: none;
+  }
+}
