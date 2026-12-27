@@ -6,7 +6,7 @@ import { useAuth } from '../auth/AuthContext'
 import { usePresence } from '../hooks/usePresence'
 import { DatasetSelect, UserMenu } from './SessionControls'
 
-import { accessOf, moduleOf, pagesFor, type ModulePage } from '../modules'
+import { GROUP_ICONS, accessOf, moduleOf, pagesFor, type ModulePage } from '../modules'
 
 /** 目前在哪一頁：網址對得上的頁面中取最長的（/level3/dashboard 不算 /level3） */
 function activePage(pathname: string, pages: ModulePage[]): ModulePage | undefined {
@@ -26,22 +26,53 @@ function groupPages(pages: ModulePage[]): ModulePage[][] {
   return out
 }
 
-function NavLinkItem({ item, active }: { item: ModulePage; active: boolean }) {
+const BOX = 'flex items-center gap-3 rounded-sm border-2 border-white font-bold text-white shadow-md transition'
+
+function NavIcon({ d, small }: { d: string; small?: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" className={`shrink-0 ${small ? 'h-5 w-5' : 'h-6 w-6'}`} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d={d} />
+    </svg>
+  )
+}
+
+/** 選單方塊：藍底白字＋圖示，目前頁面深藍（v2.51） */
+function NavLinkItem({ item, active, small }: { item: ModulePage; active: boolean; small?: boolean }) {
   return (
     <Link
       to={item.to}
       aria-current={active ? 'page' : undefined}
-      className={`block rounded-lg border-2 px-3 py-2 transition ${
-        active
-          ? 'border-[#0A4F86] bg-[#0076C8] text-white'
-          : 'border-[#B9DCF3] bg-white text-[#062C4D] hover:border-[#0086DB] hover:bg-[#EEF6FD]'
+      className={`${BOX} ${small ? 'px-2.5 py-2 text-[15px]' : 'px-3 py-2.5 text-base'} ${
+        active ? 'bg-[#0A3D68]' : 'bg-[#0086DB] hover:bg-[#0070B8]'
       }`}
     >
-      <span className="block text-base font-bold">{item.label}</span>
-      {item.hint && (
-        <span className={`block text-xs font-semibold ${active ? 'text-white' : 'text-slate-600'}`}>{item.hint}</span>
-      )}
+      <NavIcon d={item.icon} small={small} />
+      {item.label}
     </Link>
+  )
+}
+
+/** 有子分頁的項目：上層方塊下用箭頭線連到各子分頁 */
+function NavGroup({ name, items, active }: { name: string; items: ModulePage[]; active?: ModulePage }) {
+  return (
+    <>
+      <Link to={items[0].to} className={`${BOX} bg-[#0086DB] px-3 py-2.5 text-base hover:bg-[#0070B8]`}>
+        <NavIcon d={GROUP_ICONS[name]} />
+        {name}
+      </Link>
+      <ul className="relative ml-5 pt-1">
+        <span aria-hidden className="absolute -left-[5px] top-0 z-10 h-2.5 w-2.5 rounded-full bg-[#FFC000]" />
+        {items.map((item, i) => (
+          <li key={item.to} className="relative pl-7 pt-3">
+            {/* 直線：最後一項只畫到箭頭的高度 */}
+            <span aria-hidden className={`absolute left-0 top-0 w-px bg-slate-400 ${i === items.length - 1 ? 'h-[33px]' : 'h-full'}`} />
+            <span aria-hidden className="absolute left-0 top-[33px] h-px w-5 bg-slate-400" />
+            <span aria-hidden className="absolute left-5 top-[29px] border-y-4 border-l-[6px] border-y-transparent border-l-slate-400" />
+            <NavLinkItem item={item} active={item === active} small />
+          </li>
+        ))}
+      </ul>
+    </>
   )
 }
 
@@ -88,28 +119,16 @@ function SideNav() {
               {readOnly && <span className="ml-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-amber-700">只能看</span>}
             </span>
           </div>
-          <ul className="space-y-2">
-            {groupPages(pages).map((items) =>
-              items[0].group ? (
-                <li key={items[0].to} className="rounded-lg border-2 border-[#B9DCF3] bg-white p-2">
-                  <Link to={items[0].to} className="block px-1 pb-2 text-[#062C4D] hover:text-[#0076C8]">
-                    <span className="block text-base font-bold">{items[0].group}</span>
-                    <span className="block text-xs font-semibold text-slate-600">{items[0].groupHint}</span>
-                  </Link>
-                  <ul className="space-y-2 border-l-2 border-[#B9DCF3] pl-2">
-                    {items.map((item) => (
-                      <li key={item.to}>
-                        <NavLinkItem item={item} active={item === active} />
-                      </li>
-                    ))}
-                  </ul>
-                </li>
-              ) : (
-                <li key={items[0].to}>
+          <ul className="space-y-4">
+            {groupPages(pages).map((items) => (
+              <li key={items[0].to}>
+                {items[0].group ? (
+                  <NavGroup name={items[0].group} items={items} active={active} />
+                ) : (
                   <NavLinkItem item={items[0]} active={items[0] === active} />
-                </li>
-              ),
-            )}
+                )}
+              </li>
+            ))}
           </ul>
         </div>
       )}

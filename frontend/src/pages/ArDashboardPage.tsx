@@ -7,7 +7,6 @@ import { AppShell } from '../components/AppShell'
 import { CheckTrendPanel } from '../components/CheckTrendPanel'
 import { CountImportDialog } from '../components/CountImportDialog'
 import { KpivLevelBadge } from '../components/KpivLevelBadge'
-import { KpivParamPanel } from '../components/KpivParamPanel'
 import { PhotoThumbnail, PhotoViewer } from '../components/Photo'
 import { formatLocalDateTime, localInputToIso } from '../utils/datetime'
 
@@ -221,8 +220,6 @@ export default function ArDashboardPage() {
         )}
 
         <CheckTrendPanel reloadKey={reloadKey} excludeOffDays={excludeOffDays} onExcludeOffDaysChange={setExcludeOffDays} />
-
-        <KpivParamPanel reloadKey={reloadKey} />
 
         <section>
           <h2 className="mb-3 text-xs font-medium uppercase tracking-wide text-slate-400">站別良率總覽</h2>

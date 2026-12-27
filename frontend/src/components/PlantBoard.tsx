@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
-import { api, type ChangeWindow, type LevelTuple, type PlantBoardData, type PlantRow } from '../api/client'
+import { api, type BoardCounts, type ChangeWindow, type LevelTuple, type PlantBoardData, type PlantRow } from '../api/client'
 import { LEVEL_COLORS, LEVEL_STROKES } from '../constants'
 import { ACTIVE_REGION } from '../regions'
+import { PlantTrend } from './PlantTrend'
 import { SiteMap } from './SiteMap'
 
 const BLUE = '#0076C8'
@@ -19,7 +20,31 @@ const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
 const ratio = (a: number, b: number) => (b ? a / b : 0)
 // 沒有分母時顯示 0%（使用者指定：沒有資料就 0）
 const pct = (a: number, b: number, digits = 1) => (b ? `${(ratio(a, b) * 100).toFixed(digits)}%` : '0%')
-const focus = (p: PlantRow) => p.level3 + p.escalated
+
+type Metric = {
+  id: string
+  title: string
+  color: string
+  num: (c: BoardCounts) => number
+  /** 有分母的是比率 */
+  den?: (c: BoardCounts) => number
+  unit: string
+  numLabel: string
+  denLabel?: string
+}
+
+/** 六張數字卡（v2.52，spec §57）；高風險＝Level 3 */
+const METRICS: Metric[] = [
+  { id: 'highRisk', title: '高風險項目數', color: LEVEL_STROKES[3], num: (c) => c.levels[3], unit: '項', numLabel: '高風險項目' },
+  { id: 'highRiskShare', title: '高風險佔比', color: LEVEL_STROKES[3], num: (c) => c.levels[3], den: (c) => sum(c.levels), unit: '項', numLabel: '高風險項目', denLabel: '全部項目' },
+  { id: 'worsened', title: '等級惡化數', color: ORANGE, num: (c) => c.worsened, unit: '項', numLabel: '等級惡化' },
+  { id: 'warnRate', title: '高風險項目異常率', color: RED, num: (c) => c.checks.warn, den: (c) => c.checks.inspected, unit: '次', numLabel: '異常', denLabel: '已點檢' },
+  { id: 'missedRate', title: '高風險項目漏點率', color: NAVY, num: (c) => c.checks.missed, den: (c) => c.checks.due, unit: '次', numLabel: '漏點檢', denLabel: '應點檢' },
+  { id: 'closed', title: '異常改善結案率', color: GREEN, num: (c) => c.eightD.done, den: (c) => c.eightD.total, unit: '件', numLabel: '已結案', denLabel: '全部' },
+]
+const metricText = (m: Metric, c: BoardCounts) => (m.den ? pct(m.num(c), m.den(c)) : m.num(c).toLocaleString())
+const metricDetail = (m: Metric, c: BoardCounts) =>
+  `${m.numLabel} ${m.num(c).toLocaleString()} ${m.unit}` + (m.den ? `／${m.denLabel} ${m.den(c).toLocaleString()} ${m.unit}` : '')
 
 /** 能整除成 4 格的刻度上限 */
 function niceMax(value: number): number {
@@ -27,18 +52,11 @@ function niceMax(value: number): number {
     for (const step of [4, 8, 12, 16, 20]) if (step * unit >= value) return step * unit
 }
 
-function total(rows: PlantRow[]): PlantRow {
+function total(rows: PlantRow[]): BoardCounts {
   const add = (pick: (p: PlantRow) => number) => sum(rows.map(pick))
-  const addList = (pick: (p: PlantRow) => number[]) => (rows[0] ? pick(rows[0]).map((_, i) => add((p) => pick(p)[i])) : [])
-  const kpovs = new Map<string, number>()
-  for (const k of rows.flatMap((p) => p.kpovs)) kpovs.set(k.name, (kpovs.get(k.name) ?? 0) + k.count)
   return {
-    plant: 'CNE',
-    lines: add((p) => p.lines),
-    levels: addList((p) => p.levels) as LevelTuple,
-    level3: add((p) => p.level3),
-    escalated: add((p) => p.escalated),
-    complaints: add((p) => p.complaints),
+    levels: [0, 1, 2, 3].map((l) => add((p) => p.levels[l])) as LevelTuple,
+    worsened: add((p) => p.worsened),
     eightD: { done: add((p) => p.eightD.done), total: add((p) => p.eightD.total), overdue: add((p) => p.eightD.overdue) },
     checks: {
       inspected: add((p) => p.checks.inspected),
@@ -46,11 +64,24 @@ function total(rows: PlantRow[]): PlantRow {
       due: add((p) => p.checks.due),
       missed: add((p) => p.checks.missed),
     },
-    repairsByMonth: addList((p) => p.repairsByMonth),
-    complaintsByMonth: addList((p) => p.complaintsByMonth),
-    kpovs: [...kpovs].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
   }
 }
+
+/** 同名 KPOV 跨廠合併；plants 為各廠筆數 */
+function mergeKpovs(rows: PlantRow[], kind: RecordKind) {
+  const found = new Map<string, { name: string; count: number; plants: string[] }>()
+  for (const p of rows)
+    for (const { name, count } of p[kind].kpovs) {
+      const k = found.get(name) ?? { name, count: 0, plants: [] }
+      k.count += count
+      k.plants.push(`${p.plant}：${count} 筆`)
+      found.set(name, k)
+    }
+  return [...found.values()].sort((a, b) => b.count - a.count)
+}
+
+type RecordKind = 'repairs' | 'complaintRecords'
+const RANGE_NAME: Record<ChangeWindow, string> = { day: '近 7 天', week: '近 7 天', month: '近 30 天', year: '近 12 個月' }
 
 type Props = {
   window: ChangeWindow
@@ -59,13 +90,17 @@ type Props = {
   onEnter: (plant: string) => void
 }
 
-/** 總覽的 CNE 層（v2.46，spec §51）：WJ1～WJ8 彙總的數字卡、據點地圖、柱狀圖與長條圖。 */
+/**
+ * 總覽的 Delta 層（v2.46，spec §51；v2.52 改版，§57）。數字卡固定是全公司：點卡片帶出 WJ1～WJ8 的該項指標，
+ * 再點廠區展開數量與各線明細；選到的廠區同時套用到趨勢圖與 KPOV。
+ */
 export function PlantBoard({ window, reloadKey, onEnter }: Props) {
   const [data, setData] = useState<PlantBoardData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [levelUnit, setLevelUnit] = useState<'share' | 'count'>('share')
-  const [trend, setTrend] = useState<'repairs' | 'complaints'>('repairs')
+  const [metricId, setMetricId] = useState(METRICS[0].id)
+  const [kind, setKind] = useState<RecordKind>('repairs')
 
   useEffect(() => {
     let alive = true
@@ -92,7 +127,7 @@ export function PlantBoard({ window, reloadKey, onEnter }: Props) {
   const rows = data.plants
   const current = rows.find((p) => p.plant === selected)
   const all = total(rows)
-  const t = current ?? all
+  const metric = METRICS.find((m) => m.id === metricId)!
   const toggle = (plant: string) => setSelected((s) => (s === plant ? null : plant))
   // 沒有資料的廠排在最後面
   const ranked = (compare: (a: PlantRow, b: PlantRow) => number) =>
@@ -105,95 +140,52 @@ export function PlantBoard({ window, reloadKey, onEnter }: Props) {
     onClick: () => toggle(p.plant),
   })
 
-  const maxFocus = Math.max(1, ...rows.map(focus))
   const byShare = levelUnit === 'share'
   const levelMax = byShare ? 100 : niceMax(Math.max(1, ...rows.map((p) => sum(p.levels))))
   const complaintMax = niceMax(Math.max(1, ...rows.map((p) => p.complaints)))
   const warnRate = (p: PlantRow) => ratio(p.checks.warn, p.checks.inspected) * 100
   const missedRate = (p: PlantRow) => ratio(p.checks.missed, p.checks.due) * 100
   const checkMax = Math.min(100, niceMax(Math.max(1, ...rows.flatMap((p) => [warnRate(p), missedRate(p)]))))
-  const monthly = trend === 'repairs' ? t.repairsByMonth : t.complaintsByMonth
-  const monthMax = niceMax(Math.max(1, ...monthly))
-  const kpovs = t.kpovs.slice(0, TOP_KPOVS)
-
-  const cards: [string, string][] = [
-    ['製程件數', focus(t).toLocaleString()],
-    ['客訴筆數', t.complaints.toLocaleString()],
-    ['高風險佔比', pct(t.levels[2] + t.levels[3], sum(t.levels))],
-    ['8D 完成率', pct(t.eightD.done, t.eightD.total)],
-    ['點檢異常率', pct(t.checks.warn, t.checks.inspected)],
-    ['漏檢率', pct(t.checks.missed, t.checks.due)],
-  ]
+  const kpovs = mergeKpovs(current ? [current] : rows, kind)
 
   return (
     <TipArea busy={data.window !== window}>
-      {current && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border-2 border-[#0076C8] bg-[#E0F1FC] px-4 py-2">
-          <b>已選 {current.plant}</b>
-          <button
-            type="button"
-            disabled={!current.lines}
-            onClick={() => onEnter(current.plant)}
-            className="h-9 rounded-md bg-[#0076C8] px-4 text-sm font-semibold text-white hover:bg-[#0067AE] disabled:bg-slate-400"
-          >
-            {current.lines ? `進入 ${current.plant} 總覽` : '尚未匯入資料'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setSelected(null)}
-            className="h-9 rounded-md border border-[#0076C8] bg-white px-4 text-sm font-semibold text-[#0076C8]"
-          >
-            看全部
-          </button>
-        </div>
-      )}
-
       <section aria-label="關鍵數字" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-        {cards.map(([title, value], i) => (
-          <div key={title} data-kpi={title} className={`rounded-lg px-2 py-3.5 text-center text-white ${i % 2 ? 'bg-[#0A4F86]' : 'bg-[#0076C8]'}`}>
-            <h2 className="text-sm font-bold">{title}</h2>
-            <p className="text-3xl font-bold leading-tight tabular-nums sm:text-4xl">{value}</p>
-          </div>
-        ))}
+        {METRICS.map((m) => {
+          const on = m === metric
+          return (
+            <button
+              key={m.id}
+              type="button"
+              data-kpi={m.id}
+              aria-pressed={on}
+              onClick={() => setMetricId(m.id)}
+              className={`relative rounded-lg px-2 py-3.5 text-center text-white transition ${
+                on ? 'bg-[#0A3D68] ring-2 ring-[#0A3D68] ring-offset-2' : 'bg-[#0076C8] hover:bg-[#0067AE]'
+              }`}
+            >
+              <span className="block text-sm font-bold">{m.title}</span>
+              <span className="block text-3xl font-bold leading-tight tabular-nums sm:text-4xl">{metricText(m, all)}</span>
+              {on && <span aria-hidden className="absolute left-1/2 top-full -translate-x-1/2 border-x-8 border-t-8 border-x-transparent border-t-[#0A3D68]" />}
+            </button>
+          )
+        })}
       </section>
 
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-        <Card title="據點地圖">
-          <SiteMap
-            value={focus(all)}
-            tip={`${ACTIVE_REGION}\n製程件數 ${focus(all)}\n客訴 ${all.complaints}\n高風險佔比 ${pct(all.levels[2] + all.levels[3], sum(all.levels))}`}
-            onSelect={() => setSelected(null)}
-          />
-          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {rows.map((p) => (
-              <button
-                key={p.plant}
-                type="button"
-                data-plant={p.plant}
-                aria-pressed={current === p}
-                onClick={() => toggle(p.plant)}
-                className={`flex h-11 items-center justify-between rounded-lg border px-3 ${
-                  current === p ? 'border-[#0076C8] bg-[#E0F1FC] ring-1 ring-[#0076C8]' : 'border-slate-300 bg-white hover:bg-slate-50'
-                }`}
-              >
-                <b className="text-[#0A4F86]">{p.plant}</b>
-                <span className="text-[13px] text-slate-600">{p.lines} 條線</span>
-              </button>
-            ))}
-          </div>
-        </Card>
-        <Card title="製程件數排名" legend={[['Level 3', LEVEL_STROKES[3]], ['惡化中', ORANGE]]}>
-          <Bars
-            items={ranked((a, b) => focus(b) - focus(a)).map((p) => ({
-              ...pick(p, `Level 3：${p.level3}\n惡化中：${p.escalated}`),
-              parts: [
-                { size: p.level3 / maxFocus, color: LEVEL_STROKES[3] },
-                { size: p.escalated / maxFocus, color: ORANGE },
-              ],
-              value: <Value n={focus(p)} unit="件" />,
-            }))}
-          />
-        </Card>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+        <div className="order-2 grid lg:order-1">
+          <Card title="據點地圖">
+            <SiteMap
+              tip={[ACTIVE_REGION, ...METRICS.map((m) => `${m.title} ${metricText(m, all)}`)].join('\n')}
+              onSelect={() => setSelected(null)}
+            />
+          </Card>
+        </div>
+        <div className="order-1 grid lg:order-2">
+          <Card title={`各廠${metric.title}`}>
+            <PlantMetric rows={rows} metric={metric} selected={selected} onToggle={toggle} onEnter={onEnter} />
+          </Card>
+        </div>
       </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-2">
@@ -231,16 +223,16 @@ export function PlantBoard({ window, reloadKey, onEnter }: Props) {
           />
         </Card>
 
-        <Card title="8D 完成率">
+        <Card title="異常改善結案率">
           <Bars
             items={ranked((a, b) => ratio(a.eightD.done, a.eightD.total) - ratio(b.eightD.done, b.eightD.total)).map((p) => ({
-              ...pick(p, `已完成 ${p.eightD.done}／${p.eightD.total}\n逾期 ${p.eightD.overdue}`),
+              ...pick(p, `已結案 ${p.eightD.done}／${p.eightD.total}\n逾期 ${p.eightD.overdue}`),
               parts: [{ size: ratio(p.eightD.done, p.eightD.total), color: GREEN }],
               value: <Value n={pct(p.eightD.done, p.eightD.total, 0)} unit={`逾期 ${p.eightD.overdue}`} />,
             }))}
           />
         </Card>
-        <Card title="Level 3 點檢" legend={[['異常率', RED], ['漏檢率', NAVY]]}>
+        <Card title="高風險項目點檢" legend={[['異常率', RED], ['漏點率', NAVY]]}>
           <Columns
             max={checkMax}
             unit="%"
@@ -248,7 +240,7 @@ export function PlantBoard({ window, reloadKey, onEnter }: Props) {
             items={rows.map((p) => ({
               ...pick(
                 p,
-                `異常率 ${pct(p.checks.warn, p.checks.inspected)}（${p.checks.warn}／${p.checks.inspected}）\n漏檢率 ${pct(p.checks.missed, p.checks.due)}（${p.checks.missed}／${p.checks.due}）`,
+                `異常率 ${pct(p.checks.warn, p.checks.inspected)}（${p.checks.warn}／${p.checks.inspected}）\n漏點率 ${pct(p.checks.missed, p.checks.due)}（${p.checks.missed}／${p.checks.due}）`,
               ),
               stacks: [
                 [{ size: warnRate(p) / checkMax, color: RED }],
@@ -259,32 +251,33 @@ export function PlantBoard({ window, reloadKey, onEnter }: Props) {
         </Card>
 
         <Card
-          title="每月趨勢"
-          extra={<Toggle value={trend} options={[['repairs', '維修件數'], ['complaints', '客訴筆數']]} onChange={setTrend} />}
+          title={`各廠趨勢（${RANGE_NAME[data.window]}）`}
+          extra={<Toggle value={kind} options={[['repairs', '維修件數'], ['complaintRecords', '客訴筆數']]} onChange={setKind} />}
         >
-          <Columns
-            max={monthMax}
-            items={monthly.map((n, i) => {
-              const [year, month] = data.months[i].split('-')
-              return {
-                id: data.months[i],
-                label: `${Number(month)}`,
-                suffix: '月',
-                tip: `${year} 年 ${Number(month)} 月：${n}`,
-                note: n,
-                stacks: [[{ size: n / monthMax, color: trend === 'repairs' ? BLUE : NAVY }]],
-              }
-            })}
+          <PlantTrend
+            buckets={data.buckets}
+            series={rows.map((p) => ({ plant: p.plant, trend: p[kind].trend }))}
+            selected={selected}
+            onToggle={toggle}
           />
         </Card>
-        <Card title={current ? `${current.plant} 常見 KPOV（前 5 名）` : '跨廠共通 KPOV（前 5 名）'}>
+        <Card
+          title={current ? `${current.plant} 常見 KPOV（前 5 名）` : '跨廠共通 KPOV（前 5 名）'}
+          extra={
+            current && (
+              <button type="button" onClick={() => setSelected(null)} className="h-9 rounded-md border border-[#0076C8] px-3 text-sm font-semibold text-[#0076C8] hover:bg-[#EEF6FC]">
+                看全部
+              </button>
+            )
+          }
+        >
           {kpovs.length ? (
             <Bars
               wideLabel
-              items={kpovs.map((k) => ({
+              items={kpovs.slice(0, TOP_KPOVS).map((k) => ({
                 id: k.name,
                 label: k.name,
-                tip: `${k.name}\n${k.count} 筆，佔期間內維修 ${pct(k.count, sum(t.kpovs.map((x) => x.count)))}`,
+                tip: [k.name, ...k.plants, `佔 ${pct(k.count, sum(kpovs.map((x) => x.count)))}`].join('\n'),
                 parts: [{ size: k.count / kpovs[0].count, color: BLUE }],
                 value: <Value n={k.count} unit="筆" />,
               }))}
@@ -295,6 +288,78 @@ export function PlantBoard({ window, reloadKey, onEnter }: Props) {
         </Card>
       </div>
     </TipArea>
+  )
+}
+
+type PlantMetricProps = {
+  rows: PlantRow[]
+  metric: Metric
+  selected: string | null
+  onToggle: (plant: string) => void
+  onEnter: (plant: string) => void
+}
+
+/** 一項指標的 WJ1～WJ8；點廠區在原地展開數量與各線明細 */
+function PlantMetric({ rows, metric, selected, onToggle, onEnter }: PlantMetricProps) {
+  const size = (c: BoardCounts) => (metric.den ? ratio(metric.num(c), metric.den(c)) : metric.num(c))
+  // 結案率看離 100% 多遠，其他用最大的廠當滿格，數字小也分得出高低
+  const max = metric.id === 'closed' ? 1 : Math.max(...rows.map(size)) || 1
+  return (
+    <ul className="flex flex-1 flex-col justify-evenly gap-1">
+      {rows.map((p) => {
+        const open = selected === p.plant
+        return (
+          <li key={p.plant} className={`rounded-md border ${open ? 'border-[#0076C8] bg-[#EEF6FC]' : 'border-transparent'}`}>
+            <button
+              type="button"
+              data-plant={p.plant}
+              aria-expanded={open}
+              onClick={() => onToggle(p.plant)}
+              className="grid min-h-10 w-full grid-cols-[3rem_minmax(0,1fr)_4.5rem_0.75rem] items-center gap-2.5 rounded-md px-2 text-left hover:bg-[#EEF6FC]"
+            >
+              <b className="text-[#0A4F86]">{p.plant}</b>
+              <span className="h-5 rounded bg-slate-100">
+                <span className="block h-full rounded-r" style={{ width: `${(size(p) / max) * 100}%`, background: metric.color }} />
+              </span>
+              <span className="whitespace-nowrap text-right tabular-nums">
+                <b>{metricText(metric, p)}</b>
+                {!metric.den && <span className="text-sm text-slate-700"> {metric.unit}</span>}
+              </span>
+              <svg viewBox="0 0 12 12" aria-hidden className={`h-3 w-3 text-slate-500 transition-transform ${open ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" strokeWidth={2}>
+                <path d="M2 4l4 4 4-4" />
+              </svg>
+            </button>
+            {open && (
+              <div data-detail={p.plant} className="space-y-2 px-2 pb-3 pt-1 text-sm">
+                {p.lines ? (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <b>{metricDetail(metric, p)}</b>
+                      <button type="button" onClick={() => onEnter(p.plant)} className="h-9 rounded-md bg-[#0076C8] px-3 font-semibold text-white hover:bg-[#0067AE]">
+                        進入 {p.plant} 總覽
+                      </button>
+                    </div>
+                    <ul className="divide-y divide-slate-200 border-t border-slate-200">
+                      {p.byLine.map((l) => (
+                        <li key={l.dataset} className="flex flex-wrap items-baseline justify-between gap-x-3 py-1.5">
+                          <span>{l.dataset}</span>
+                          <span className="tabular-nums text-slate-700">
+                            {metricDetail(metric, l)}
+                            {metric.den && <b className="ml-2 text-slate-900">{metricText(metric, l)}</b>}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <p className="text-slate-600">尚未匯入資料</p>
+                )}
+              </div>
+            )}
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
@@ -434,8 +499,8 @@ function Bars({ items, wideLabel }: { items: (Mark & { parts: Segment[]; value: 
   )
 }
 
-/** 柱狀圖：stacks 為並排的柱子，每根由上到下堆疊；suffix 是手機上省略的標籤單位 */
-function Columns({ items, max, unit = '', tall }: { items: (Mark & { stacks: Segment[][]; note?: number; suffix?: string })[]; max: number; unit?: string; tall?: boolean }) {
+/** 柱狀圖：stacks 為並排的柱子，每根由上到下堆疊 */
+function Columns({ items, max, unit = '', tall }: { items: (Mark & { stacks: Segment[][]; note?: number })[]; max: number; unit?: string; tall?: boolean }) {
   const ticks = [0, 0.25, 0.5, 0.75, 1]
   const height = tall ? 'h-72' : 'h-52'
   return (
@@ -480,7 +545,6 @@ function Columns({ items, max, unit = '', tall }: { items: (Mark & { stacks: Seg
         {items.map((m) => (
           <span key={m.id} className={`min-w-0 flex-1 text-center leading-snug ${m.dim ? 'opacity-35' : ''}`}>
             {m.label}
-            {m.suffix && <span className="hidden sm:inline">{m.suffix}</span>}
             {m.note !== undefined && <b className="block tabular-nums">{m.note}</b>}
           </span>
         ))}

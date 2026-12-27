@@ -81,7 +81,7 @@ function Marquee({ contentKey, children }: { contentKey: string; children: React
 }
 
 /**
- * 總覽頁頂端的廣播（spec §16）：跟著總覽的範圍（v2.40：CNE／廠區／產品廠會合併多條線並標出線別），
+ * 總覽頁頂端的廣播（spec §16）：跟著總覽的範圍（v2.40：Delta／廠區／產品廠會合併多條線並標出線別），
  * Level 相關跟期間連動。
  * v2.7 起改為跑馬燈，只列需要關注的項目：升到 Level 3、新增 Level 3、當班點檢異常、當班漏點檢。
  */
@@ -92,7 +92,7 @@ export function BroadcastBar({
   showLine,
   reloadKey,
 }: {
-  /** 廠區/產品廠/線別；空字串為 CNE */
+  /** 廠區/產品廠/線別；空字串為 Delta */
   path: string
   window: ChangeWindow
   windowHint: string

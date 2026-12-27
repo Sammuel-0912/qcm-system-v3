@@ -12,6 +12,7 @@ import {
 import { useAuth } from '../auth/AuthContext'
 import { AppShell } from '../components/AppShell'
 import { BroadcastBar } from '../components/BroadcastBar'
+import { CheckMonitorTable } from '../components/CheckMonitorTable'
 import { CheckRates } from '../components/CheckRates'
 import { ImportDialog } from '../components/ImportDialog'
 import { KpovList } from '../components/KpovList'
@@ -36,11 +37,11 @@ const REFRESH_MS = 60_000
 const pathOf = (d: DatasetInfo): ScopePath => [d.plant, d.factory, d.line]
 
 /**
- * 總覽（v2.40，spec §45）：CNE › 廠區 › 產品廠 › 線別 四層篩選，同一塊畫面跟著範圍變。
+ * 總覽（v2.40，spec §45）：Delta › 廠區 › 產品廠 › 線別 四層篩選，同一塊畫面跟著範圍變。
  *
- * CNE 層是 WJ1～WJ8 的彙總版面（PlantBoard，v2.46，spec §51），廠區以下才是象限圖、氣泡圖與點檢。
+ * Delta 層是 WJ1～WJ8 的彙總版面（PlantBoard，v2.46，spec §51），廠區以下才是象限圖、氣泡圖與點檢。
  *
- * 範圍與期間只存在網址（?scope=WJ1/DCS/PM1&window=month），沒寫就是預設：管理層與最高權限管理者看 CNE，
+ * 範圍與期間只存在網址（?scope=WJ1/DCS/PM1&window=month），沒寫就是預設：管理層與最高權限管理者看 Delta，
  * 其他人看目前的線別。選到線別時同步切換資料集，切到其他頁就是同一條線；切換資料集會重新掛載本頁
  * （App.tsx 的 Protected），所以不能把範圍放在元件的 state。
  */
@@ -72,7 +73,7 @@ export default function QualityPage() {
     return line ? pathOf(line) : []
   }, [rawScope, datasets, dataset, canSeeAll])
   const pathKey = path.join('/')
-  // CNE 層整頁換成各廠彙總（v2.46，spec §51），不抓單一範圍的總覽
+  // Delta 層整頁換成各廠彙總（v2.46，spec §51），不抓單一範圍的總覽
   const showBoard = canSeeAll && path.length === 0
   const line = path.length === 3 ? linesIn(datasets, path)[0] : undefined
   // 線別專用的 API 用資料集 header，等資料集切到這條線才抓
@@ -277,6 +278,19 @@ export default function QualityPage() {
             </section>
 
             <CheckRates data={data.checks} caption={caption} />
+
+            <section aria-label="Level 3 項目點檢監控" className="rounded-lg border border-slate-200 bg-white p-4">
+              {lineReady ? (
+                <CheckMonitorTable scopeLabel={scopeName(path)} reloadKey={reloadKey} onChanged={() => setReloadKey((k) => k + 1)} />
+              ) : (
+                <>
+                  <h2 className="text-base font-semibold text-slate-900">Level 3 項目點檢監控</h2>
+                  <p className="mt-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-500">
+                    {line ? '載入中…' : '請在上方選到線別，這裡會顯示該線各點檢項目的本班狀況。'}
+                  </p>
+                </>
+              )}
+            </section>
           </div>
         )}
       </main>

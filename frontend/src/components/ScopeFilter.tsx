@@ -2,7 +2,7 @@ import type { DatasetInfo } from '../api/client'
 import { PLANTS } from '../api/client'
 import { ACTIVE_REGION, REGIONS } from '../regions'
 
-/** 總覽的範圍：[] = CNE（全公司）、[廠區]、[廠區, 產品廠]、[廠區, 產品廠, 線別] */
+/** 總覽的範圍：[] = Delta（全公司）、[廠區]、[廠區, 產品廠]、[廠區, 產品廠, 線別] */
 export type ScopePath = string[]
 
 const LABELS = ['廠區', '產品廠', '線別'] as const
@@ -15,18 +15,18 @@ export function linesIn(datasets: DatasetInfo[], path: ScopePath): DatasetInfo[]
 }
 
 export function scopeName(path: ScopePath): string {
-  return path.length ? path.join('-') : 'CNE 全公司'
+  return path.length ? path.join('-') : 'Delta 全公司'
 }
 
 type Props = {
   datasets: DatasetInfo[]
   path: ScopePath
-  /** 能不能看 CNE（全公司）：管理層與最高權限管理者 */
+  /** 能不能看 Delta（全公司）：管理層與最高權限管理者 */
   canSeeAll: boolean
   onChange: (path: ScopePath) => void
 }
 
-/** 四層連動篩選（v2.40，spec §45）：CNE › 廠區 › 產品廠 › 線別；換上層時下層清空。 */
+/** 四層連動篩選（v2.40，spec §45）：Delta › 廠區 › 產品廠 › 線別；換上層時下層清空。 */
 export function ScopeFilter({ datasets, path, canSeeAll, onChange }: Props) {
   const arrow = (
     <span className="hidden h-10 items-center text-slate-400 sm:flex" aria-hidden>
@@ -89,7 +89,7 @@ export function ScopeFilter({ datasets, path, canSeeAll, onChange }: Props) {
                   : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
-              CNE
+              Delta
             </button>
           </div>
           {arrow}

@@ -42,8 +42,7 @@ function Kpi({ mod, kpis }: { mod: ModuleDef; kpis: ModuleKpis | null }) {
   const show: Partial<Record<ModuleDef['id'], [string, string | number | null, string]>> = {
     quality: ['Level 3 項目', kpis.level3, '項'],
     equip: ['4、5 級設備', kpis.highGradeDevices, '台'],
-    check: ['本班漏點檢', kpis.checkMissed, '次'],
-    admin: ['最近匯入', kpis.lastImport && kpis.lastImport.slice(5).replace('-', '/'), ''],
+    check: ['高風險項目數', kpis.level3, '項'],
   }
   const item = show[mod.id]
   if (!item) return null

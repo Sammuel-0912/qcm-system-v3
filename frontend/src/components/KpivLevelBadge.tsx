@@ -14,7 +14,7 @@ export function KpivLevelBadge({ value }: { value: string }) {
   return (
     <span
       title="KPIV(x) 管控等級"
-      className={`mt-1 inline-flex w-fit items-center gap-1 rounded px-1.5 py-0.5 text-[11px] ring-1 ring-inset ${
+      className={`mt-1 inline-flex w-fit items-center gap-1 rounded px-1.5 py-0.5 text-[13px] ring-1 ring-inset ${
         (grade && TONES[grade]) || 'bg-slate-100 text-slate-700 ring-slate-200'
       }`}
     >

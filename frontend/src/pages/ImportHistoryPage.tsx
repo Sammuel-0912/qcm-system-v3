@@ -6,8 +6,8 @@ import { COUNT_LABELS } from '../components/ImportDialog'
 import { formatLocalDateTime } from '../utils/datetime'
 
 // 列表上直接顯示的筆數；其餘在展開後列出
-const MAIN_COUNTS = ['kpov', 'repairs', 'complaints', 'alarms', 'checkItems', 'levelEvents'] as const
-const LABELS: Record<string, string> = { ...COUNT_LABELS, complaints: '客訴', checkItems: '點檢項目' }
+const MAIN_COUNTS = ['kpov', 'repairs', 'complaints'] as const
+const LABELS = COUNT_LABELS
 
 /**
  * 匯入歷程（v2.16）：每次匯入數據庫 Excel 留一筆紀錄——時間、檔名、廠／線別、匯入者、是否生效中、各類筆數與匯入警告。
@@ -56,8 +56,8 @@ export default function ImportHistoryPage() {
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-700 text-xs text-white">
               <tr>
-                {['匯入時間', '檔名', '廠／線別', '匯入者', '狀態', ...MAIN_COUNTS.map((k) => LABELS[k] ?? k), '警告', ''].map((h, i) => (
-                  <th key={`${h}-${i}`} className="whitespace-nowrap px-3 py-2 font-medium">
+                {['匯入時間', '檔名', '廠／線別', '匯入者', '狀態', ...MAIN_COUNTS.map((k) => LABELS[k] ?? k), ''].map((h, i) => (
+                  <th key={`${h}-${i}`} className={`whitespace-nowrap px-3 py-2 font-medium ${i >= 5 ? 'text-center' : ''}`}>
                     {h}
                   </th>
                 ))}
@@ -70,7 +70,7 @@ export default function ImportHistoryPage() {
                   <Fragment key={r.id}>
                     <tr className="border-b border-slate-100 align-top">
                       <td className="whitespace-nowrap px-3 py-2 tabular-nums">{r.importedAt ? formatLocalDateTime(r.importedAt).slice(0, 16) : '—'}</td>
-                      <td className="max-w-xs break-all px-3 py-2 text-xs">{r.filename}</td>
+                      <td className="min-w-[17rem] max-w-sm break-all px-3 py-2 text-xs">{r.filename}</td>
                       <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">{r.dataset ?? '—'}</td>
                       <td className="whitespace-nowrap px-3 py-2 text-xs">{r.importedBy ?? '—'}</td>
                       <td className="whitespace-nowrap px-3 py-2">
@@ -83,14 +83,11 @@ export default function ImportHistoryPage() {
                         )}
                       </td>
                       {MAIN_COUNTS.map((k) => (
-                        <td key={k} className="px-3 py-2 text-right tabular-nums">
+                        <td key={k} className="px-3 py-2 text-center tabular-nums">
                           {r.rowCounts[k] ?? '—'}
                         </td>
                       ))}
-                      <td className="px-3 py-2 text-right tabular-nums">
-                        <span className={r.warnings.length ? 'font-medium text-amber-700' : 'text-slate-400'}>{r.warnings.length}</span>
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2">
+                      <td className="whitespace-nowrap px-3 py-2 text-center">
                         <button type="button" onClick={() => setOpen(expanded ? null : r.id)} className="text-xs text-[#0086DB] hover:underline">
                           {expanded ? '收合' : '明細'}
                         </button>
@@ -98,7 +95,7 @@ export default function ImportHistoryPage() {
                     </tr>
                     {expanded && (
                       <tr className="border-b border-slate-100 bg-slate-50">
-                        <td colSpan={MAIN_COUNTS.length + 7} className="px-4 py-3">
+                        <td colSpan={MAIN_COUNTS.length + 6} className="px-4 py-3">
                           <ImportDetail row={r} />
                         </td>
                       </tr>
@@ -108,14 +105,14 @@ export default function ImportHistoryPage() {
               })}
               {rows && shown.length === 0 && (
                 <tr>
-                  <td colSpan={MAIN_COUNTS.length + 7} className="py-8 text-center text-slate-400">
+                  <td colSpan={MAIN_COUNTS.length + 6} className="py-8 text-center text-slate-400">
                     還沒有匯入紀錄
                   </td>
                 </tr>
               )}
               {!rows && !error && (
                 <tr>
-                  <td colSpan={MAIN_COUNTS.length + 7} className="py-8 text-center text-slate-400">
+                  <td colSpan={MAIN_COUNTS.length + 6} className="py-8 text-center text-slate-400">
                     載入中…
                   </td>
                 </tr>
