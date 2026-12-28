@@ -12,8 +12,8 @@ type Region = {
 export const REGIONS: Region[] = [
   { name: '華東', at: [120.6, 31.2] },
   { name: '華南', at: [113.8, 23], left: true },
-  { name: '台灣', at: [121.2, 24.6] },
   { name: '華西', at: [106.5, 29.6], left: true },
+  { name: '台灣', at: [121.2, 24.6] },
   { name: '泰國', at: [100.7, 13.7] },
   { name: 'SK' },
   { name: '印度', at: [77.2, 20.5] },

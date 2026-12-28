@@ -74,6 +74,12 @@ export type ChangeWindow = 'day' | 'week' | 'month' | 'year'
 export type StationRef = { equipmentCode: string; station: string; displayName: string; attribute: string }
 /** 依 Level 的筆數，鍵為 '0'～'3' */
 export type StationLevelCounts = Record<string, number>
+/** 各站 KPOV 個數：counts＝基準 Level，current＝現況 Level */
+export type StationKpovLevels = {
+  stations: (StationRef & { counts: StationLevelCounts; current: StationLevelCounts })[]
+  unrated: number
+  unratedCurrent: number
+}
 export type Paged<T> = { page: number; pageSize: number; total: number; pages: number; items: T[] }
 
 /** 完成期限（spec §17）：8D 預計完成 vs 實際完成 */
@@ -1178,6 +1184,14 @@ export const api = {
     get<ProcessSummary>('/process/summary', { ...p, page: String(p.page) }),
   complaints: (f: ListFilter, page: number) => get<FilteredPaged<Complaint>>('/complaints', listParams(f, page)),
   repairs: (f: ListFilter, page: number) => get<FilteredPaged<RepairRow>>('/repairs', listParams(f, page)),
+  /** 依目前篩選下載 Excel（全部頁，含 8D、不含等級歷程；v2.58） */
+  recordsExportUrl: (kind: RecordKind, f: ListFilter) => {
+    const search = new URLSearchParams()
+    const { page: _page, ...params } = listParams(f, 1)
+    for (const [key, value] of Object.entries(params)) for (const v of [value ?? []].flat()) search.append(key, v)
+    const query = search.toString()
+    return withDataset(`${BASE}/${kind === 'repair' ? 'repairs' : 'complaints'}/export${query ? `?${query}` : ''}`)
+  },
   /** 單筆維修／客訴明細（含 8D） */
   repair: (id: number) => get<RepairRecord>(`/repairs/${id}`),
   /** 刪除維修紀錄並重算等級（管理者，v2.20） */
@@ -1252,11 +1266,7 @@ export const api = {
     }>('/station-risk', { window }),
   /** 各站 KPOV 個數（KPOV 數據庫原始 Level），站別依製程順序 */
   stationKpovLevels: () =>
-    get<{
-      stations: (StationRef & { counts: StationLevelCounts; current: StationLevelCounts })[]
-      unrated: number
-      unratedCurrent: number
-    }>('/station-levels/kpov'),
+    get<StationKpovLevels>('/station-levels/kpov'),
   /** 目前線別本班的點檢項目與執行狀況 */
   checkMonitor: () => get<CheckMonitorResponse>('/check-monitor'),
   checkItems: (station?: string) =>

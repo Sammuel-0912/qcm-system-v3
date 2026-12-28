@@ -3,7 +3,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { api, RecordFormError, type MeasurePhotoSlot, type RecordFormOptions, type RecordKind } from '../api/client'
 import { localInputToIso } from '../utils/datetime'
 import { finishPairs } from './actionPairs'
-import { computeLevel, toForm } from './EightDForm'
+import { computeLevel, deriveVerdicts, toForm } from './EightDForm'
 import { CauseFields, CountermeasureTable, InspectionTable, type EightDCell } from './EightDTables'
 import { Card, FullScreenForm, scrollToFirstError } from './FullScreenForm'
 import { MeasurePhotos } from './MeasurePhotos'
@@ -238,8 +238,14 @@ export function RecordCreateForm({
     setDirty(true)
     if (kpov && value && kpov.station !== value) chooseKpov(null)
   }
+  const levelAfter = computeLevel(eightD.small_y_score_after, eightD.big_y_score_after)
+  const auto = kind === 'repair'
+  const verdicts: Form = !auto ? {} : deriveVerdicts(eightD, {
+    before: computeLevel(eightD.small_y_score_before, eightD.big_y_score_before),
+    after: levelAfter,
+  })
   const cell: EightDCell = {
-    value: (name) => eightD[name] ?? '',
+    value: (name) => verdicts[name] ?? eightD[name] ?? '',
     error: (name) => errors[`eightD.${name}`],
     set: (values) => {
       setEightD((f) => ({ ...f, ...values }))
@@ -247,8 +253,8 @@ export function RecordCreateForm({
       Object.keys(values).forEach((name) => clearError(`eightD.${name}`))
     },
     methods: options?.methods ?? [],
+    auto,
   }
-  const levelAfter = computeLevel(eightD.small_y_score_after, eightD.big_y_score_after)
 
   const submit = async () => {
     const actions = finishPairs(eightD.countermeasure, eightD.owner)

@@ -44,7 +44,7 @@ from ...services.measure_rows import events_by_repair, pcn_row, repair_row
 from ...importer.mapping import REPAIR_EIGHT_D_PREFIX as M_REPAIR_PREFIX
 from ...services.eight_d import eight_d_out
 from ...services import eight_d_edit, measure_photos
-from ...services import record_create
+from ...services import record_create, record_export
 from ...services.site_settings import get_settings
 from ...services.station_levels import event_levels, kpov_levels, station_order
 from ...services.tracking import complaint_summary, paginate, process_summary
@@ -917,6 +917,31 @@ def _kpov_stats(rows: list[dict], labels: dict[str, str]) -> list[dict]:
     return [{**g, "nos": sorted(g["nos"])} for g in ordered]
 
 
+def _export_records(kind: str, rows: list[dict], f: ListFilters, scope: Scope, session: Session):
+    """清單下載（v2.58，spec §63）：篩選與順序同清單，但不分頁。"""
+    from urllib.parse import quote
+
+    model = FactRepair if kind == "repair" else FactComplaint
+    listed = [r for r in rows if f.keep(r) and due_matches(r["due"], f.due)]
+    if not listed:
+        raise HTTPException(status_code=404, detail="沒有符合條件的紀錄可下載")
+    records = {
+        r.id: r for r in session.scalars(select(model).where(model.batch_id == scope.batch.id))
+    }
+    buffer = record_export.build(kind, [(r, records[r["id"]]) for r in listed])
+    now = dt.datetime.now(record_export.SITE)
+    filename = f"{record_export.TITLES[kind]}_{scope.dataset}_{now:%Y%m%d_%H%M%S}.xlsx"
+    return StreamingResponse(
+        buffer,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": (
+                f"attachment; filename=\"{kind}s.xlsx\"; filename*=UTF-8''{quote(filename)}"
+            )
+        },
+    )
+
+
 def _filtered_listing(rows: list[dict], f: ListFilters) -> dict:
     """rows 帶 _occurred／_group／_improved 私有欄位與 due；回傳分頁清單＋圓餅統計＋篩選選項。"""
     kpov_labels: dict[str, str] = {}
@@ -964,7 +989,20 @@ def list_complaints(
 
     客訴報表沒有機種欄位，第二個篩選用客戶；站別取 KPOV 對應的站別，對不到時用製程單元。
     """
-    batch = scope.batch
+    return _filtered_listing(_complaint_rows(session, scope.batch), f)
+
+
+@router.get("/complaints/export")
+def export_complaints(
+    f: ListFilters = Depends(),
+    scope: Scope = Depends(current_scope),
+    session: Session = Depends(get_session),
+):
+    """客訴清單下載成 Excel（含 8D，不含等級歷程）。"""
+    return _export_records("complaint", _complaint_rows(session, scope.batch), f, scope, session)
+
+
+def _complaint_rows(session: Session, batch: ImportBatch) -> list[dict]:
     states = {(s.kpov.kpov_no, s.kpov.equipment_code): s for s in build_states(session, batch.id)}
     complaints = session.scalars(
         select(FactComplaint)
@@ -990,7 +1028,7 @@ def list_complaints(
                 "_done": (c.verdict or "").strip().upper() == "OK",
             }
         )
-    return _filtered_listing(rows, f)
+    return rows
 
 
 @router.get("/repairs")
@@ -1001,7 +1039,20 @@ def list_repairs(
 ):
     """製程清單：修護報表（後端分頁），依測試時間新到舊。
     篩選：測試時間、機種、站別、KPOV、改善時間、完成期限（spec §17）。"""
-    batch = scope.batch
+    return _filtered_listing(_repair_rows(session, scope.batch), f)
+
+
+@router.get("/repairs/export")
+def export_repairs(
+    f: ListFilters = Depends(),
+    scope: Scope = Depends(current_scope),
+    session: Session = Depends(get_session),
+):
+    """維修清單下載成 Excel（含 8D，不含等級歷程）。"""
+    return _export_records("repair", _repair_rows(session, scope.batch), f, scope, session)
+
+
+def _repair_rows(session: Session, batch: ImportBatch) -> list[dict]:
     states = {(s.kpov.kpov_no, s.kpov.equipment_code): s for s in build_states(session, batch.id)}
     repairs = session.scalars(select(FactRepair).where(FactRepair.batch_id == batch.id)).all()
     epoch = dt.datetime.min.replace(tzinfo=dt.timezone.utc)
@@ -1050,7 +1101,7 @@ def list_repairs(
                 "_done": r.d8_done_at is not None,
             }
         )
-    return _filtered_listing(rows, f)
+    return rows
 
 
 @router.get("/repairs/{repair_id}")

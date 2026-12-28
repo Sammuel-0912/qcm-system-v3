@@ -8,6 +8,7 @@ import {
   type HistoryResponse,
   type KpovItem,
   type OverviewResponse,
+  type StationKpovLevels,
 } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { AppShell } from '../components/AppShell'
@@ -21,6 +22,7 @@ import { PlantBoard } from '../components/PlantBoard'
 import { QuadrantChart } from '../components/QuadrantChart'
 import { RiskBubbleChart } from '../components/RiskBubbleChart'
 import { ScopeFilter, linesIn, scopeName, type ScopePath } from '../components/ScopeFilter'
+import { StationLevelChart } from '../components/StationLevelChart'
 import { StationRiskMap } from '../components/StationRiskMap'
 import { formatLocalDateTime } from '../utils/datetime'
 
@@ -57,6 +59,8 @@ export default function QualityPage() {
   const [deviatedOnly, setDeviatedOnly] = useState(false)
   const [kpovList, setKpovList] = useState<{ total: number; items: KpovItem[] } | null>(null)
   const [history, setHistory] = useState<HistoryResponse | null>(null)
+  // 站別柱狀圖與站別風險地圖共用
+  const [stationLevels, setStationLevels] = useState<StationKpovLevels | null>(null)
 
   const canSeeAll = user?.role === 'super_admin' || user?.role === 'manager'
   const rawScope = searchParams.get('scope')
@@ -117,6 +121,18 @@ export default function QualityPage() {
       clearInterval(timer)
     }
   }, [showBoard, pathKey, window, reloadKey])
+
+  useEffect(() => {
+    if (!lineReady) return
+    let alive = true
+    api
+      .stationKpovLevels()
+      .then((d) => alive && setStationLevels(d))
+      .catch(() => alive && setStationLevels({ stations: [], unrated: 0, unratedCurrent: 0 }))
+    return () => {
+      alive = false
+    }
+  }, [lineReady, reloadKey])
 
   useEffect(() => {
     if (selectedLevel === null || !lineReady) return
@@ -264,9 +280,27 @@ export default function QualityPage() {
               </div>
             </section>
 
+            <section aria-label="站別 Level 分佈" className="rounded-lg border border-slate-200 bg-white p-4">
+              {lineReady ? (
+                <StationLevelChart scopeLabel={scopeName(path)} data={stationLevels} />
+              ) : (
+                <>
+                  <h2 className="text-base font-semibold text-slate-900">站別 Level 分佈</h2>
+                  <p className="mt-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-500">
+                    {line ? '載入中…' : '請在上方選到線別，這裡會顯示該線各站的 Level 分佈。'}
+                  </p>
+                </>
+              )}
+            </section>
+
             <section aria-label="站別風險地圖" className="rounded-lg border border-slate-200 bg-white p-4">
               {lineReady ? (
-                <StationRiskMap window={window} scopeLabel={scopeName(path)} reloadKey={reloadKey} />
+                <StationRiskMap
+                  window={window}
+                  scopeLabel={scopeName(path)}
+                  stations={stationLevels?.stations ?? null}
+                  reloadKey={reloadKey}
+                />
               ) : (
                 <>
                   <h2 className="text-base font-semibold text-slate-900">站別風險地圖</h2>
