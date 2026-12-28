@@ -12,7 +12,7 @@ import {
 } from '../api/client'
 import { formatLocalDateTime } from '../utils/datetime'
 import { finishPairs } from './actionPairs'
-import { computeLevel, toForm } from './EightDForm'
+import { computeLevel, deriveVerdicts, toForm } from './EightDForm'
 import { CauseFields, CountermeasureTable, InspectionTable, type EightDCell } from './EightDTables'
 import { Card, FullScreenForm, scrollToFirstError } from './FullScreenForm'
 import { MeasurePhotos } from './MeasurePhotos'
@@ -67,8 +67,18 @@ export function EightDEditScreen({
       .catch((err) => setMessage(`偵測方式選項載入失敗：${err instanceof Error ? err.message : '請重新打開'}`))
   }, [])
 
+  // 分數沒動就顯示原本的 Level（Excel 填的可能和算出來的不同）
+  const level = (s: 'before' | 'after') => {
+    const small = `small_y_score_${s}`
+    const big = `big_y_score_${s}`
+    if (form[small] === initial[small] && form[big] === initial[big]) return data?.[s].level ?? null
+    return computeLevel(form[small], form[big])
+  }
+  const auto = kind === 'repair' && system
+  const verdicts: Form = !auto ? {} : deriveVerdicts(form, { before: level('before'), after: level('after') }, initial)
+
   const cell: EightDCell = {
-    value: (name) => form[name] ?? '',
+    value: (name) => verdicts[name] ?? form[name] ?? '',
     initial: (name) => initial[name] ?? '',
     error: (name) => errors[name],
     set: (values) => {
@@ -77,13 +87,7 @@ export function EightDEditScreen({
       setMessage(null)
     },
     methods,
-  }
-  // 分數沒動就顯示原本的 Level（Excel 填的可能和算出來的不同）
-  const level = (s: 'before' | 'after') => {
-    const small = `small_y_score_${s}`
-    const big = `big_y_score_${s}`
-    if (form[small] === initial[small] && form[big] === initial[big]) return data?.[s].level ?? null
-    return computeLevel(form[small], form[big])
+    auto,
   }
 
   const save = async () => {

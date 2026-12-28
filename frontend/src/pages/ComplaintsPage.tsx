@@ -51,14 +51,24 @@ export default function ComplaintsPage() {
     <AppShell
       title="客訴案件管理"
       actions={
-        canWrite && (
-          <button
-            onClick={() => setCreating(true)}
-            className="rounded-md bg-[#0086DB] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#0072BB]"
-          >
-            ＋ 新增客訴
-          </button>
-        )
+        <>
+          {data && data.total > 0 && (
+            <a
+              href={api.recordsExportUrl('complaint', filter)}
+              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+            >
+              下載 Excel
+            </a>
+          )}
+          {canWrite && (
+            <button
+              onClick={() => setCreating(true)}
+              className="rounded-md bg-[#0086DB] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#0072BB]"
+            >
+              ＋ 新增客訴
+            </button>
+          )}
+        </>
       }
     >
       <main className="mx-auto max-w-7xl space-y-4 px-6 py-6">

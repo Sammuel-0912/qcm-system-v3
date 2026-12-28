@@ -127,6 +127,48 @@ export function toForm(d: EightD | null): Form {
   }
 }
 
+const X_LEVELS: Record<string, string> = { V智能: 'A', V人工: 'B', V無: 'C', X智能: 'D', X人工: 'E', X無: 'F' }
+export const TECH_FIELDS = [
+  'tech_ccsc_interception',
+  'tech_kpov_design_elimination',
+  'tech_kpov_interception',
+  'tech_kpiv_foolproof',
+  'tech_kpiv_smart',
+]
+const inputsOf = (s: 'before' | 'after') => ['small_y_score', 'big_y_score', 'kpiv_foolproof', 'kpiv_monitor'].map((n) => `${n}_${s}`)
+
+/**
+ * 系統新增的維修自動判定的欄位（v2.57，同後端 services/eight_d_rules.py，改一邊要改兩邊）。
+ * 編輯已存在的紀錄時傳 initial：相關欄位沒改就沿用原值。需要的格子沒填齊時是空字串。
+ */
+export function deriveVerdicts(form: Form, levels: { before: number | null; after: number | null }, initial?: Form): Form {
+  const out: Form = {}
+  const put = (name: string, inputs: string[], compute: () => string) => {
+    out[name] = initial && inputs.every((f) => (form[f] ?? '') === (initial[f] ?? '')) ? (initial[name] ?? '') : compute()
+  }
+  const text = (name: string) => (form[name] ?? '').trim()
+  for (const s of ['before', 'after'] as const) {
+    const [foolproof, monitor] = [`kpiv_foolproof_${s}`, `kpiv_monitor_${s}`]
+    put(`kpiv_level_${s}`, [foolproof, monitor], () => X_LEVELS[text(foolproof).toUpperCase() + text(monitor)] ?? '')
+  }
+  const grade = (s: 'before' | 'after') => {
+    const x = out[`kpiv_level_${s}`].trim().toUpperCase()
+    return /^[A-F]$/.test(x) ? x : ''
+  }
+  put('mgmt_verdict', inputsOf('before'), () =>
+    levels.before === null || !grade('before') ? '' : levels.before === 3 && 'EF'.includes(grade('before')) ? '選填' : '必填',
+  )
+  put('effectiveness', [...inputsOf('before'), 'mgmt_measure', ...TECH_FIELDS], () => {
+    if (out.mgmt_verdict === '選填') return TECH_FIELDS.some(text) ? 'OK' : 'NG'
+    if (out.mgmt_verdict === '必填') return text('mgmt_measure') ? 'OK' : 'NG'
+    return ''
+  })
+  put('verdict', inputsOf('after'), () =>
+    levels.after === null || !grade('after') ? '' : levels.after === 3 && 'CEF'.includes(grade('after')) ? 'NG' : 'OK',
+  )
+  return out
+}
+
 /** 同後端 compute_level：偵測度 ≤5 為「高」；小y高＋大Y高＝L0、小y高＋大Y低＝L1、小y低＋大Y高＝L2、都低＝L3 */
 export function computeLevel(smallY: string, bigY: string): number | null {
   if (!smallY || !bigY) return null

@@ -1,5 +1,5 @@
 import { joinPairs, parsePairs, type ActionPair } from './actionPairs'
-import { computeLevel } from './EightDForm'
+import { computeLevel, TECH_FIELDS } from './EightDForm'
 import { LevelChip } from './LevelChip'
 
 /** 表格讀寫 8D 欄位的介面（欄位名同後端 EIGHT_D_COLUMNS） */
@@ -10,6 +10,8 @@ export type EightDCell = {
   error: (name: string) => string | undefined
   set: (values: Record<string, string>) => void
   methods: { name: string; score: number }[]
+  /** 系統新增的維修（v2.57）：x 管控等級與三個判定由公式帶出，不能手填 */
+  auto?: boolean
 }
 
 const TH = 'border border-slate-300 bg-white px-2 py-1.5 text-center text-sm font-medium text-slate-700'
@@ -17,6 +19,9 @@ const TD = 'border border-slate-300 p-1 align-top'
 const CONTROL = 'w-full rounded border px-2 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0086DB]/40'
 
 type Props = { cell: EightDCell; name: string; label: string }
+
+/** need：依管理解判定，這格還要填 */
+const NEED = 'border-dashed border-rose-500 bg-white'
 
 const PLAIN_DAY = /^(\d{4}-\d{2}-\d{2})?$/
 
@@ -40,7 +45,7 @@ function Wrap({ error, rowSpan, children }: { error?: string; rowSpan?: number; 
   )
 }
 
-function TextCell({ cell, name, label }: Props) {
+function TextCell({ cell, name, label, need }: Props & { need?: boolean }) {
   const error = cell.error(name)
   return (
     <Wrap error={error}>
@@ -50,9 +55,37 @@ function TextCell({ cell, name, label }: Props) {
         rows={2}
         value={cell.value(name)}
         onChange={(e) => cell.set({ [name]: e.target.value })}
-        className={`${CONTROL} ${tone(cell, name)} block resize-y`}
+        className={`${CONTROL} ${need && !error ? NEED : tone(cell, name)} block resize-y`}
       />
     </Wrap>
+  )
+}
+
+const VERDICT_TONES: Record<string, string> = {
+  A: 'bg-emerald-100 text-emerald-800',
+  B: 'bg-sky-100 text-sky-800',
+  C: 'bg-amber-100 text-amber-800',
+  D: 'bg-orange-100 text-orange-800',
+  E: 'bg-rose-100 text-rose-800',
+  F: 'bg-red-200 text-red-900',
+  OK: 'bg-emerald-100 text-emerald-800',
+  NG: 'bg-red-600 text-white',
+  必填: 'bg-rose-100 text-rose-800',
+  選填: 'bg-slate-100 text-slate-700',
+}
+
+/** 依公式自動判定，不能手填 */
+function VerdictCell({ cell, name, label }: Props) {
+  const value = cell.value(name)
+  const changed = cell.initial && cell.initial(name) !== value
+  return (
+    <td id={`eightd-${name}`} aria-label={label} className={`${TD} text-center align-middle ${changed ? 'bg-amber-50' : ''}`}>
+      {value ? (
+        <span className={`inline-block rounded px-2 py-1 text-sm font-semibold ${VERDICT_TONES[value] ?? 'bg-slate-100 text-slate-700'}`}>{value}</span>
+      ) : (
+        '—'
+      )}
+    </td>
   )
 }
 
@@ -196,6 +229,10 @@ function MethodCells({ cell, y, side }: { cell: EightDCell; y: 'big' | 'small'; 
   )
 }
 
+const VERDICT: [string, string][] = [
+  ['OK', 'OK'],
+  ['NG', 'NG'],
+]
 const FOOLPROOF: [string, string][] = [
   ['V', '有'],
   ['X', '無'],
@@ -204,10 +241,6 @@ const MONITOR: [string, string][] = [
   ['智能', '智能'],
   ['人工', '人工'],
   ['無', '無'],
-]
-const VERDICT: [string, string][] = [
-  ['OK', 'OK'],
-  ['NG', 'NG'],
 ]
 
 /** 品質管控力盤查表：欄位與分組表頭同客訴報表／修護報表 */
@@ -287,8 +320,17 @@ export function InspectionTable({
             <TextCell cell={cell} name={`kpiv_foolproof_desc_${side}`} label="防呆防錯簡述作業方式" />
             <SelectCell cell={cell} name={`kpiv_monitor_${side}`} label="監控方式" options={MONITOR} />
             <TextCell cell={cell} name={`kpiv_monitor_desc_${side}`} label="監控方式簡述作業方式" />
-            <TextCell cell={cell} name={`kpiv_level_${side}`} label="x 管控等級" />
-            {!before && <SelectCell cell={cell} name="verdict" label="改善判定" options={VERDICT} />}
+            {cell.auto ? (
+              <VerdictCell cell={cell} name={`kpiv_level_${side}`} label="x 管控等級" />
+            ) : (
+              <TextCell cell={cell} name={`kpiv_level_${side}`} label="x 管控等級" />
+            )}
+            {!before &&
+              (cell.auto ? (
+                <VerdictCell cell={cell} name="verdict" label="改善判定" />
+              ) : (
+                <SelectCell cell={cell} name="verdict" label="改善判定" options={VERDICT} />
+              ))}
           </tr>
         </tbody>
       </table>
@@ -299,6 +341,9 @@ export function InspectionTable({
 /** 改善對策表：管理解、技術解與有效性判定；第二張為對策總結，一個對策內容對應一位責任人 */
 export function CountermeasureTable({ cell }: { cell: EightDCell }) {
   const pairs = parsePairs(cell.value('countermeasure'), cell.value('owner'))
+  const filled = (name: string) => cell.value(name).trim() !== ''
+  const needMgmt = cell.auto && cell.value('mgmt_verdict') === '必填' && !filled('mgmt_measure')
+  const needTech = cell.auto && cell.value('mgmt_verdict') === '選填' && !TECH_FIELDS.some(filled)
   const write = (next: ActionPair[]) => cell.set(joinPairs(next))
   const change = (i: number, patch: Partial<ActionPair>) => write(pairs.map((p, n) => (n === i ? { ...p, ...patch } : p)))
   // 錯誤是「只填了一邊」：只標還空著的那一格
@@ -332,14 +377,22 @@ export function CountermeasureTable({ cell }: { cell: EightDCell }) {
         </thead>
         <tbody>
           <tr>
-            <TextCell cell={cell} name="mgmt_verdict" label="管理解判定" />
-            <TextCell cell={cell} name="mgmt_measure" label="管理對策（流程卡控）" />
-            <TextCell cell={cell} name="tech_kpov_design_elimination" label="KPOV 設計消除" />
-            <TextCell cell={cell} name="tech_kpov_interception" label="KPOV 設備攔截" />
-            <TextCell cell={cell} name="tech_ccsc_interception" label="CC/SC 設備攔截" />
-            <TextCell cell={cell} name="tech_kpiv_foolproof" label="KPIV 防呆防錯" />
-            <TextCell cell={cell} name="tech_kpiv_smart" label="KPIV 智能監控" />
-            <SelectCell cell={cell} name="effectiveness" label="對策項目有效性判定" options={VERDICT} />
+            {cell.auto ? (
+              <VerdictCell cell={cell} name="mgmt_verdict" label="管理解判定" />
+            ) : (
+              <TextCell cell={cell} name="mgmt_verdict" label="管理解判定" />
+            )}
+            <TextCell cell={cell} name="mgmt_measure" label="管理對策（流程卡控）" need={needMgmt} />
+            <TextCell cell={cell} name="tech_kpov_design_elimination" label="KPOV 設計消除" need={needTech} />
+            <TextCell cell={cell} name="tech_kpov_interception" label="KPOV 設備攔截" need={needTech} />
+            <TextCell cell={cell} name="tech_ccsc_interception" label="CC/SC 設備攔截" need={needTech} />
+            <TextCell cell={cell} name="tech_kpiv_foolproof" label="KPIV 防呆防錯" need={needTech} />
+            <TextCell cell={cell} name="tech_kpiv_smart" label="KPIV 智能監控" need={needTech} />
+            {cell.auto ? (
+              <VerdictCell cell={cell} name="effectiveness" label="對策項目有效性判定" />
+            ) : (
+              <SelectCell cell={cell} name="effectiveness" label="對策項目有效性判定" options={VERDICT} />
+            )}
           </tr>
         </tbody>
       </table>

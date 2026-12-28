@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
-import { api, type ChangeWindow, type StationLevelCounts } from '../api/client'
+import { api, type ChangeWindow, type StationKpovLevels, type StationLevelCounts } from '../api/client'
 import { LEVEL_COLORS } from '../constants'
 
 type Props = {
   window: ChangeWindow
   scopeLabel: string
+  /** 與上方柱狀圖同一份站別清單；null＝載入中 */
+  stations: StationKpovLevels['stations'] | null
   reloadKey?: number
 }
 
@@ -24,26 +26,13 @@ const WINDOW_HINT: Record<ChangeWindow, string> = {
 }
 
 type Risk = Awaited<ReturnType<typeof api.stationRisk>>
-type Stations = Awaited<ReturnType<typeof api.stationKpovLevels>>['stations']
 
 /**
  * 站別風險地圖：目前這條線每站一張卡片，底色＝該站現況的最高 Level（與象限圖同一套顏色），沒有 KPOV 時為白色；
  * 期間內的維修／客訴次數以標籤顯示。v2.40（spec §45）起只看現況、不能點，選到線別才顯示。
  */
-export function StationRiskMap({ window, scopeLabel, reloadKey }: Props) {
+export function StationRiskMap({ window, scopeLabel, stations, reloadKey }: Props) {
   const [risk, setRisk] = useState<Risk | null>(null)
-  const [stations, setStations] = useState<Stations | null>(null)
-
-  useEffect(() => {
-    let alive = true
-    api
-      .stationKpovLevels()
-      .then((d) => alive && setStations(d.stations))
-      .catch(() => alive && setStations([]))
-    return () => {
-      alive = false
-    }
-  }, [reloadKey])
 
   useEffect(() => {
     let alive = true

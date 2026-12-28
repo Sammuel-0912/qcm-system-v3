@@ -7,6 +7,8 @@
 - 改善前／改善後品質管控力（Level）不能手填：該側的偵測度有改時以 compute_level 重算。
 - v2.38：系統新增的紀錄（origin = system）沒有 Excel 原值，8D 直接寫在紀錄上、
   不存 eight_d_edit，也不能還原；Level 一律由偵測度算出。修改紀錄照樣留。
+- v2.57：系統新增的維修，x 管控等級、管理解判定、對策有效性判定、改善判定由
+  eight_d_rules 的公式算出，不能手填；Excel 匯入的維修與客訴不受影響。
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from ..importer.mapping import EIGHT_D_FIELDS, EIGHT_D_INT_FIELDS, REPAIR_EIGHT_D_PREFIX
 from ..models import EightDEdit, EightDEditLog, FactComplaint, FactRepair
+from .eight_d_rules import DERIVED, derive
 from .level import compute_level
 
 FIELDS: tuple[str, ...] = EIGHT_D_FIELDS
@@ -204,6 +207,8 @@ def write_system(session, dataset, kind, record, form, user) -> bool:
     """系統新增的紀錄：表單直接寫進紀錄，Level 一律由偵測度算出。由呼叫端 commit。"""
     before = current_values(kind, record)
     values = validate(form, before)
+    if kind == "repair":
+        values = {f: v for f, v in values.items() if f not in DERIVED}
     after = {**before, **values}
     for level_field, (small, big) in LEVEL_SIDES.items():
         after[level_field] = (
@@ -211,6 +216,8 @@ def write_system(session, dataset, kind, record, form, user) -> bool:
             if after[small] is not None or after[big] is not None
             else None
         )
+    if kind == "repair":
+        derive(after, {f for f, v in values.items() if v != before.get(f)})
     if before == after:
         return False
     _write(kind, record, after)

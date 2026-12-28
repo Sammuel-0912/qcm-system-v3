@@ -26,7 +26,7 @@ function groupPages(pages: ModulePage[]): ModulePage[][] {
   return out
 }
 
-const BOX = 'flex items-center gap-3 rounded-sm border-2 border-white font-bold text-white shadow-md transition'
+const BOX = 'flex items-center gap-3 rounded-xl border-2 border-white font-bold text-white shadow-md transition'
 
 function NavIcon({ d, small }: { d: string; small?: boolean }) {
   return (
@@ -273,14 +273,14 @@ export function AppShell({ title, actions, hideDataset = false, children }: Prop
             </button>
             <h1 className="text-2xl font-bold text-slate-900">{title}</h1>
             {!hideDataset && <DatasetSelect />}
-            <div className="ml-auto flex items-center gap-4">
+            <div className="ml-auto flex items-center gap-4 flex-wrap justify-end">
               {online !== null && (
-                <span className="flex items-center gap-1.5 text-sm text-slate-500" title="目前開著本網站的分頁數">
+                <span className="flex items-center gap-1.5 whitespace-nowrap text-sm text-slate-500" title="目前開著本網站的分頁數">
                   <span className="h-2 w-2 rounded-full bg-emerald-500" />
                   線上 {online} 人
                 </span>
               )}
-              {actions && <div className="flex items-center gap-2">{actions}</div>}
+              {actions && <div className="flex flex-wrap items-center justify-end gap-2 whitespace-nowrap">{actions}</div>}
               <UserMenu />
             </div>
           </div>
