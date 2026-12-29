@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
 import type { MeasureRow, Paged, TimedText } from '../api/client'
-import { formatLocalDateTime } from '../utils/datetime'
+import { recordDate } from '../utils/datetime'
 import { LevelChange, LevelChip } from './LevelChip'
 
 type Props<T extends MeasureRow> = {
@@ -28,7 +28,7 @@ const HEADERS = [
 ]
 
 function day(value: string | null) {
-  return value ? value.slice(0, 10) : null
+  return recordDate(value)
 }
 
 function readOpen(key: string): boolean {
@@ -130,7 +130,7 @@ export function MeasureTable<T extends MeasureRow>({
                   <td className="whitespace-nowrap px-2 py-2">
                     <OrigLevel shift={row.levelOrig} />
                     {row.occurredAt && (
-                      <span className="mt-0.5 block text-xs tabular-nums text-slate-400">{formatLocalDateTime(row.occurredAt).slice(0, 10)}</span>
+                      <span className="mt-0.5 block text-xs tabular-nums text-slate-400">{recordDate(row.occurredAt)}</span>
                     )}
                   </td>
                   <td className="max-w-[14rem] px-2 py-2 text-xs text-slate-700">

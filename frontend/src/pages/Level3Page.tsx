@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type Level3Item, type Level3List, type Level3Photo } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { AppShell } from '../components/AppShell'
+import { LoadError } from '../components/LoadError'
 import { KpivDeviceTag, KpivParamList } from '../components/KpivParamLevel'
 import { LevelChange } from '../components/LevelChip'
 import { PhotoThumbnail, PhotoViewer } from '../components/Photo'
@@ -206,11 +207,15 @@ export default function Level3Page() {
       }
     >
       <main className="mx-auto max-w-7xl space-y-4 px-4 py-6 sm:px-6">
-        {messages.map(([key, text]) => (
-          <div key={key} role="alert" className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {text}
-          </div>
-        ))}
+        {messages.map(([key, text]) =>
+          key === '' ? (
+            <LoadError key={key} message={text} onRetry={() => load()} />
+          ) : (
+            <div key={key} role="alert" className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              {text}
+            </div>
+          ),
+        )}
         {!data ? (
           messages.length === 0 && <div className="py-12 text-center text-sm text-slate-500">載入中…</div>
         ) : items.length === 0 ? (

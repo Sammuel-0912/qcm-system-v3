@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import FactKpov, FactLevelEvent
+from .site_time import moment
 
 VIEW_BASELINE = "baseline"
 VIEW_CURRENT = "current"
@@ -77,11 +78,8 @@ class KpovState:
         return self.level_current < self.level_baseline
 
 
-def _event_sort_key(event: FactLevelEvent) -> tuple[dt.datetime, int]:
-    effective = event.effective_at
-    if effective.tzinfo is None:
-        effective = effective.replace(tzinfo=dt.timezone.utc)
-    return (effective, event.id or 0)
+def event_sort_key(event: FactLevelEvent) -> tuple[dt.datetime, int]:
+    return (moment(event.effective_at), event.id or 0)
 
 
 def build_states(
@@ -102,12 +100,12 @@ def build_states(
     for event in events:
         by_target.setdefault((event.kpov_no, event.equipment_code), []).append(event)
     for bucket in by_target.values():
-        bucket.sort(key=_event_sort_key)
+        bucket.sort(key=event_sort_key)
 
     states: list[KpovState] = []
     for kpov in kpovs:
         bucket = by_target.get((kpov.kpov_no or "", kpov.equipment_code), [])
-        effective = [e for e in bucket if _event_sort_key(e)[0] <= as_of]
+        effective = [e for e in bucket if event_sort_key(e)[0] <= as_of]
         last = effective[-1] if effective else None
 
         # 目標口徑：最近一筆 IMPROVE（或 PCN，v2.19）事件宣告要達到的等級；沒有則同現況

@@ -25,6 +25,7 @@ from ..db import Base
 from ..models import FactComplaint, FactKpov
 from ..services.auth import DatasetName, parse_dataset_filename
 from ..services.level import compute_level
+from ..services.site_time import moment, site_date
 from . import mapping as M
 from .excel import (
     ImportError_,
@@ -34,6 +35,7 @@ from .excel import (
     _row_to_dict,
     _to_datetime,
     import_workbook,
+    is_check_item,
     read_kpiv_level,
     same_line,
 )
@@ -95,12 +97,6 @@ def _raw(row: tuple, idx: dict[str, int], name: str) -> Any:
     if isinstance(value, str) and not value.strip():
         return None
     return value
-
-
-def _aware(value: dt.datetime | None) -> dt.datetime | None:
-    if value is None:
-        return None
-    return value if value.tzinfo else value.replace(tzinfo=dt.timezone.utc)
 
 
 def _level_text(value: Any) -> str:
@@ -565,7 +561,7 @@ def _check_repairs(sheet, kpov: _Kpov, issues: _Issues, now: dt.datetime) -> dic
         elif data.get("tested_at") is None:
             bad_time.append((row_no, raw_time))
         else:
-            tested.append(_aware(data["tested_at"]))
+            tested.append(moment(data["tested_at"]))
         for method_field in _METHOD_FIELDS:
             if data.get(method_field):
                 used[data[method_field].strip()].append(row_no)
@@ -629,7 +625,7 @@ def _check_repairs(sheet, kpov: _Kpov, issues: _Issues, now: dt.datetime) -> dic
             name,
             "測試時間空白或格式讀不到",
             where=_rows_text(no_time + [r for r, _ in bad_time]),
-            detail="測試時間是製程件數與等級惡化的發生時間，空白的列不會算進總覽的製程件數",
+            detail="測試時間是維修與等級惡化的發生時間，空白的列不會算進站別風險地圖的維修件數",
             fix=f"「測試時間」（{_col(idx, 'tested_at')} 欄）填日期時間，例：2026/11/20 14:36",
             features=("process_chart", "history"),
             items=[f"第 {r} 列：「{v}」" for r, v in bad_time],
@@ -666,7 +662,7 @@ def _check_repairs(sheet, kpov: _Kpov, issues: _Issues, now: dt.datetime) -> dic
                 name,
                 f"近 {RECENT_REPAIR_DAYS} 天沒有維修紀錄",
                 detail=(
-                    f"這份檔案最新的維修是 {latest:%Y-%m-%d}，總覽切到「月」時製程件數會是 0；"
+                    f"這份檔案最新的維修是 {site_date(latest)}，總覽切到「月」時站別風險地圖的維修件數會是 0；"
                     "本週優先處理清單也不會因維修加分"
                 ),
                 fix="資料本身沒有錯，不用修改；總覽預設看「年」",
@@ -776,13 +772,14 @@ def _check_items(sheet, kpov: _Kpov, issues: _Issues) -> None:
     no_frequency: list[int] = []
     for row_no, row in enumerate(rows, start=rows.start):
         data = _row_to_dict(row, idx)
-        if not data.get("check_content") or not data.get("kpov_no"):
+        if not is_check_item(data):
             continue
         if not data.get("frequency"):
             no_frequency.append(row_no)
         code = data.get("equipment_code")
-        if code and (data["kpov_no"], code) not in kpov.keys:
-            unmatched[(data["kpov_no"], code)].append(row_no)
+        kpov_no = data.get("kpov_no")
+        if code and kpov_no and (kpov_no, code) not in kpov.keys:
+            unmatched[(kpov_no, code)].append(row_no)
     if no_frequency:
         issues.add(
             WARN,
@@ -869,7 +866,7 @@ def _check_complaints(complaints: list[dict], kpov: _Kpov, issues: _Issues, now)
                 fix=fix,
                 features=features,
             )
-    dated = [_aware(c["at"]) for c in complaints if c["at"]]
+    dated = [moment(c["at"]) for c in complaints if c["at"]]
     if dated:
         latest = max(dated)
         if latest < now - dt.timedelta(days=30):
@@ -879,7 +876,7 @@ def _check_complaints(complaints: list[dict], kpov: _Kpov, issues: _Issues, now)
                 name,
                 "近 30 天沒有客訴",
                 detail=(
-                    f"最新一筆客訴是 {latest:%Y-%m-%d}，總覽切到「月」時客訴筆數會是 0"
+                    f"最新一筆客訴是 {site_date(latest)}，總覽切到「月」時客訴筆數會是 0"
                     + ("" if within_90 else "；超過 90 天，本週優先處理清單也不會因客訴加分")
                 ),
                 fix="資料本身沒有錯，不用修改；總覽預設看「年」",

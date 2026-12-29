@@ -10,11 +10,12 @@ import {
   type RecordFormOptions,
   type RecordKind,
 } from '../api/client'
-import { formatLocalDateTime } from '../utils/datetime'
+import { formatLocalDateTime, recordDate } from '../utils/datetime'
 import { finishPairs } from './actionPairs'
 import { computeLevel, deriveVerdicts, toForm } from './EightDForm'
 import { CauseFields, CountermeasureTable, InspectionTable, type EightDCell } from './EightDTables'
 import { Card, FullScreenForm, scrollToFirstError } from './FullScreenForm'
+import { LoadError } from './LoadError'
 import { MeasurePhotos } from './MeasurePhotos'
 
 type MeasureText = { text: string | null; at: string | null }
@@ -60,22 +61,30 @@ export function EightDEditScreen({
   const [busySlot, setBusySlot] = useState<MeasurePhotoSlot | null>(null)
   const dirty = Object.keys(form).some((k) => form[k] !== initial[k])
 
+  const [methodsError, setMethodsError] = useState<string | null>(null)
+  const [methodsRetry, setMethodsRetry] = useState(0)
   useEffect(() => {
     api
       .recordFormOptions()
-      .then((o) => setMethods(o.methods))
-      .catch((err) => setMessage(`偵測方式選項載入失敗：${err instanceof Error ? err.message : '請重新打開'}`))
-  }, [])
+      .then((o) => {
+        setMethods(o.methods)
+        setMethodsError(null)
+      })
+      .catch((err) => setMethodsError(`偵測方式選項載入失敗：${err instanceof Error ? err.message : '請重試'}`))
+  }, [methodsRetry])
 
-  // 分數沒動就顯示原本的 Level（Excel 填的可能和算出來的不同）
+  const auto = kind === 'repair'
+  // 分數沒動就顯示原本的 Level（Excel 填的可能和算出來的不同）；維修的 Excel 沒有 Level 時補算
   const level = (s: 'before' | 'after') => {
     const small = `small_y_score_${s}`
     const big = `big_y_score_${s}`
-    if (form[small] === initial[small] && form[big] === initial[big]) return data?.[s].level ?? null
-    return computeLevel(form[small], form[big])
+    const computed = computeLevel(form[small], form[big])
+    if (form[small] === initial[small] && form[big] === initial[big]) return data?.[s].level ?? (auto ? computed : null)
+    return computed
   }
-  const auto = kind === 'repair' && system
   const verdicts: Form = !auto ? {} : deriveVerdicts(form, { before: level('before'), after: level('after') }, initial)
+  // 自動判定和存檔的不同（例：Excel 沒填）也可以直接儲存
+  const judged = Object.keys(verdicts).some((k) => verdicts[k] !== initial[k])
 
   const cell: EightDCell = {
     value: (name) => verdicts[name] ?? form[name] ?? '',
@@ -170,7 +179,7 @@ export function EightDEditScreen({
         <p className="whitespace-pre-wrap break-words text-sm text-slate-800">{text || '（沒有填寫）'}</p>
         {at && (
           <p className="text-xs text-slate-500">
-            {atLabel} {at.slice(0, 10)}
+            {atLabel} {recordDate(at)}
           </p>
         )}
         {photoArea(title, slot)}
@@ -183,11 +192,12 @@ export function EightDEditScreen({
       subtitle={system ? '改過的欄位會標黃' : '改過的欄位會標黃；存檔後重新匯入 Excel 不會蓋掉，也可以還原成 Excel 的值'}
       dirty={dirty}
       saving={saving}
-      canSave={dirty}
+      canSave={dirty || judged}
       message={message}
       onClose={() => onClose(photoChanged)}
       onSave={() => void save()}
     >
+      {methodsError && <LoadError message={methodsError} onRetry={() => setMethodsRetry((k) => k + 1)} />}
       <Card title="基本資料" note="存檔後不能改">
         <div className="[&>dl]:border-0">{facts}</div>
         {kind === 'repair' && <div className="px-4 pb-4">{photoArea('基本資料', 'basic')}</div>}

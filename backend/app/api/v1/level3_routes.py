@@ -23,6 +23,7 @@ from ...models import Level3Photo
 from ...services.check_monitor import utc
 from ...services.kpiv_params import batch_params, device_level, params_by_code
 from ...services.lifecycle import KpovState, build_states
+from ...services.site_time import moment, site_date
 from ...services.photos import drop_photo, photo_bytes, read_photo, real_image_ext, thumbnail
 from ...services.station_display import station_list
 from ...services.storage import get_storage, url_for
@@ -43,11 +44,11 @@ def _last_change(state: KpovState) -> dict | None:
     level = state.level_baseline
     found = None
     for event in state.events:
-        if utc(event.effective_at) > now:
+        if moment(event.effective_at) > now:
             break
         if event.level_after != level:
             found = {
-                "date": event.effective_at.date().isoformat(),
+                "date": site_date(event.effective_at).isoformat(),
                 "type": event.event_type,
                 "label": EVENT_LABELS[event.event_type],
                 "before": level,

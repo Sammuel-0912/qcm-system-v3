@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type QcResult, type QcView } from '../api/client'
 import { AppShell } from '../components/AppShell'
 import { EquipLibImport, FilterSelect, Pager } from '../components/EquipLibImport'
+import { LoadError } from '../components/LoadError'
 import { LevelChip } from '../components/LevelChip'
 import { LEVEL_COLORS } from '../constants'
 
@@ -69,11 +70,7 @@ export default function EquipQcPage() {
   return (
     <AppShell title="品控力模組">
       <main className="mx-auto max-w-7xl space-y-4 px-4 py-6 sm:px-6">
-        {error && (
-          <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
-        )}
+        {error && <LoadError message={error} onRetry={load} />}
         {data && (
           <EquipLibImport
             kind="qc"
@@ -88,7 +85,8 @@ export default function EquipQcPage() {
 
         {stats && data?.options && (
           <>
-            <section className="rounded-lg border border-slate-200 bg-white p-4">
+            {/* 載入失敗時只留篩選列：台數與表格是舊條件的 */}
+            <section className={error ? 'hidden' : 'rounded-lg border border-slate-200 bg-white p-4'}>
               <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <h2 className="text-base font-semibold text-slate-800">系統算出的品控力等級</h2>
                 <span className="text-sm text-slate-500">
@@ -150,10 +148,10 @@ export default function EquipQcPage() {
                     清除篩選
                   </button>
                 )}
-                <span className="ml-auto text-sm text-slate-500">{rows.length} 項・不一致排最前面</span>
+                {!error && <span className="ml-auto text-sm text-slate-500">{rows.length} 項・不一致排最前面</span>}
               </div>
 
-              <div className="overflow-x-auto">
+              <div className={error ? 'hidden' : 'overflow-x-auto'}>
                 <table className="w-full min-w-[1040px] text-left text-sm">
                   <thead className="bg-[#1F5C7A] text-white">
                     <tr>
@@ -202,7 +200,7 @@ export default function EquipQcPage() {
                   </tbody>
                 </table>
               </div>
-              <Pager page={page} total={rows.length} size={PAGE_SIZE} onPage={setPage} />
+              {!error && <Pager page={page} total={rows.length} size={PAGE_SIZE} onPage={setPage} />}
             </section>
           </>
         )}

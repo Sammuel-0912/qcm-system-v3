@@ -17,7 +17,7 @@ from openpyxl.utils import get_column_letter
 
 from ..config import SITE_UTC_OFFSET_HOURS
 from ..importer.mapping import REPAIR_EIGHT_D_PREFIX
-from .check_monitor import utc
+from .site_time import is_date_only, site_date, utc
 
 SITE = dt.timezone(dt.timedelta(hours=SITE_UTC_OFFSET_HOURS))
 
@@ -138,9 +138,9 @@ def _value(field: str, value: Any) -> tuple[Any, str | None]:
     if value is None or value == "":
         return None, None
     if isinstance(value, dt.datetime):
-        if field in TIME_FIELDS:
+        if field in TIME_FIELDS and not is_date_only(value):
             return utc(value).astimezone(SITE).replace(tzinfo=None), "yyyy-mm-dd hh:mm"
-        return utc(value).date(), "yyyy-mm-dd"
+        return site_date(value), "yyyy-mm-dd"
     if field.startswith("level_"):
         return f"Level {value}", None
     if isinstance(value, str):

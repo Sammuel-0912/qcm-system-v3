@@ -131,7 +131,10 @@ def issue(result, title_part: str) -> dict:
 
 def test_date_with_dots_is_parsed():
     assert _to_datetime("2025.12.01") == dt.datetime(2025, 12, 1, tzinfo=dt.timezone.utc)
-    assert _to_datetime("2025.12.01 08:30:00").hour == 8
+    # 時分是廠區時間（UTC+8），存成 UTC
+    assert _to_datetime("2025.12.01 08:30:00") == dt.datetime(
+        2025, 12, 1, 0, 30, tzinfo=dt.timezone.utc
+    )
 
 
 def test_precheck_finds_missing_and_wrong_fields(tmp_path):

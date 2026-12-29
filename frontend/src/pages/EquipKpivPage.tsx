@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type KpivGradeView } from '../api/client'
 import { AppShell } from '../components/AppShell'
 import { EquipLibImport, FilterSelect, Pager } from '../components/EquipLibImport'
+import { LoadError } from '../components/LoadError'
 import { KpivParamTag } from '../components/KpivParamLevel'
 
 const PAGE_SIZE = 50
@@ -72,11 +73,7 @@ export default function EquipKpivPage() {
   return (
     <AppShell title="參數等級管理">
       <main className="mx-auto max-w-7xl space-y-4 px-4 py-6 sm:px-6">
-        {error && (
-          <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
-        )}
+        {error && <LoadError message={error} onRetry={load} />}
         {data && (
           <EquipLibImport
             kind="kpiv"
@@ -91,7 +88,8 @@ export default function EquipKpivPage() {
 
         {stats && data?.options && (
           <>
-            <section className="rounded-lg border border-slate-200 bg-white p-4">
+            {/* 載入失敗時只留篩選列：台數與表格是舊條件的 */}
+            <section className={error ? 'hidden' : 'rounded-lg border border-slate-200 bg-white p-4'}>
               <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <h2 className="text-base font-semibold text-slate-800">各等級設備台數</h2>
                 <span className="text-sm text-slate-500">
@@ -189,11 +187,11 @@ export default function EquipKpivPage() {
                     清除篩選
                   </button>
                 )}
-                <span className="ml-auto text-sm text-slate-500">{rows.length} 項參數</span>
+                {!error && <span className="ml-auto text-sm text-slate-500">{rows.length} 項參數</span>}
               </div>
               <p className="text-xs text-slate-500">SPU 不分大小寫與簡繁合併（例：COATING／Coating、测试／測試）。</p>
 
-              <div className="overflow-x-auto">
+              <div className={error ? 'hidden' : 'overflow-x-auto'}>
                 <table className="w-full min-w-[960px] text-left text-sm">
                   <thead className="bg-[#1F5C7A] text-white">
                     <tr>
@@ -237,7 +235,7 @@ export default function EquipKpivPage() {
                   </tbody>
                 </table>
               </div>
-              <Pager page={page} total={rows.length} size={PAGE_SIZE} onPage={setPage} />
+              {!error && <Pager page={page} total={rows.length} size={PAGE_SIZE} onPage={setPage} />}
             </section>
           </>
         )}

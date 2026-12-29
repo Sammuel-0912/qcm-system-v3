@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
 import { api, type CheckMonitorRow, type CheckShift, type SlotState } from '../api/client'
 import { AppShell } from '../components/AppShell'
+import { LoadError } from '../components/LoadError'
 import { KpivLevelBadge } from '../components/KpivLevelBadge'
 import { PhotoCheckButton } from '../components/PhotoCheckButton'
 
@@ -31,22 +32,34 @@ export default function PhotoInspectPage() {
   const [items, setItems] = useState<CheckMonitorRow[]>([])
   const [shift, setShift] = useState<CheckShift | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // items 是哪一站的；和目前選的站不同就不顯示，避免對著別站的項目拍照
+  const [loadedFor, setLoadedFor] = useState<string | null>(null)
+  const latest = useRef(0)
+  // 上傳完成的回呼可能在換站之後才回來，一律查目前選的站
+  const stationRef = useRef(station)
+  stationRef.current = station
 
   const load = useCallback(async () => {
+    const id = ++latest.current
+    const wanted = stationRef.current
     try {
-      const body = await api.checkItems(station || undefined)
+      const body = await api.checkItems(wanted || undefined)
+      if (id !== latest.current) return
       setStations(body.stations)
       setItems(body.items)
       setShift(body.shift)
+      setLoadedFor(wanted)
       setError(null)
     } catch (err) {
-      setError(err instanceof Error ? err.message : '載入失敗')
+      if (id === latest.current) setError(err instanceof Error ? err.message : '載入失敗')
     }
-  }, [station])
+  }, [])
 
   useEffect(() => {
     void load()
-  }, [load])
+  }, [load, station])
+
+  const current = loadedFor === station
 
   return (
     <AppShell title="拍照點檢">
@@ -76,16 +89,14 @@ export default function PhotoInspectPage() {
           )}
         </div>
 
-        {error && (
-          <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
-        )}
+        {error && <LoadError message={error} onRetry={() => void load()} />}
 
-        {station && items.length === 0 && !error && (
+        {station && current && items.length === 0 && !error && (
           <p className="py-8 text-center text-sm text-slate-400">此站別沒有高風險點檢項目</p>
         )}
 
         <ul className="space-y-3">
-          {items.map((item) => (
+          {(current ? items : []).map((item) => (
             <li key={item.id} className="rounded-lg border border-slate-200 bg-white p-4">
               <p className="text-base text-slate-900">{item.checkContent}</p>
               {item.kpivControlLevel && <KpivLevelBadge value={item.kpivControlLevel} />}

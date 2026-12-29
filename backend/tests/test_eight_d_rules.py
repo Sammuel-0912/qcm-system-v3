@@ -67,14 +67,38 @@ def test_system_repair_is_judged_by_formula(app_ctx, how):
 
 
 @needs_1213
-def test_excel_repair_verdicts_still_manual(app_ctx):
+def test_excel_repair_is_judged_like_system(app_ctx):
+    """v2.64：Excel 匯入的維修，儲存 8D 時也由公式判定；手填的不採用，還原後回到 Excel 的值。"""
     su = app_ctx(ADMIN)
-    _post(su, V1213.read_bytes())
-    r = next(r for r in _all(su, "/api/v1/repairs") if r["serialNo"])
+    raw = V1213.read_bytes()
+    _post(su, raw)
+    for r in _all(su, "/api/v1/repairs"):
+        d = su.get(f"/api/v1/repairs/{r['id']}", headers=H).json()
+        if r["serialNo"] and d["eightD"] and not d["eightD"]["before"]["kpiv"]["monitor"]:
+            break
     url = f"/api/v1/repairs/{r['id']}"
-    form = _form(su.get(url, headers=H).json())
-    res = su.put(f"{url}/eight-d", json={**form, "verdict": "NG", "kpiv_monitor_after": "智能", "kpiv_foolproof_after": "V"}, headers=H)
-    assert res.status_code == 200
-    d = su.get(url, headers=H).json()["eightD"]
-    assert d["verdict"] == "NG" and d["after"]["kpiv"]["level"] is None
-    assert "verdict" in E.EDITABLE
+    original = d["eightD"]
+
+    def verdicts():
+        d = su.get(url, headers=H).json()["eightD"]
+        return d["measures"]["mgmtVerdict"], d["measures"]["effectiveness"], d["verdict"]
+
+    # 沒有監控方式，Level 2 → 必填；改善後 Level 0 → OK
+    form = {**_form(d), "small_y_score_before": 8, "big_y_score_before": 5, "small_y_score_after": 3,
+            "big_y_score_after": 5, "mgmt_measure": "流程優化", "mgmt_verdict": "選填", "verdict": "NG"}
+    assert su.put(f"{url}/eight-d", json=form, headers=H).status_code == 200
+    assert verdicts() == ("必填", "OK", "OK")
+    # 再存一次沒有變動；重新匯入後仍在
+    assert su.put(f"{url}/eight-d", json=_form(su.get(url, headers=H).json()), headers=H).json()["changed"] is False
+    _post(su, raw)
+    again = next(x for x in _all(su, "/api/v1/repairs") if x["serialNo"] == r["serialNo"] and x["kpovNo"] == r["kpovNo"])
+    url = f"/api/v1/repairs/{again['id']}"
+    assert verdicts() == ("必填", "OK", "OK")
+    # Level 3：沒有監控方式判不出來；補上人工 → 選填，沒有技術解 → NG
+    form = {**_form(su.get(url, headers=H).json()), "big_y_score_before": 8, "kpiv_foolproof_before": "X"}
+    su.put(f"{url}/eight-d", json=form, headers=H)
+    assert verdicts() == (None, None, "OK")
+    su.put(f"{url}/eight-d", json={**form, "kpiv_monitor_before": "人工", "tech_kpiv_smart": ""}, headers=H)
+    assert verdicts()[0] == "選填"
+    assert su.delete(f"{url}/eight-d/edit", headers=H).status_code == 200
+    assert su.get(url, headers=H).json()["eightD"] == original

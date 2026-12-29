@@ -5,17 +5,18 @@ import { api, type FilteredPaged, type ListFilter, type RepairRow } from '../api
 import { useAuth } from '../auth/AuthContext'
 import { AppShell } from '../components/AppShell'
 import { EMPTY_FILTER, ListFilterBar, DueBadge } from '../components/DueTracking'
+import { LoadError } from '../components/LoadError'
 import { LevelChange } from '../components/LevelChip'
 import { Pager } from '../components/ListToolbar'
 import { RecordCreateForm } from '../components/RecordCreateForm'
 import { RecordDetailDrawer, type RecordTarget } from '../components/RecordDetailDrawer'
 import { OriginTags, SourceBanner } from '../components/RecordSource'
 import { TrackingPies } from '../components/TrackingPies'
-import { formatLocalDateTime } from '../utils/datetime'
+import { recordDate, recordTime } from '../utils/datetime'
 
 // 測試時間是實際時刻（UTC 儲存），要轉本地時間；不可直接截字串（spec REQ-CHK-07）
 function stamp(value: string | null) {
-  return value ? formatLocalDateTime(value).slice(0, 16) : '—'
+  return value ? recordTime(value).slice(0, 16) : '—'
 }
 
 /**
@@ -38,14 +39,20 @@ export default function ProcessPage() {
   // 管理層只能看（v2.39）：不顯示新增按鈕
   const { canWrite } = useAuth()
 
+  // 錯誤到下一次成功才清掉：失敗後舊條件的資料一直隱藏
   useEffect(() => {
+    let alive = true // 晚到的舊回應不可蓋掉新條件的結果
     api
       .repairs(filter, page)
       .then((d) => {
+        if (!alive) return
         setData(d)
         setError(null)
       })
-      .catch((err) => setError(err instanceof Error ? err.message : '載入失敗'))
+      .catch((err) => alive && setError(err instanceof Error ? err.message : '載入失敗'))
+    return () => {
+      alive = false
+    }
   }, [filter, page, reload])
 
   const changeFilter = (next: ListFilter) => {
@@ -58,7 +65,7 @@ export default function ProcessPage() {
       title="製程風險管理"
       actions={
         <>
-          {data && data.total > 0 && (
+          {!error && data && data.total > 0 && (
             <a
               href={api.recordsExportUrl('repair', filter)}
               className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
@@ -78,7 +85,7 @@ export default function ProcessPage() {
       }
     >
       <main className="mx-auto max-w-7xl space-y-4 px-6 py-6">
-        {data && (
+        {!error && data && (
           <TrackingPies
             data={data}
             filter={filter}
@@ -88,8 +95,8 @@ export default function ProcessPage() {
           />
         )}
         <ListFilterBar value={filter} onChange={changeFilter} options={data?.options} groupLabel="機種" />
-        <SourceBanner counts={data?.sourceCounts} filter={filter} onChange={changeFilter} />
-        {error && <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+        <SourceBanner counts={error ? undefined : data?.sourceCounts} filter={filter} onChange={changeFilter} />
+        {error && <LoadError message={error} onRetry={() => setReload((n) => n + 1)} />}
         {notice && (
           <div className="flex items-start justify-between gap-3 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status">
             <span>{notice}</span>
@@ -99,7 +106,7 @@ export default function ProcessPage() {
           </div>
         )}
 
-        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+        <div className={error ? 'hidden' : 'overflow-x-auto rounded-lg border border-slate-200 bg-white'}>
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-700 text-xs text-white">
               <tr>
@@ -137,12 +144,12 @@ export default function ProcessPage() {
                   <td className="max-w-xs px-3 py-2 text-xs">
                     <span className="whitespace-pre-line">{r.emergencyMeasure ?? '—'}</span>
                     {r.emergencyMeasureAt && (
-                      <span className="mt-0.5 block tabular-nums text-red-600">{r.emergencyMeasureAt.slice(0, 10)}</span>
+                      <span className="mt-0.5 block tabular-nums text-red-600">{recordDate(r.emergencyMeasureAt)}</span>
                     )}
                   </td>
                   <td className="max-w-xs px-3 py-2 text-xs">{r.improvement ?? '—'}</td>
                   <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums">
-                    {r.improvedAt ? r.improvedAt.slice(0, 10) : '—'}
+                    {recordDate(r.improvedAt) ?? '—'}
                     {r.improvePlanned && (
                       <span className="mt-0.5 block w-fit rounded border border-dashed border-emerald-400 px-1 text-[10px] text-emerald-700">
                         預計改善
@@ -165,7 +172,7 @@ export default function ProcessPage() {
             </tbody>
           </table>
         </div>
-        {data && data.total > 0 && <Pager data={data} onPageChange={setPage} />}
+        {!error && data && data.total > 0 && <Pager data={data} onPageChange={setPage} />}
       </main>
       {creating && (
         <RecordCreateForm

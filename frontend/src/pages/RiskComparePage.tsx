@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 
 import { api, type RiskPair, type RiskPairSide } from '../api/client'
 import { AppShell } from '../components/AppShell'
+import { LoadError } from '../components/LoadError'
 import { LevelChip } from '../components/LevelChip'
 
 function Side({ side, label, onPick, busy }: { side: RiskPairSide; label: string; onPick: () => void; busy: boolean }) {
@@ -61,16 +62,19 @@ function Side({ side, label, onPick, busy }: { side: RiskPairSide; label: string
 export default function RiskComparePage() {
   const [pair, setPair] = useState<RiskPair | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [last, setLast] = useState<string | null>(null)
 
   const next = useCallback(async () => {
     setBusy(true)
     setError(null)
+    setLoadError(null)
     try {
       setPair(await api.riskPair())
     } catch (err) {
-      setError(err instanceof Error ? err.message : '載入失敗')
+      setPair(null) // 上一組已經判過或跳過，不能再按
+      setLoadError(err instanceof Error ? err.message : '載入失敗')
     } finally {
       setBusy(false)
     }
@@ -128,7 +132,8 @@ export default function RiskComparePage() {
         </p>
         {error && <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
         {last && <div className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-800">{last}</div>}
-        {!pair && !error && <p className="py-10 text-center text-sm text-slate-400">載入中…</p>}
+        {loadError && <LoadError message={loadError} onRetry={() => void next()} />}
+        {!pair && !error && !loadError && <p className="py-10 text-center text-sm text-slate-400">載入中…</p>}
 
         {pair && (!pair.a || !pair.b) && (
           <p className="rounded-lg border border-slate-200 bg-white py-10 text-center text-sm text-slate-500">

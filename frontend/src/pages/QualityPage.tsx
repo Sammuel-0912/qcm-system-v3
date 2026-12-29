@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 
 import {
   api,
+  ApiError,
   type ChangeWindow,
   type DatasetInfo,
   type HistoryResponse,
@@ -18,6 +19,7 @@ import { CheckRates } from '../components/CheckRates'
 import { ImportDialog } from '../components/ImportDialog'
 import { KpovList } from '../components/KpovList'
 import { LevelTimeline } from '../components/LevelTimeline'
+import { LoadError } from '../components/LoadError'
 import { PlantBoard } from '../components/PlantBoard'
 import { QuadrantChart } from '../components/QuadrantChart'
 import { RiskBubbleChart } from '../components/RiskBubbleChart'
@@ -61,6 +63,12 @@ export default function QualityPage() {
   const [history, setHistory] = useState<HistoryResponse | null>(null)
   // 站別柱狀圖與站別風險地圖共用
   const [stationLevels, setStationLevels] = useState<StationKpovLevels | null>(null)
+  // 各區塊載入失敗的訊息；不能用 0 或空清單代替，會被看成「沒有風險」
+  const [errorStatus, setErrorStatus] = useState<number>()
+  const [stationError, setStationError] = useState<string | null>(null)
+  const [kpovError, setKpovError] = useState<string | null>(null)
+  const [historyError, setHistoryError] = useState<{ message: string; retry: () => void } | null>(null)
+  const [partRetry, setPartRetry] = useState(0)
 
   const canSeeAll = user?.role === 'super_admin' || user?.role === 'manager'
   const rawScope = searchParams.get('scope')
@@ -113,7 +121,11 @@ export default function QualityPage() {
           setData(d)
           setError(null)
         })
-        .catch((err) => alive && !silent && setError(err instanceof Error ? err.message : '載入失敗'))
+        .catch((err) => {
+          if (!alive || silent) return
+          setErrorStatus(err instanceof ApiError ? err.status : undefined)
+          setError(err instanceof Error ? err.message : '載入失敗')
+        })
     void load(false)
     const timer = setInterval(() => void load(true), REFRESH_MS)
     return () => {
@@ -125,27 +137,33 @@ export default function QualityPage() {
   useEffect(() => {
     if (!lineReady) return
     let alive = true
+    setStationError(null)
     api
       .stationKpovLevels()
       .then((d) => alive && setStationLevels(d))
-      .catch(() => alive && setStationLevels({ stations: [], unrated: 0, unratedCurrent: 0 }))
+      .catch((err) => {
+        if (!alive) return
+        setStationLevels(null)
+        setStationError(err instanceof Error ? err.message : '載入失敗')
+      })
     return () => {
       alive = false
     }
-  }, [lineReady, reloadKey])
+  }, [lineReady, reloadKey, partRetry])
 
   useEffect(() => {
     if (selectedLevel === null || !lineReady) return
     let alive = true
     setKpovList(null)
+    setKpovError(null)
     api
       .kpov({ view: 'current', level: String(selectedLevel), deviatedOnly: deviatedOnly ? '1' : undefined })
       .then((d) => alive && setKpovList(d))
-      .catch(() => alive && setKpovList({ total: 0, items: [] }))
+      .catch((err) => alive && setKpovError(err instanceof Error ? err.message : '載入失敗'))
     return () => {
       alive = false
     }
-  }, [selectedLevel, deviatedOnly, lineReady])
+  }, [selectedLevel, deviatedOnly, lineReady, partRetry])
 
   // 匯入完成：更新可看的線別並切到剛匯入的線
   function closeImport(importedDataset?: string) {
@@ -160,17 +178,39 @@ export default function QualityPage() {
   }
 
   function openHistory(kpovNo: string, equipmentCode: string) {
-    void api.history(kpovNo, equipmentCode).then(setHistory).catch(() => setHistory(null))
+    setHistoryError(null)
+    void api
+      .history(kpovNo, equipmentCode)
+      .then(setHistory)
+      .catch((err) => {
+        setHistory(null)
+        setHistoryError({
+          message: err instanceof Error ? err.message : '載入失敗',
+          retry: () => openHistory(kpovNo, equipmentCode),
+        })
+      })
+  }
+
+  function retryPage() {
+    setError(null)
+    setReloadKey((k) => k + 1)
+    void refresh()
   }
 
   if (error && !showBoard) {
+    // 一條線都看不到時總覽查的是 Delta，一般角色拿到的是 403，一樣是還沒有資料
+    const noData = errorStatus === 404 || (errorStatus === 403 && !datasets.length)
     // 包在 AppShell 裡：沒有資料時仍能管理使用者、登出
     return (
       <AppShell title="總覽" hideDataset>
         <div className="flex min-h-[60vh] items-center justify-center p-6">
           <div className="max-w-md rounded-lg border border-slate-200 bg-white p-6 text-center">
-            <p className="mb-4 text-slate-700">{datasets.length ? error : '尚無資料'}</p>
-            {isAdmin ? (
+            {!noData ? (
+              <LoadError message={error} onRetry={retryPage} />
+            ) : (
+              <p className="mb-4 text-slate-700">{datasets.length ? error : '尚無資料'}</p>
+            )}
+            {!noData ? null : isAdmin ? (
               <button
                 onClick={() => setShowImport(true)}
                 className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700"
@@ -267,7 +307,7 @@ export default function QualityPage() {
               </div>
               <div className="grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr] gap-5">
                 <div className="grid grid-cols-2 gap-5">
-                  <NumberCard className="bg-[#0076C8]" title="製程件數" value={data.bubbles.length} />
+                  <NumberCard className="bg-[#0076C8]" title="製程件數" value={data.repairsTotal} />
                   <NumberCard className="bg-[#0A4F86]" title="客訴筆數" value={data.complaints} />
                 </div>
                 <div className="rounded-lg border border-slate-200 bg-white p-4">
@@ -282,7 +322,10 @@ export default function QualityPage() {
 
             <section aria-label="站別 Level 分佈" className="rounded-lg border border-slate-200 bg-white p-4">
               {lineReady ? (
-                <StationLevelChart scopeLabel={scopeName(path)} data={stationLevels} />
+                <>
+                  <StationLevelChart scopeLabel={scopeName(path)} data={stationLevels} failed={!!stationError} />
+                  {stationError && <LoadError message={stationError} onRetry={() => setPartRetry((k) => k + 1)} />}
+                </>
               ) : (
                 <>
                   <h2 className="text-base font-semibold text-slate-900">站別 Level 分佈</h2>
@@ -299,6 +342,7 @@ export default function QualityPage() {
                   window={window}
                   scopeLabel={scopeName(path)}
                   stations={stationLevels?.stations ?? null}
+                  stationsFailed={!!stationError}
                   reloadKey={reloadKey}
                 />
               ) : (
@@ -343,9 +387,16 @@ export default function QualityPage() {
               Level {selectedLevel} KPOV 明細
               <span className="ml-2 text-sm font-normal text-slate-500">{scopeName(path)}</span>
             </h2>
-            <CloseButton onClick={() => setSelectedLevel(null)} />
+            <CloseButton
+              onClick={() => {
+                setSelectedLevel(null)
+                setHistoryError(null)
+              }}
+            />
           </div>
-          {kpovList ? (
+          {kpovError ? (
+            <LoadError message={kpovError} onRetry={() => setPartRetry((k) => k + 1)} />
+          ) : kpovList ? (
             <KpovList
               items={kpovList.items}
               total={kpovList.total}
@@ -357,6 +408,12 @@ export default function QualityPage() {
             <p className="text-sm text-slate-500">載入中…</p>
           )}
         </aside>
+      )}
+
+      {historyError && (
+        <div className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md shadow-lg">
+          <LoadError message={historyError.message} onRetry={historyError.retry} />
+        </div>
       )}
 
       {history && (

@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api, type KpovMasterInfo, type KpovMasterItem, type KpovMasterSearch } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { AppShell } from '../components/AppShell'
+import { LoadError } from '../components/LoadError'
 import { LevelChange, LevelChip } from '../components/LevelChip'
 import { Pager } from '../components/ListToolbar'
 
@@ -103,6 +104,7 @@ export default function KpovDictionaryPage() {
   const [data, setData] = useState<KpovMasterSearch | null>(null)
   const [infoError, setInfoError] = useState<string | null>(null)
   const [searchError, setSearchError] = useState<string | null>(null)
+  const [retry, setRetry] = useState(0)
   const [loading, setLoading] = useState(true)
   const [open, setOpen] = useState<string | null>(null)
 
@@ -125,9 +127,12 @@ export default function KpovDictionaryPage() {
   useEffect(() => {
     api
       .kpovMaster()
-      .then(setInfo)
+      .then((d) => {
+        setInfo(d)
+        setInfoError(null)
+      })
       .catch((err) => setInfoError(err instanceof Error ? err.message : '篩選選項載入失敗'))
-  }, [])
+  }, [retry])
 
   useEffect(() => {
     let alive = true // 晚到的舊結果不蓋掉新的
@@ -157,7 +162,7 @@ export default function KpovDictionaryPage() {
     return () => {
       alive = false
     }
-  }, [q, category, unit, page])
+  }, [q, category, unit, page, retry])
 
   // 沒選製程類別時列出全部製程單元；同名單元跨類別時筆數相加
   const units = useMemo(() => {
@@ -177,11 +182,7 @@ export default function KpovDictionaryPage() {
   return (
     <AppShell title="KPOV 字典">
       <main className="mx-auto max-w-7xl space-y-4 px-4 py-6 sm:px-6">
-        {error && (
-          <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
-        )}
+        {error && <LoadError message={error} onRetry={() => setRetry((k) => k + 1)} />}
 
         {info && info.version === null ? (
           <div className="rounded-lg border border-slate-200 bg-white py-12 text-center text-sm text-slate-600">

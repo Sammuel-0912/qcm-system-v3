@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, PLANTS, type AuthUser, type Role } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { AppShell } from '../components/AppShell'
+import { LoadError } from '../components/LoadError'
 import { formatLocalDateTime } from '../utils/datetime'
 
 const ROLE_OPTIONS: { value: Role; label: string }[] = [
@@ -33,14 +34,17 @@ export default function UsersPage() {
   const { user: me, isSuper } = useAuth()
   const [users, setUsers] = useState<AuthUser[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [editing, setEditing] = useState<Editing | null>(null)
 
   const load = useCallback(async () => {
     try {
       setUsers(await api.users())
       setError(null)
+      setLoadError(null)
     } catch (err) {
-      setError(err instanceof Error ? err.message : '載入失敗')
+      setUsers(null) // 舊清單可能和剛存的變更不符
+      setLoadError(err instanceof Error ? err.message : '載入失敗')
     }
   }, [])
 
@@ -79,6 +83,7 @@ export default function UsersPage() {
           密碼至少 8 碼；停用帳號或重設密碼後，該帳號已登入的裝置會立即登出。
         </p>
         {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+        {loadError && <LoadError message={loadError} onRetry={() => void load()} />}
         <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
           <table className="min-w-full whitespace-nowrap text-sm">
             <thead className="bg-slate-50 text-left text-xs text-slate-500">
@@ -91,7 +96,7 @@ export default function UsersPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {users === null && (
+              {users === null && !loadError && (
                 <tr>
                   <td colSpan={7} className="px-4 py-6 text-center text-slate-400">
                     載入中…

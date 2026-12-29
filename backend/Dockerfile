@@ -33,4 +33,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 # 單一 worker：線上人數（presence）存在程序記憶體內，多 worker 會各算各的。
 # --proxy-headers：前面有 nginx，記錄與轉址才會用到真實來源。
 ENTRYPOINT ["/entrypoint.sh"]
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*'"]
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --timeout-keep-alive 3600 --proxy-headers --forwarded-allow-ips='*'"]

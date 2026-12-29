@@ -24,7 +24,7 @@ from ...services.storage import url_for as storage_url_for
 from ...db import get_session
 from ..deps import Scope, current_scope, current_user, require_admin, require_super
 from ...services.auth import can_import, can_view_plant, parse_dataset_filename
-from ...importer.excel import ImportError_, ImportReport, import_workbook
+from ...importer.excel import ImportError_, ImportReport, import_workbook, open_workbook
 from ...importer.precheck import precheck_workbook
 from ...importer.level_events import rederive_batch_events
 from ...models import (
@@ -71,7 +71,9 @@ from ...services.due import (
 )
 from ...services.level import LEVEL_COLORS, LEVEL_DESCRIPTIONS
 from ...services.kpiv_params import batch_params, device_level, params_by_code
-from ...services.lifecycle import VIEWS, build_states
+from ...services.lifecycle import VIEWS, build_states, event_sort_key
+from ...services.site_time import moment
+from ...services.write_lock import import_slot, write_lock, write_scope
 from ...services.risk import change_applies
 from ...services.query import (
     CHANGE_WINDOWS,
@@ -262,7 +264,7 @@ def list_kpov(
                 "levelTarget": s.level_target,
                 "deviates": s.deviates_from_baseline,
                 "escalatedOpen": s.is_escalated_open,
-                "lastEventAt": s.last_event.effective_at.isoformat() if s.last_event else None,
+                "lastEventAt": _iso_utc(s.last_event.effective_at) if s.last_event else None,
                 "transition": s.last_event.transition if s.last_event else None,
                 "eventCount": len(s.events),
             }
@@ -337,7 +339,7 @@ def kpov_history(
         "events": [
             {
                 "type": e.event_type,
-                "effectiveAt": e.effective_at.isoformat(),
+                "effectiveAt": _iso_utc(e.effective_at),
                 "transition": e.transition,
                 "levelBefore": e.level_before,
                 "levelAfter": e.level_after,
@@ -385,7 +387,7 @@ def _change_records(session: Session, batch_id: int, kpov, events=()) -> list[di
         out.append(
             {
                 "kind": r.kind,
-                "effectiveAt": r.effective_at.isoformat() if r.effective_at else None,
+                "effectiveAt": _iso_utc(r.effective_at),
                 "ecnNo": r.ecn_no,
                 "content": r.content,
                 "station": r.station,
@@ -474,8 +476,8 @@ def list_events(
     events = session.scalars(
         select(FactLevelEvent)
         .where(FactLevelEvent.batch_id == batch.id)
-        .order_by(FactLevelEvent.effective_at.desc(), FactLevelEvent.id.desc())
     ).all()
+    events = sorted(events, key=event_sort_key, reverse=True)
 
     now = dt.datetime.now(dt.timezone.utc)
     items = []
@@ -493,11 +495,6 @@ def list_events(
             continue
         if len(items) >= limit:
             continue
-        effective = (
-            e.effective_at
-            if e.effective_at.tzinfo
-            else e.effective_at.replace(tzinfo=dt.timezone.utc)
-        )
         kpov = names.get(key)
         items.append(
             {
@@ -506,7 +503,7 @@ def list_events(
                 "station": kpov.station if kpov else None,
                 "equipmentCode": e.equipment_code,
                 "eventType": e.event_type,
-                "effectiveAt": e.effective_at.isoformat(),
+                "effectiveAt": _iso_utc(e.effective_at),
                 "levelBefore": e.level_before,
                 "levelAfter": e.level_after,
                 "transition": e.transition,
@@ -514,7 +511,7 @@ def list_events(
                 "improvement": e.improvement,
                 "repairSerial": e.repair_serial,
                 # 改善時間在未來：預計改善，尚未生效
-                "planned": effective > now,
+                "planned": moment(e.effective_at) > now,
             }
         )
 
@@ -561,21 +558,18 @@ def list_level_changes(
     now = dt.datetime.now(dt.timezone.utc)
     since = now - dt.timedelta(days=CHANGE_WINDOWS[window])
 
-    def utc(value: dt.datetime) -> dt.datetime:
-        return value if value.tzinfo else value.replace(tzinfo=dt.timezone.utc)
-
     events = session.scalars(
         select(FactLevelEvent)
         .where(
             FactLevelEvent.batch_id == batch.id,
             FactLevelEvent.transition.in_(tuple(CHANGE_KINDS_UI.values())),
         )
-        .order_by(FactLevelEvent.effective_at.desc(), FactLevelEvent.id.desc())
     ).all()
+    events = sorted(events, key=event_sort_key, reverse=True)
     in_window = [
         e
         for e in events
-        if (e.kpov_no, e.equipment_code) in allowed and since <= utc(e.effective_at) <= now
+        if (e.kpov_no, e.equipment_code) in allowed and since <= moment(e.effective_at) <= now
     ]
     counts = {
         key: sum(1 for e in in_window if e.transition == transition)
@@ -602,7 +596,7 @@ def list_level_changes(
         if e.event_type == "PCN":
             row = pcn_row(e, states_by_key.get((e.kpov_no, e.equipment_code)), now=now)
             row["transition"] = e.transition
-            row["effectiveAt"] = utc(e.effective_at).isoformat()
+            row["effectiveAt"] = _iso_utc(e.effective_at)
             items.append(row)
             continue
         repair = repairs.get(e.repair_id) if e.repair_id else None
@@ -615,7 +609,7 @@ def list_level_changes(
             now=now,
         )
         row["transition"] = e.transition
-        row["effectiveAt"] = utc(e.effective_at).isoformat()
+        row["effectiveAt"] = _iso_utc(e.effective_at)
         items.append(row)
 
     return {
@@ -674,8 +668,7 @@ def get_station_risk(
     def in_window(value: dt.datetime | None) -> bool:
         if value is None:
             return False
-        value = value if value.tzinfo else value.replace(tzinfo=dt.timezone.utc)
-        return since <= value <= now
+        return since <= moment(value) <= now
 
     stations: dict[str, dict] = {}
 
@@ -804,7 +797,7 @@ def _complaint_out(c: FactComplaint, *, full: bool = False) -> dict:
         "seq": c.seq,
         "serialNo": c.serial_no,  # v2.17：產品序號（序號欄填 13 碼英數時）
         "reportNo": c.report_no,
-        "complainedAt": c.complained_at.isoformat() if c.complained_at else None,
+        "complainedAt": _iso_utc(c.complained_at),
         "customer": c.customer,
         "category": c.category,
         "item": c.item,
@@ -813,8 +806,8 @@ def _complaint_out(c: FactComplaint, *, full: bool = False) -> dict:
         "levelBefore": c.level_before,
         "levelAfter": c.level_after,
         "owner": c.owner,
-        "plannedAt": c.planned_at.isoformat() if c.planned_at else None,
-        "doneAt": c.done_at.isoformat() if c.done_at else None,
+        "plannedAt": _iso_utc(c.planned_at),
+        "doneAt": _iso_utc(c.done_at),
         "plannedText": c.planned_text,
         "doneText": c.done_text,
         "effectiveness": c.effectiveness,
@@ -1057,12 +1050,7 @@ def _repair_rows(session: Session, batch: ImportBatch) -> list[dict]:
     repairs = session.scalars(select(FactRepair).where(FactRepair.batch_id == batch.id)).all()
     epoch = dt.datetime.min.replace(tzinfo=dt.timezone.utc)
 
-    def utc(value):
-        if value is None:
-            return None
-        return value if value.tzinfo else value.replace(tzinfo=dt.timezone.utc)
-
-    repairs = sorted(repairs, key=lambda r: utc(r.tested_at) or epoch, reverse=True)
+    repairs = sorted(repairs, key=lambda r: moment(r.tested_at) or epoch, reverse=True)
     now = dt.datetime.now(dt.timezone.utc)
     today = site_today(now)
     rows = []
@@ -1070,11 +1058,11 @@ def _repair_rows(session: Session, batch: ImportBatch) -> list[dict]:
         state = states.get((r.kpov_no, r.equipment_code))
         name = state.kpov.kpov_name if state else None
         station = r.station or (state.kpov.station if state else None)
-        improve_at = utc(r.improvement_effective_at)
+        improve_at = moment(r.improvement_effective_at)
         rows.append(
             {
                 "id": r.id,
-                "testedAt": utc(r.tested_at).isoformat() if r.tested_at else None,
+                "testedAt": _iso_utc(r.tested_at),
                 "serialNo": r.serial_no,
                 "productModel": r.product_model,
                 "line": r.line,
@@ -1086,7 +1074,7 @@ def _repair_rows(session: Session, batch: ImportBatch) -> list[dict]:
                 "emergencyMeasure": r.emergency_measure,
                 "emergencyMeasureAt": _iso_utc(r.emergency_measure_at),
                 "improvement": r.improvement,
-                "improvedAt": improve_at.isoformat() if improve_at else None,
+                "improvedAt": _iso_utc(r.improvement_effective_at),
                 "improvePlanned": bool(improve_at and improve_at > now),
                 "levelBefore": state.level_baseline if state else None,
                 "levelAfter": state.level_current if state else None,
@@ -1159,34 +1147,37 @@ def delete_repair(
     刪除只作用在目前生效批次；之後的匯入以這個批次為基礎合併，所以不會再沿用回來
     （除非新檔案裡仍有這一列）。
     """
-    actor, batch = scope.user, scope.batch
-    r = session.get(FactRepair, repair_id)
-    if r is None or r.batch_id != batch.id:
-        if not can_import(actor.role, actor.plant, batch.plant or ""):
-            raise HTTPException(status_code=403, detail="只有管理者可以刪除維修紀錄")
-        raise HTTPException(status_code=404, detail="找不到這筆維修紀錄，請重新整理後再試")
-    # v2.38：系統新增的維修，新增者本人也能刪
-    if not record_create.can_manage(actor, r, batch):
-        raise HTTPException(status_code=403, detail="只有管理者或新增者本人可以刪除這筆維修紀錄")
-    key = (r.kpov_no, r.equipment_code)
-    info = {"serialNo": r.serial_no, "kpovNo": r.kpov_no, "equipmentCode": r.equipment_code}
+    with write_scope(session, scope):
+        actor, batch = scope.user, scope.batch
+        r = session.get(FactRepair, repair_id)
+        if r is None or r.batch_id != batch.id:
+            if not can_import(actor.role, actor.plant, batch.plant or ""):
+                raise HTTPException(status_code=403, detail="只有管理者可以刪除維修紀錄")
+            raise HTTPException(status_code=404, detail="找不到這筆維修紀錄，請重新整理後再試")
+        # v2.38：系統新增的維修，新增者本人也能刪
+        if not record_create.can_manage(actor, r, batch):
+            raise HTTPException(
+                status_code=403, detail="只有管理者或新增者本人可以刪除這筆維修紀錄"
+            )
+        key = (r.kpov_no, r.equipment_code)
+        info = {"serialNo": r.serial_no, "kpovNo": r.kpov_no, "equipmentCode": r.equipment_code}
 
-    photo_urls = measure_photos.delete_all(session, scope.dataset, "repair", r)
-    report = ImportReport()
-    total = rederive_batch_events(session, batch, report, drop=r)
+        photo_urls = measure_photos.delete_all(session, scope.dataset, "repair", r)
+        report = ImportReport()
+        total = rederive_batch_events(session, batch, report, drop=r)
 
-    counts = dict(batch.row_counts or {})
-    counts["repairs"] = max(0, int(counts.get("repairs", 1)) - 1)
-    counts["levelEvents"] = total
-    batch.row_counts = counts
-    log = dict(batch.error_log or {})
-    log["levelEventSummary"] = report.as_dict()["levelEventSummary"]
-    log["repairDeletions"] = [
-        *log.get("repairDeletions", []),
-        {**info, "by": actor.username, "at": dt.datetime.now(dt.timezone.utc).isoformat()},
-    ]
-    batch.error_log = log
-    session.commit()
+        counts = dict(batch.row_counts or {})
+        counts["repairs"] = max(0, int(counts.get("repairs", 1)) - 1)
+        counts["levelEvents"] = total
+        batch.row_counts = counts
+        log = dict(batch.error_log or {})
+        log["levelEventSummary"] = report.as_dict()["levelEventSummary"]
+        log["repairDeletions"] = [
+            *log.get("repairDeletions", []),
+            {**info, "by": actor.username, "at": dt.datetime.now(dt.timezone.utc).isoformat()},
+        ]
+        batch.error_log = log
+        session.commit()
     for url in photo_urls:
         drop_photo(url)
 
@@ -1244,17 +1235,23 @@ def do_import(
             status_code=403, detail=f"沒有匯入 {dataset.plant} 資料的權限（你屬於 {actor.plant}）"
         )
 
-    tmp = Path(tempfile.mkdtemp()) / file.filename
-    with tmp.open("wb") as fh:
-        shutil.copyfileobj(file.file, fh)
+    username = actor.username
+    tmp = Path(tempfile.mkdtemp()) / os.path.basename(file.filename)
     try:
-        batch, report = import_workbook(
-            session,
-            str(tmp),
-            os.path.basename(file.filename),
-            imported_by=actor.username,
-            dataset=dataset,
-        )
+        with tmp.open("wb") as fh:
+            shutil.copyfileobj(file.file, fh)
+        # 解析 Excel 最花時間，先做完才鎖這條線：其他人存檔只需要等寫入那一小段
+        with import_slot(session) as wait:
+            workbook = open_workbook(str(tmp))
+            with write_lock(session, dataset.key, wait):
+                batch, report = import_workbook(
+                    session,
+                    str(tmp),
+                    os.path.basename(file.filename),
+                    imported_by=username,
+                    dataset=dataset,
+                    workbook=workbook,
+                )
     except ImportError_ as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
@@ -1264,13 +1261,14 @@ def do_import(
 
 
 @router.post("/import/check")
-def check_import(file: UploadFile = File(...)):
+def check_import(file: UploadFile = File(...), session: Session = Depends(get_session)):
     """Excel 填寫檢查（v2.29，spec §34）：匯進暫存資料庫看缺了什麼，不動正式資料。
 
     不寫入任何資料，所以登入的人都能用（填表的單位多半不是管理者；router 已要求登入）。
     """
     if not file.filename or not file.filename.lower().endswith((".xlsx", ".xlsm")):
         raise HTTPException(status_code=400, detail="請上傳 .xlsx 檔案")
+    session.rollback()  # 登入檢查用過的連線先還回去，解析檔案期間不佔著
     tmp = Path(tempfile.mkdtemp()) / os.path.basename(file.filename)
     try:
         with tmp.open("wb") as fh:
@@ -1717,59 +1715,61 @@ def import_check_counts(
     def key(code, content, at):
         return (code, (content or "").strip(), utc(at).replace(microsecond=0))
 
-    # 覆蓋（v2.10）：檔案解析成功後，先清掉這條線先前匯入的數量，再以這份檔案為準；同一交易，
-    # 失敗就整個不生效
-    replaced = 0
-    if replace:
-        replaced = session.execute(
-            delete(CheckCountImport).where(CheckCountImport.dataset == scope.dataset)
-        ).rowcount
-    existing = {
-        key(r.equipment_code, r.check_content, r.inspected_at)
-        for r in session.scalars(
-            select(CheckCountImport).where(CheckCountImport.dataset == scope.dataset)
-        )
-    } | {
-        key(r.equipment_code, r.check_content, r.inspected_at)
-        for r in _photo_records(session, scope.batch)
-    }
-    names = _station_names(session, scope.batch)
-    source = os.path.basename(file.filename)
-    now = dt.datetime.now(dt.timezone.utc)
-    added = {"ok": 0, "warn": 0}
-    stations: dict[str, dict] = {}
-    duplicates = 0
-    for row in parsed.rows:
-        k = key(row.equipment_code, row.check_content, row.inspected_at)
-        if k in existing:
-            duplicates += 1
-            continue
-        existing.add(k)
-        session.add(
-            CheckCountImport(
-                dataset=scope.dataset,
-                equipment_code=row.equipment_code,
-                station=row.station,
-                check_content=row.check_content,
-                status=row.status,
-                inspected_at=row.inspected_at,
-                source=source,
-                imported_by=actor.username,
-                imported_at=now,
+    username = actor.username
+    with write_scope(session, scope):  # 連按兩次時，第二次會看到第一次的結果而略過
+        # 覆蓋（v2.10）：檔案解析成功後，先清掉這條線先前匯入的數量，再以這份檔案為準；同一交易，
+        # 失敗就整個不生效
+        replaced = 0
+        if replace:
+            replaced = session.execute(
+                delete(CheckCountImport).where(CheckCountImport.dataset == scope.dataset)
+            ).rowcount
+        existing = {
+            key(r.equipment_code, r.check_content, r.inspected_at)
+            for r in session.scalars(
+                select(CheckCountImport).where(CheckCountImport.dataset == scope.dataset)
             )
-        )
-        added[row.status] += 1
-        st = stations.setdefault(
-            row.equipment_code,
-            {
-                "equipmentCode": row.equipment_code,
-                "station": names.get(row.equipment_code) or row.station or row.equipment_code,
-                "okCount": 0,
-                "warnCount": 0,
-            },
-        )
-        st["okCount" if row.status == "ok" else "warnCount"] += 1
-    session.commit()
+        } | {
+            key(r.equipment_code, r.check_content, r.inspected_at)
+            for r in _photo_records(session, scope.batch)
+        }
+        names = _station_names(session, scope.batch)
+        source = os.path.basename(file.filename)
+        now = dt.datetime.now(dt.timezone.utc)
+        added = {"ok": 0, "warn": 0}
+        stations: dict[str, dict] = {}
+        duplicates = 0
+        for row in parsed.rows:
+            k = key(row.equipment_code, row.check_content, row.inspected_at)
+            if k in existing:
+                duplicates += 1
+                continue
+            existing.add(k)
+            session.add(
+                CheckCountImport(
+                    dataset=scope.dataset,
+                    equipment_code=row.equipment_code,
+                    station=row.station,
+                    check_content=row.check_content,
+                    status=row.status,
+                    inspected_at=row.inspected_at,
+                    source=source,
+                    imported_by=username,
+                    imported_at=now,
+                )
+            )
+            added[row.status] += 1
+            st = stations.setdefault(
+                row.equipment_code,
+                {
+                    "equipmentCode": row.equipment_code,
+                    "station": names.get(row.equipment_code) or row.station or row.equipment_code,
+                    "okCount": 0,
+                    "warnCount": 0,
+                },
+            )
+            st["okCount" if row.status == "ok" else "warnCount"] += 1
+        session.commit()
     return {
         "dataset": scope.dataset,
         "source": source,

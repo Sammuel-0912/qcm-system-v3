@@ -21,7 +21,7 @@ from ..importer.mapping import EIGHT_D_FIELDS
 from ..models import DimDetectionMethod, FactComplaint, FactKpov, FactRepair
 from . import eight_d_edit
 from .auth import can_import
-from .due import SITE_TZ
+from .site_time import SITE_TZ, is_date_only, moment, site_date, store
 
 SYSTEM = "system"
 
@@ -111,7 +111,8 @@ def can_manage(user, record, batch) -> bool:
 def _text(value: Any) -> str | None:
     if value is None:
         return None
-    text = str(value).strip()
+    # NUL：貼上的內容偶爾會帶，看不見，PostgreSQL 不收
+    text = str(value).replace("\x00", "").strip()
     return text or None
 
 
@@ -119,7 +120,7 @@ def _parse_time(value: Any, label: str, field: str, errors: dict, *, required: b
     """表單的日期或日期時間。
 
     日期時間由前端換成帶時區的 ISO（使用者看到的是當地時間），存成 UTC；
-    只有日期時存當天 00:00（UTC），和 Excel 匯入的日期欄相同。
+    只有日期時和 Excel 匯入的日期欄相同（services/site_time）。
     """
     text = _text(value)
     if text is None:
@@ -131,9 +132,11 @@ def _parse_time(value: Any, label: str, field: str, errors: dict, *, required: b
     except ValueError:
         errors[field] = f"{label}不是有效的日期"
         return None
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=dt.timezone.utc)
-    return parsed.astimezone(dt.timezone.utc)
+    # 年份打錯（例：0206、9999）不收；太極端的日期換時區時會超出範圍，存進去後每次讀都失敗
+    if not 2000 <= parsed.year <= 2100:
+        errors[field] = f"{label}的年份不正確"
+        return None
+    return store(parsed)
 
 
 def _kpov(session: Session, batch_id: int, form: dict, errors: dict) -> FactKpov | None:
@@ -202,15 +205,15 @@ def _stamp(record, user) -> None:
 def _done_time(eight_d: Any, tested: dt.datetime | None) -> dt.datetime | None:
     """改善生效時間＝改善對策的實際完成日（v2.48，表單不再另外填生效日期）。
 
-    完成日只有日期（存成 UTC 午夜）；和測試同一天時改用測試時間，否則改善會排在失效之前。
+    完成日只有日期；和測試同一天時改用測試時間，否則改善會排在失效之前。
     """
     from ..importer.excel import _complaint_dates
 
     done, all_done = _complaint_dates(_text((eight_d or {}).get("done_text")))
     if done is None or not all_done:
         return None
-    if tested is not None and done.date() == tested.astimezone(SITE_TZ).date():
-        return max(done, tested)
+    if tested is not None and site_date(done) == site_date(tested):
+        return tested
     return done
 
 
@@ -223,7 +226,7 @@ def build_repair(session: Session, batch, form: dict, user) -> FactRepair:
     elif not SERIAL_RE.match(serial):
         errors["serialNo"] = "序號只能有英數字、- 或 _"
     tested = _parse_time(form.get("testedAt"), "測試時間", "testedAt", errors, required=True)
-    if tested is not None and tested > dt.datetime.now(dt.timezone.utc) + FUTURE_SLACK:
+    if tested is not None and moment(tested) > dt.datetime.now(dt.timezone.utc) + FUTURE_SLACK:
         errors["testedAt"] = "測試時間不能晚於現在"
     kpov = _kpov(session, batch.id, form, errors)
     values: dict[str, Any] = {}
@@ -243,9 +246,9 @@ def build_repair(session: Session, batch, form: dict, user) -> FactRepair:
         form.get("repairedAt"), "修復時間", "repairedAt", errors, required=False
     )
     if repaired is not None:
-        if repaired > dt.datetime.now(dt.timezone.utc) + FUTURE_SLACK:
+        if moment(repaired) > dt.datetime.now(dt.timezone.utc) + FUTURE_SLACK:
             errors["repairedAt"] = "修復時間不能晚於現在"
-        elif tested is not None and repaired < tested:
+        elif tested is not None and moment(repaired) < moment(tested):
             errors["repairedAt"] = "修復時間不能早於測試時間"
     values["repaired_at"] = repaired
     if errors:
@@ -274,7 +277,7 @@ def build_repair(session: Session, batch, form: dict, user) -> FactRepair:
         batch_id=batch.id,
         serial_no=serial,
         tested_at=tested,
-        month=tested.astimezone(SITE_TZ).strftime("%y%m"),
+        month=site_date(tested).strftime("%y%m"),
         station=kpov.station,
         kpov_no=kpov.kpov_no,
         equipment_code=kpov.equipment_code,
@@ -327,7 +330,39 @@ def build_complaint(session: Session, batch, form: dict, user) -> FactComplaint:
         ):
             if eight_d_edit.record_key("complaint", other) == key:
                 raise RecordConflict("這筆客訴已經存在，請直接打開它修改 8D", other.id)
+    else:
+        _reject_double_click(session, complaint)
     return complaint
+
+
+def _reject_double_click(session: Session, complaint: FactComplaint) -> None:
+    """沒有 8D 編號也沒有序號的客訴，內容相同也可以再新增一筆（spec §43）；但是同一人
+    在前一筆還沒存完時就送出相同的內容，是連按兩次儲存，不是第二筆。"""
+    arrived = session.info.get("arrived")
+    if arrived is None:
+        return
+    same = ("complained_at", "kpov_no", "equipment_code", *COMPLAINT_TEXT)
+    for other in session.scalars(
+        select(FactComplaint).where(
+            FactComplaint.batch_id == complaint.batch_id,
+            FactComplaint.origin == SYSTEM,
+            FactComplaint.created_by == complaint.created_by,
+            FactComplaint.kpov_no == complaint.kpov_no,
+        )
+    ):
+        if (
+            other.created_at
+            and _utc(other.created_at) >= arrived
+            and all(_utc(getattr(other, f)) == _utc(getattr(complaint, f)) for f in same)
+        ):
+            raise RecordConflict("剛才已經存過內容相同的客訴，不用再存一次", other.id)
+
+
+def _utc(value: Any) -> Any:
+    # SQLite 讀回的時間不帶時區
+    if isinstance(value, dt.datetime) and value.tzinfo is None:
+        return value.replace(tzinfo=dt.timezone.utc)
+    return value
 
 
 def _camel(field: str) -> str:
@@ -377,12 +412,9 @@ def _show(value: Any) -> str | None:
     if value is None or value == "":
         return None
     if isinstance(value, dt.datetime):
-        value = value if value.tzinfo else value.replace(tzinfo=dt.timezone.utc)
-        utc = value.astimezone(dt.timezone.utc)
-        if (utc.hour, utc.minute, utc.second, utc.microsecond) == (0, 0, 0, 0):
-            # 只有日期的欄位（客訴日期、措施日期…）存成 UTC 午夜，和 Excel 一樣只顯示日期
-            return utc.strftime("%Y-%m-%d")
-        return value.astimezone(SITE_TZ).strftime("%Y-%m-%d %H:%M")
+        if is_date_only(value):
+            return site_date(value).isoformat()
+        return moment(value).astimezone(SITE_TZ).strftime("%Y-%m-%d %H:%M")
     if isinstance(value, str):
         try:
             return _show(dt.datetime.fromisoformat(value))
@@ -402,7 +434,8 @@ def pending_diff(kind: str, record) -> list[dict]:
         if field in _SKIP_DIFF:
             continue
         mine, theirs = _show(getattr(record, field, None)), _show(value)
-        if mine != theirs:
+        # Excel 的半夜 00:00 只看得到日期，和系統的同一天 00:00 是同一個時間
+        if mine != theirs and f"{theirs} 00:00" != mine:
             name, section = _label(kind, field)
             rows.append(
                 {

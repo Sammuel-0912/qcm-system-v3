@@ -1,14 +1,19 @@
-/** KPIV(x) 管控等級標籤：「A: 防呆防錯+智能」→ 字母上色＋說明；A 為最佳（綠），其餘依序轉暖色 */
+/** KPIV(x) 管控等級標籤：「A: 防呆防錯+智能」或設備參數的「4級:人工修改+紙本」→ 等級上色＋說明；A、1級為最佳（綠），其餘依序轉暖色 */
 const TONES: Record<string, string> = {
   A: 'bg-emerald-100 text-emerald-800 ring-emerald-200',
   B: 'bg-sky-100 text-sky-800 ring-sky-200',
   C: 'bg-amber-100 text-amber-800 ring-amber-200',
   D: 'bg-orange-100 text-orange-800 ring-orange-200',
   E: 'bg-rose-100 text-rose-800 ring-rose-200',
+  '1級': 'bg-emerald-100 text-emerald-800 ring-emerald-200',
+  '2級': 'bg-sky-100 text-sky-800 ring-sky-200',
+  '3級': 'bg-amber-100 text-amber-800 ring-amber-200',
+  '4級': 'bg-rose-100 text-rose-800 ring-rose-200',
+  '5級': 'bg-rose-100 text-rose-800 ring-rose-200',
 }
 
 export function KpivLevelBadge({ value }: { value: string }) {
-  const match = value.match(/^\s*([A-Z])\s*[:：]\s*(.*)$/)
+  const match = value.match(/^\s*([A-Z]|[1-5]級)\s*[:：]\s*(.*)$/)
   const grade = match?.[1] ?? null
   const desc = match ? match[2] : value
   return (

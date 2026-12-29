@@ -18,6 +18,7 @@ import itertools
 import random
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..config import DETECTION_THRESHOLD
@@ -36,6 +37,7 @@ from .check_trend import item_check_counts
 from .due import DUE_OVERDUE, due_status, site_today
 from .lifecycle import KpovState, build_states
 from .site_settings import get_settings
+from .site_time import moment
 
 # --------------------------------------------------------------------------- 權重
 
@@ -169,8 +171,7 @@ def change_applies(record: FactChangeRecord, kpov: FactKpov) -> bool:
 def _in_window(value: dt.datetime | None, now: dt.datetime, days: int) -> bool:
     if value is None:
         return False
-    value = utc(value)
-    return now - dt.timedelta(days=days) <= value <= now
+    return now - dt.timedelta(days=days) <= moment(value) <= now
 
 
 def depth_of(small_y: int | None, big_y: int | None) -> int:
@@ -533,7 +534,13 @@ def ensure_snapshot(
         ],
     )
     session.add(row)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError:  # 兩個人同時第一次打開本週清單：用先存好的那一份
+        session.rollback()
+        return session.scalars(
+            select(RiskSnapshot).where(RiskSnapshot.dataset == dataset, RiskSnapshot.week == week)
+        ).one()
     return row
 
 

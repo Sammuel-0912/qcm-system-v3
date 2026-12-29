@@ -11,9 +11,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from ..config import SITE_UTC_OFFSET_HOURS
-
-SITE_TZ = dt.timezone(dt.timedelta(hours=SITE_UTC_OFFSET_HOURS))
+from .site_time import SITE_TZ, site_date
 
 DUE_PLANNED = "planned"  # 尚未完成、還沒到期
 DUE_ONTIME = "ontime"  # 已準時完成（不放進圓餅）
@@ -32,14 +30,6 @@ DUE_FILTERS = (
     BUCKET_7_14,
     BUCKET_GT14,
 )
-
-
-def site_date(value: dt.datetime | None) -> dt.date | None:
-    if value is None:
-        return None
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=dt.timezone.utc)
-    return value.astimezone(SITE_TZ).date()
 
 
 def site_today(now: dt.datetime | None = None) -> dt.date:

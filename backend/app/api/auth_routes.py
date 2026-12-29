@@ -9,6 +9,7 @@ import os
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..db import get_session
@@ -220,7 +221,11 @@ def create_user(
         plant=plant,
     )
     session.add(user)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError as exc:  # 兩個人同時建立同名帳號
+        session.rollback()
+        raise HTTPException(status_code=409, detail=f"帳號 {username} 已存在") from exc
     return user_out(user)
 
 

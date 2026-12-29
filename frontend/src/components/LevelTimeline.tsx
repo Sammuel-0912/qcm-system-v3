@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import type { ChangeRecord, HistoryResponse } from '../api/client'
 import { LEVEL_COLORS } from '../constants'
+import { recordDate, recordMoment } from '../utils/datetime'
 
 type Props = { data: HistoryResponse }
 
@@ -189,7 +190,7 @@ function ChangeNode({ change }: { change: ChangeRecord }) {
           </span>
         )}
         <span className="ml-auto text-xs tabular-nums text-slate-400">
-          {change.effectiveAt?.slice(0, 10) ?? '日期未填'}
+          {recordDate(change.effectiveAt) ?? '日期未填'}
         </span>
       </div>
       {change.content && <p className="mt-1.5 text-sm text-slate-700">{change.content}</p>}
@@ -232,13 +233,13 @@ export function LevelTimeline({ data }: Props) {
       idx,
     })),
   ].sort((a, b) => {
-    const day = b.at.slice(0, 10).localeCompare(a.at.slice(0, 10))
+    const day = (recordDate(b.at) ?? '').localeCompare(recordDate(a.at) ?? '')
     if (day !== 0) return day
     if (a.kind !== b.kind) return a.kind === 'event' ? -1 : 1
-    return a.kind === 'event' ? b.at.localeCompare(a.at) || b.idx - a.idx : b.idx - a.idx
+    return a.kind === 'event' ? recordMoment(b.at) - recordMoment(a.at) || b.idx - a.idx : b.idx - a.idx
   })
   const now = Date.now()
-  const isFuture = (n: Node) => n.kind === 'event' && n.event.type === 'IMPROVE' && new Date(n.at).getTime() > now
+  const isFuture = (n: Node) => n.kind === 'event' && n.event.type === 'IMPROVE' && recordMoment(n.at) > now
   const nodes: (Node | { kind: 'current' })[] = [
     ...sorted.filter(isFuture),
     { kind: 'current' },
@@ -277,7 +278,7 @@ export function LevelTimeline({ data }: Props) {
           const { event, idx } = node
           const isDegrade = event.type === 'DEGRADE'
           // 改善時間在未來：預計改善，現況等級尚未採用
-          const isPlanned = !isDegrade && new Date(event.effectiveAt).getTime() > Date.now()
+          const isPlanned = !isDegrade && recordMoment(event.effectiveAt) > Date.now()
           const repair = event.repair
           // 區分兩種「沒東西」：後端沒帶回維修紀錄（多半是後端未更新或未重啟），
           // 與維修紀錄本身欄位空白。混為一談的話，出問題時只能靠猜。
@@ -328,7 +329,7 @@ export function LevelTimeline({ data }: Props) {
                   lines={lines}
                 />
                 <span className="ml-auto text-xs tabular-nums text-slate-400">
-                  {event.effectiveAt.slice(0, 10)}
+                  {recordDate(event.effectiveAt)}
                 </span>
               </div>
 

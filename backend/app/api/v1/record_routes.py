@@ -19,6 +19,7 @@ from ...models import FactComplaint, FactRepair
 from ...services import eight_d_edit, measure_photos
 from ...services import record_create as R
 from ...services.photos import drop_photo
+from ...services.write_lock import write_scope
 from ..deps import Scope, current_scope
 
 router = APIRouter(prefix="/api/v1", tags=["records"])
@@ -89,14 +90,15 @@ def create_repair(
     scope: Scope = Depends(current_scope),
     session: Session = Depends(get_session),
 ):
-    batch = scope.batch
-    repair, eight_d = _build(R.build_repair, form, scope, session)
-    session.add(repair)
-    session.flush()
-    _write_eight_d("repair", repair, eight_d, scope, session)
-    _bump(batch, "repairs", 1)
-    _rederive(session, batch)
-    session.commit()
+    with write_scope(session, scope):
+        batch = scope.batch
+        repair, eight_d = _build(R.build_repair, form, scope, session)
+        session.add(repair)
+        session.flush()
+        _write_eight_d("repair", repair, eight_d, scope, session)
+        _bump(batch, "repairs", 1)
+        _rederive(session, batch)
+        session.commit()
     return {"id": repair.id}
 
 
@@ -106,13 +108,14 @@ def create_complaint(
     scope: Scope = Depends(current_scope),
     session: Session = Depends(get_session),
 ):
-    batch = scope.batch
-    complaint, eight_d = _build(R.build_complaint, form, scope, session)
-    session.add(complaint)
-    session.flush()
-    _write_eight_d("complaint", complaint, eight_d, scope, session)
-    _bump(batch, "complaints", 1)
-    session.commit()
+    with write_scope(session, scope):
+        batch = scope.batch
+        complaint, eight_d = _build(R.build_complaint, form, scope, session)
+        session.add(complaint)
+        session.flush()
+        _write_eight_d("complaint", complaint, eight_d, scope, session)
+        _bump(batch, "complaints", 1)
+        session.commit()
     return {"id": complaint.id}
 
 
@@ -123,19 +126,23 @@ def delete_complaint(
     session: Session = Depends(get_session),
 ):
     """只能刪系統新增的客訴（Excel 的客訴每次匯入整份換新，改 Excel 即可）。"""
-    batch = scope.batch
-    c = session.get(FactComplaint, complaint_id)
-    if c is None or c.batch_id != batch.id:
-        raise HTTPException(status_code=404, detail="找不到這筆客訴，請重新整理後再試")
-    if not R.is_system(c):
-        raise HTTPException(status_code=409, detail="Excel 匯入的客訴請在客訴報表刪除後重新匯入")
-    if not R.can_manage(scope.user, c, batch):
-        raise HTTPException(status_code=403, detail="只有新增者本人或管理者可以刪除")
-    photo_urls = measure_photos.delete_all(session, scope.dataset, "complaint", c)
-    session.delete(c)
-    _bump(batch, "complaints", -1)
-    _note(batch, "complaintDeletions", c.report_no or c.serial_no, c.kpov_no, scope.user.username)
-    session.commit()
+    with write_scope(session, scope):
+        batch = scope.batch
+        c = session.get(FactComplaint, complaint_id)
+        if c is None or c.batch_id != batch.id:
+            raise HTTPException(status_code=404, detail="找不到這筆客訴，請重新整理後再試")
+        if not R.is_system(c):
+            raise HTTPException(
+                status_code=409, detail="Excel 匯入的客訴請在客訴報表刪除後重新匯入"
+            )
+        if not R.can_manage(scope.user, c, batch):
+            raise HTTPException(status_code=403, detail="只有新增者本人或管理者可以刪除")
+        photo_urls = measure_photos.delete_all(session, scope.dataset, "complaint", c)
+        session.delete(c)
+        _bump(batch, "complaints", -1)
+        ident = c.report_no or c.serial_no
+        _note(batch, "complaintDeletions", ident, c.kpov_no, scope.user.username)
+        session.commit()
     for url in photo_urls:
         drop_photo(url)
     return {"deleted": complaint_id}
@@ -191,7 +198,9 @@ def resolve_repair(
     scope: Scope = Depends(current_scope),
     session: Session = Depends(get_session),
 ):
-    return _resolve("repairs", record_id, _use(body), scope, session)
+    use = _use(body)
+    with write_scope(session, scope):
+        return _resolve("repairs", record_id, use, scope, session)
 
 
 @router.post("/complaints/{record_id}/resolve")
@@ -201,7 +210,9 @@ def resolve_complaint(
     scope: Scope = Depends(current_scope),
     session: Session = Depends(get_session),
 ):
-    return _resolve("complaints", record_id, _use(body), scope, session)
+    use = _use(body)
+    with write_scope(session, scope):
+        return _resolve("complaints", record_id, use, scope, session)
 
 
 def _use(body: dict[str, Any]) -> str:

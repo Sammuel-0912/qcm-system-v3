@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 import { api, type CountImportResult, type CountImportSummary } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { formatLocalDateTime } from '../utils/datetime'
+import { LoadError } from './LoadError'
 
 const day = (iso: string) => formatLocalDateTime(iso).slice(0, 10)
 
@@ -19,9 +20,20 @@ export function CountImportDialog({ onClose }: { onClose: () => void }) {
   const [confirmClear, setConfirmClear] = useState(false)
   const [replace, setReplace] = useState(false)
 
-  useEffect(() => {
-    api.countImportSummary().then(setSummary).catch(() => setSummary(null))
+  const [summaryError, setSummaryError] = useState<string | null>(null)
+
+  const loadSummary = useCallback(() => {
+    setSummaryError(null)
+    api
+      .countImportSummary()
+      .then(setSummary)
+      .catch((err) => {
+        setSummary(null)
+        setSummaryError(err instanceof Error ? err.message : '載入失敗')
+      })
   }, [])
+
+  useEffect(loadSummary, [loadSummary])
 
   async function upload(file: File) {
     setBusy(true)
@@ -31,6 +43,7 @@ export function CountImportDialog({ onClose }: { onClose: () => void }) {
       const r = await api.countImport(file, replace)
       setResult(r)
       setSummary(r.summary)
+      setSummaryError(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : '匯入失敗')
     } finally {
@@ -45,7 +58,7 @@ export function CountImportDialog({ onClose }: { onClose: () => void }) {
       await api.clearCountImport()
       setResult(null)
       setConfirmClear(false)
-      setSummary(await api.countImportSummary())
+      loadSummary()
     } catch (err) {
       setError(err instanceof Error ? err.message : '清除失敗')
     } finally {
@@ -87,7 +100,7 @@ export function CountImportDialog({ onClose }: { onClose: () => void }) {
             className="mt-0.5"
           />
           <span>
-            <b>覆蓋</b>：先清除這條線已匯入的 {summary?.total ?? 0} 次，再以這份檔案為準（拍照點檢紀錄不受影響）。
+            <b>覆蓋</b>：先清除這條線已匯入的{summary ? ` ${summary.total} 次` : '資料'}，再以這份檔案為準（拍照點檢紀錄不受影響）。
             不勾選則與已匯入的累加，重複的略過。
           </span>
         </label>
@@ -149,9 +162,13 @@ export function CountImportDialog({ onClose }: { onClose: () => void }) {
 
         <div className="border-t border-slate-100 pt-3">
           <h3 className="mb-2 text-sm font-medium text-slate-700">
-            這條線已匯入：<span className="tabular-nums">{summary?.total ?? 0}</span> 次
+            這條線已匯入：<span className="tabular-nums">{summary ? `${summary.total} 次` : '—'}</span>
           </h3>
-          {summary && summary.files.length > 0 ? (
+          {summaryError ? (
+            <LoadError message={summaryError} onRetry={loadSummary} />
+          ) : !summary ? (
+            <p className="text-xs text-slate-400">載入中…</p>
+          ) : summary.files.length > 0 ? (
             <ul className="space-y-1 text-xs text-slate-600">
               {summary.files.map((f) => (
                 <li key={f.source ?? ''} className="flex flex-wrap gap-x-3">

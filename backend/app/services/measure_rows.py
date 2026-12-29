@@ -26,20 +26,11 @@ from sqlalchemy.orm import Session
 from ..importer.mapping import REPAIR_EIGHT_D_PREFIX
 from ..models import FactComplaint, FactLevelEvent, FactRepair
 from .lifecycle import KpovState
+from .site_time import iso as _iso
+from .site_time import moment, utc
 
 # 客訴筆數：維修列尚未定義對應規則，先固定 0（使用者指定）
 REPAIR_COMPLAINT_PLACEHOLDER = 0
-
-
-def utc(value: dt.datetime | None) -> dt.datetime | None:
-    if value is None:
-        return None
-    return value.replace(tzinfo=dt.timezone.utc) if value.tzinfo is None else value
-
-
-def _iso(value: dt.datetime | None) -> str | None:
-    value = utc(value)
-    return value.isoformat() if value else None
 
 
 def events_by_repair(session: Session, batch_id: int) -> dict[int, dict[str, FactLevelEvent]]:
@@ -57,11 +48,10 @@ def events_by_repair(session: Session, batch_id: int) -> dict[int, dict[str, Fac
 def _change(event: FactLevelEvent | None, now: dt.datetime) -> dict | None:
     if event is None:
         return None
-    at = utc(event.effective_at)
     return {
         "before": event.level_before,
         "after": event.level_after,
-        "planned": bool(at and at > now),
+        "planned": moment(event.effective_at) > now,
     }
 
 
@@ -91,7 +81,7 @@ def repair_row(
         "layer": {"summary": layer_summary(repair, REPAIR_EIGHT_D_PREFIX)},
         "levelChanged": _change(improve, now),
         "improvedAt": _iso(improve_at),
-        "improvePlanned": bool(improve_at and improve_at > now),
+        "improvePlanned": bool(improve_at and moment(improve_at) > now),
         "improveOverdue": False,
         "complaintCount": REPAIR_COMPLAINT_PLACEHOLDER,
         "repairSerial": repair.serial_no,
@@ -118,7 +108,7 @@ def pcn_row(event: FactLevelEvent, state: KpovState | None, *, now: dt.datetime)
         "layer": {"summary": "PCN 變更"},
         "levelChanged": _change(event, now),
         "improvedAt": _iso(at),
-        "improvePlanned": bool(at and at > now),
+        "improvePlanned": moment(at) > now,
         "improveOverdue": False,
         "complaintCount": 0,
         "repairSerial": None,

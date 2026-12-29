@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..models import DimEquipment, ImportBatch
 from .lifecycle import KpovState, summarize
+from .site_time import moment, site_date
 
 
 # 期間篩選：天／週／月／年 = 近 1／7／30／365 天
@@ -28,8 +29,7 @@ def in_bounds(value: dt.datetime | None, bounds: tuple[dt.datetime, dt.datetime]
         return True
     if value is None:
         return False
-    value = value if value.tzinfo else value.replace(tzinfo=dt.timezone.utc)
-    return bounds[0] <= value <= bounds[1]
+    return bounds[0] <= moment(value) <= bounds[1]
 
 
 def active_datasets(session: Session) -> list[ImportBatch]:
@@ -223,17 +223,11 @@ def trend_payload(
         for event in state.events:
             if (state.kpov.kpov_no, state.kpov.equipment_code) not in allowed:
                 continue
-            effective = event.effective_at
-            if effective.tzinfo is None:
-                effective = effective.replace(tzinfo=dt.timezone.utc)
             # 預計改善（改善時間尚未到）不計入趨勢，到期後自然出現
-            if effective > now:
+            if moment(event.effective_at) > now:
                 continue
-            period = (
-                effective.strftime("%Y-%m")
-                if granularity == "month"
-                else effective.strftime("%Y-W%V")
-            )
+            day = site_date(event.effective_at)
+            period = day.strftime("%Y-%m") if granularity == "month" else day.strftime("%G-W%V")
             entry = buckets.setdefault(period, {"escalated": 0, "improved": 0})
             if event.transition == "ESCALATED":
                 entry["escalated"] += 1

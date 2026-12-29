@@ -14,6 +14,7 @@ import {
 
 import { api, type CheckTrend } from '../api/client'
 import { formatLocalDateTime } from '../utils/datetime'
+import { LoadError } from './LoadError'
 
 const RANGES = [7, 14, 30] as const
 const WARN = '#d97706' // 異常：與看板的「異常」標籤同色系
@@ -146,16 +147,23 @@ export function CheckTrendPanel({
   const [days, setDays] = useState<number>(14)
   const [data, setData] = useState<CheckTrend | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [retry, setRetry] = useState(0)
 
   useEffect(() => {
+    let alive = true
+    setError(null)
     api
       .checkTrend(days, excludeOffDays)
-      .then((d) => {
-        setData(d)
-        setError(null)
+      .then((d) => alive && setData(d))
+      .catch((err) => {
+        if (!alive) return
+        setData(null)
+        setError(err instanceof Error ? err.message : '載入失敗')
       })
-      .catch((err) => setError(err instanceof Error ? err.message : '載入失敗'))
-  }, [days, excludeOffDays, reloadKey])
+    return () => {
+      alive = false
+    }
+  }, [days, excludeOffDays, reloadKey, retry])
 
   const rows: Row[] = (data?.series ?? []).map((r) => ({ date: r.date.slice(5).replace('-', '/'), warn: r.warn, missed: r.missed }))
   const totals = data?.totals
@@ -195,9 +203,10 @@ export function CheckTrendPanel({
           ))}
         </div>
       </div>
-      {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+      {error && <LoadError message={error} onRetry={() => setRetry((k) => k + 1)} />}
 
-      <div className="grid gap-3 lg:grid-cols-2">
+      {/* 失敗時不畫卡片，否則會顯示成 0 次、0 異常 */}
+      <div className={error ? 'hidden' : 'grid gap-3 lg:grid-cols-2'}>
         <TrendCard
           title="高風險點檢異常趨勢"
           rows={rows}
