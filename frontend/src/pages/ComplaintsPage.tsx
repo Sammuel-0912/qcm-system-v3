@@ -4,15 +4,17 @@ import { api, type Complaint, type FilteredPaged, type ListFilter } from '../api
 import { useAuth } from '../auth/AuthContext'
 import { AppShell } from '../components/AppShell'
 import { EMPTY_FILTER, ListFilterBar, DueBadge } from '../components/DueTracking'
+import { LoadError } from '../components/LoadError'
 import { LevelChange } from '../components/LevelChip'
 import { Pager } from '../components/ListToolbar'
 import { RecordCreateForm } from '../components/RecordCreateForm'
 import { RecordDetailDrawer, type RecordTarget } from '../components/RecordDetailDrawer'
 import { OriginTags, SourceBanner } from '../components/RecordSource'
 import { TrackingPies } from '../components/TrackingPies'
+import { recordDate } from '../utils/datetime'
 
 function day(value: string | null) {
-  return value ? value.slice(0, 10) : '—'
+  return recordDate(value) ?? '—'
 }
 
 /**
@@ -32,14 +34,20 @@ export default function ComplaintsPage() {
   const { canWrite } = useAuth()
   const [notice, setNotice] = useState<string | null>(null)
 
+  // 錯誤到下一次成功才清掉：失敗後舊條件的資料一直隱藏
   useEffect(() => {
+    let alive = true // 晚到的舊回應不可蓋掉新條件的結果
     api
       .complaints(filter, page)
       .then((d) => {
+        if (!alive) return
         setData(d)
         setError(null)
       })
-      .catch((err) => setError(err instanceof Error ? err.message : '載入失敗'))
+      .catch((err) => alive && setError(err instanceof Error ? err.message : '載入失敗'))
+    return () => {
+      alive = false
+    }
   }, [filter, page, reload])
 
   const changeFilter = (next: ListFilter) => {
@@ -52,7 +60,7 @@ export default function ComplaintsPage() {
       title="客訴案件管理"
       actions={
         <>
-          {data && data.total > 0 && (
+          {!error && data && data.total > 0 && (
             <a
               href={api.recordsExportUrl('complaint', filter)}
               className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
@@ -72,7 +80,7 @@ export default function ComplaintsPage() {
       }
     >
       <main className="mx-auto max-w-7xl space-y-4 px-6 py-6">
-        {data && (
+        {!error && data && (
           <TrackingPies
             data={data}
             filter={filter}
@@ -82,8 +90,8 @@ export default function ComplaintsPage() {
           />
         )}
         <ListFilterBar value={filter} onChange={changeFilter} options={data?.options} groupLabel="客戶" />
-        <SourceBanner counts={data?.sourceCounts} filter={filter} onChange={changeFilter} />
-        {error && <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+        <SourceBanner counts={error ? undefined : data?.sourceCounts} filter={filter} onChange={changeFilter} />
+        {error && <LoadError message={error} onRetry={() => setReload((n) => n + 1)} />}
         {notice && (
           <div className="flex items-start justify-between gap-3 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status">
             <span>{notice}</span>
@@ -93,7 +101,7 @@ export default function ComplaintsPage() {
           </div>
         )}
 
-        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+        <div className={error ? 'hidden' : 'overflow-x-auto rounded-lg border border-slate-200 bg-white'}>
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-700 text-xs text-white">
               <tr>
@@ -139,7 +147,7 @@ export default function ComplaintsPage() {
                     <td className="max-w-xs px-3 py-2 text-xs">
                       <span className="whitespace-pre-line">{c.emergencyMeasure ?? '—'}</span>
                       {c.emergencyMeasureAt && (
-                        <span className="mt-0.5 block tabular-nums text-red-600">{c.emergencyMeasureAt.slice(0, 10)}</span>
+                        <span className="mt-0.5 block tabular-nums text-red-600">{recordDate(c.emergencyMeasureAt)}</span>
                       )}
                     </td>
                     <td className="whitespace-pre-wrap px-3 py-2 text-xs">{c.owner}</td>
@@ -166,7 +174,7 @@ export default function ComplaintsPage() {
             </tbody>
           </table>
         </div>
-        {data && data.total > 0 && <Pager data={data} onPageChange={setPage} />}
+        {!error && data && data.total > 0 && <Pager data={data} onPageChange={setPage} />}
       </main>
       {creating && (
         <RecordCreateForm

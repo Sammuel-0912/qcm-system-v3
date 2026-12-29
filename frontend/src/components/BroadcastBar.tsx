@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import { api, type ChangeWindow, type OverviewAlert, type OverviewBroadcast } from '../api/client'
+import { LoadError } from './LoadError'
 import { LevelChange } from './LevelChip'
 
 // 點檢次數每分鐘更新一次（拍照點檢是在別的裝置上做的）
@@ -101,22 +102,35 @@ export function BroadcastBar({
   reloadKey: number
 }) {
   const [data, setData] = useState<OverviewBroadcast | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [retry, setRetry] = useState(0)
 
   useEffect(() => {
     let alive = true
-    const load = () =>
+    setError(null)
+    const load = (silent: boolean) =>
       api
         .overviewBroadcast(path, window)
-        .then((d) => alive && setData(d))
-        .catch(() => alive && setData(null))
-    void load()
-    const timer = setInterval(load, REFRESH_MS)
+        .then((d) => {
+          if (!alive) return
+          setData(d)
+          setError(null)
+        })
+        .catch((err) => {
+          // 定時更新失敗時保留已顯示的警示
+          if (!alive || silent) return
+          setData(null)
+          setError(err instanceof Error ? err.message : '載入失敗')
+        })
+    void load(false)
+    const timer = setInterval(() => void load(true), REFRESH_MS)
     return () => {
       alive = false
       clearInterval(timer)
     }
-  }, [path, window, reloadKey])
+  }, [path, window, reloadKey, retry])
 
+  if (error) return <LoadError message={`廣播：${error}`} onRetry={() => setRetry((k) => k + 1)} />
   if (!data) return null
   const alerts = [...data.alerts].sort((a, b) => KINDS[a.kind].order - KINDS[b.kind].order)
   const contentKey = JSON.stringify(alerts) + windowHint

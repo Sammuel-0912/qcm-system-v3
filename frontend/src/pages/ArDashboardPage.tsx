@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
 import { api, type PhotoInspection, type PhotoInspectionStat } from '../api/client'
@@ -7,6 +7,7 @@ import { AppShell } from '../components/AppShell'
 import { CheckTrendPanel } from '../components/CheckTrendPanel'
 import { CountImportDialog } from '../components/CountImportDialog'
 import { KpivLevelBadge } from '../components/KpivLevelBadge'
+import { LoadError } from '../components/LoadError'
 import { PhotoThumbnail, PhotoViewer } from '../components/Photo'
 import { formatLocalDateTime, localInputToIso } from '../utils/datetime'
 
@@ -139,7 +140,9 @@ export default function ArDashboardPage() {
   // 星期日休息：預設不算（趨勢圖與站別卡片共用）
   const [excludeOffDays, setExcludeOffDays] = useState(true)
 
+  const latest = useRef(0)
   const load = useCallback(async () => {
+    const id = ++latest.current
     setLoading(true)
     setError(null)
     try {
@@ -153,12 +156,13 @@ export default function ArDashboardPage() {
           status: status || undefined,
         }),
       ])
+      if (id !== latest.current) return
       setStats(s)
       setRows(r.items)
     } catch (err) {
-      setError(err instanceof Error ? err.message : '載入失敗')
+      if (id === latest.current) setError(err instanceof Error ? err.message : '載入失敗')
     } finally {
-      setLoading(false)
+      if (id === latest.current) setLoading(false)
     }
   }, [equipmentCode, start, end, status, excludeOffDays])
 
@@ -216,12 +220,19 @@ export default function ArDashboardPage() {
     <AppShell title="高風險點檢看板" actions={actions}>
       <main className="mx-auto max-w-7xl space-y-6 px-6 py-6">
         {error && (
-          <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
+          <LoadError
+            message={error}
+            onRetry={() => {
+              setReloadKey((k) => k + 1)
+              void load()
+            }}
+          />
         )}
 
         <CheckTrendPanel reloadKey={reloadKey} excludeOffDays={excludeOffDays} onExcludeOffDaysChange={setExcludeOffDays} />
 
-        <section>
+        {/* 失敗時不顯示良率與紀錄：舊資料或「尚無點檢紀錄」都會誤導 */}
+        <section className={error ? 'hidden' : ''}>
           <h2 className="mb-3 text-xs font-medium uppercase tracking-wide text-slate-400">站別良率總覽</h2>
           {loading && stats.length === 0 ? (
             <p className="text-sm text-slate-500">載入中…</p>
@@ -319,7 +330,9 @@ export default function ArDashboardPage() {
             )}
           </div>
 
-          {rows.length === 0 ? (
+          {error ? null : loading && rows.length === 0 ? (
+            <p className="py-8 text-center text-sm text-slate-500">載入中…</p>
+          ) : rows.length === 0 ? (
             <p className="py-8 text-center text-sm text-slate-500">{filtered ? '沒有符合條件的紀錄' : '尚無點檢紀錄'}</p>
           ) : (
             <div className="overflow-x-auto">

@@ -9,6 +9,7 @@ import {
   type KpovMasterVersion,
 } from '../api/client'
 import { AppShell } from '../components/AppShell'
+import { LoadError } from '../components/LoadError'
 import { formatLocalDateTime } from '../utils/datetime'
 
 type Kind = keyof KpovMasterCounts
@@ -154,6 +155,7 @@ export default function KpovMasterPage() {
       setVersions(await api.kpovMasterVersions())
       setLoadError(null)
     } catch (err) {
+      setVersions(null) // 匯入後重讀失敗時，舊清單的「生效中」是錯的
       setLoadError(message(err, '版本紀錄載入失敗'))
     }
   }, [])
@@ -222,11 +224,7 @@ export default function KpovMasterPage() {
   return (
     <AppShell title="KPOV 總表">
       <main className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6">
-        {loadError && (
-          <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {loadError}
-          </div>
-        )}
+        {loadError && <LoadError message={loadError} onRetry={() => void load()} />}
 
         <section className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-slate-200 bg-white p-4 text-sm">
           {active ? (

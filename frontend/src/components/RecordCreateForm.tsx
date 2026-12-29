@@ -6,6 +6,7 @@ import { finishPairs } from './actionPairs'
 import { computeLevel, deriveVerdicts, toForm } from './EightDForm'
 import { CauseFields, CountermeasureTable, InspectionTable, type EightDCell } from './EightDTables'
 import { Card, FullScreenForm, scrollToFirstError } from './FullScreenForm'
+import { LoadError } from './LoadError'
 import { MeasurePhotos } from './MeasurePhotos'
 
 const INPUT =
@@ -207,12 +208,17 @@ export function RecordCreateForm({
   useEffect(() => () => photosRef.current.forEach((p) => URL.revokeObjectURL(p.url)), [])
   const title = kind === 'repair' ? '新增維修紀錄' : '新增客訴'
 
+  const [optionsError, setOptionsError] = useState<string | null>(null)
+  const [optionsRetry, setOptionsRetry] = useState(0)
   useEffect(() => {
     api
       .recordFormOptions()
-      .then(setOptions)
-      .catch((err) => setMessage(err instanceof Error ? err.message : '載入失敗'))
-  }, [])
+      .then((o) => {
+        setOptions(o)
+        setOptionsError(null)
+      })
+      .catch((err) => setOptionsError(err instanceof Error ? err.message : '載入失敗'))
+  }, [optionsRetry])
 
   // 改了欄位就清掉那一欄的錯誤和上方訊息，避免已補上的欄位還顯示「請填…」
   const clearError = (name: string) => {
@@ -390,7 +396,11 @@ export function RecordCreateForm({
       onClose={onClose}
       onSave={() => void submit()}
     >
-          {!options && !message && <p className="text-sm text-slate-500">載入中…</p>}
+          {optionsError ? (
+            <LoadError message={optionsError} onRetry={() => setOptionsRetry((k) => k + 1)} />
+          ) : (
+            !options && <p className="text-sm text-slate-500">載入中…</p>
+          )}
           {options && (
             <>
               <Card title="基本資料">

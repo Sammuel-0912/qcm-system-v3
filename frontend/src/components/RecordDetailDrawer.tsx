@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 
 import { api, type Complaint, type HistoryResponse, type MeasurePhoto, type RecordInfo, type RecordKind, type RepairRecord } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
-import { formatLocalDateTime } from '../utils/datetime'
+import { formatLocalDateTime, recordDate, recordTime } from '../utils/datetime'
 import { FIELD_LABELS } from './EightDForm'
 import { EightDEditScreen } from './EightDEditScreen'
 import { EightDPanel } from './EightDPanel'
 import { LevelTimeline } from './LevelTimeline'
+import { LoadError } from './LoadError'
 import { MeasurePhotos } from './MeasurePhotos'
 
 /** 要開的紀錄：維修或客訴，另帶 KPOV×設備供「等級歷程」分頁使用 */
@@ -20,7 +21,7 @@ export type RecordTarget = {
 type Tab = 'detail' | 'history'
 
 function day(value: string | null) {
-  return value ? value.slice(0, 10) : null
+  return recordDate(value)
 }
 
 function Measure({
@@ -198,6 +199,10 @@ export function RecordDetailDrawer({
   const [repair, setRepair] = useState<RepairRecord | null>(null)
   const [complaint, setComplaint] = useState<Complaint | null>(null)
   const [history, setHistory] = useState<HistoryResponse | null>(null)
+  const [historyError, setHistoryError] = useState<string | null>(null)
+  const [historyRetry, setHistoryRetry] = useState(0)
+  const [recordError, setRecordError] = useState<string | null>(null)
+  const [recordRetry, setRecordRetry] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const canHistory = Boolean(target.kpovNo && target.equipmentCode)
   const [eightDVersion, setEightDVersion] = useState(0)
@@ -217,24 +222,41 @@ export function RecordDetailDrawer({
     setRepair(null)
     setComplaint(null)
     setHistory(null)
+    setHistoryError(null)
     setResolved(null)
     setEditing(false)
     setTab('detail')
-    const fail = (err: unknown) => setError(err instanceof Error ? err.message : '載入失敗')
-    if (target.repairId) void api.repair(target.repairId).then(setRepair).catch(fail)
-    else if (target.complaintId) void api.complaint(target.complaintId).then(setComplaint).catch(fail)
-    if (target.kpovNo && target.equipmentCode) {
-      void api.history(target.kpovNo, target.equipmentCode).then(setHistory).catch(() => setHistory(null))
-    }
+    setRecordError(null)
   }, [target])
 
-  // 8D 存檔或還原後只重新載入明細（停在 8D 明細分頁）
   useEffect(() => {
-    if (eightDVersion === 0) return
-    const fail = (err: unknown) => setError(err instanceof Error ? err.message : '載入失敗')
-    if (target.repairId) void api.repair(target.repairId).then(setRepair).catch(fail)
-    else if (target.complaintId) void api.complaint(target.complaintId).then(setComplaint).catch(fail)
-  }, [eightDVersion, target])
+    if (!target.kpovNo || !target.equipmentCode) return
+    let alive = true
+    setHistoryError(null)
+    api
+      .history(target.kpovNo, target.equipmentCode)
+      .then((d) => alive && setHistory(d))
+      .catch((err) => alive && setHistoryError(err instanceof Error ? err.message : '載入失敗'))
+    return () => {
+      alive = false
+    }
+  }, [target, historyRetry])
+
+  // 明細：開啟時、8D 存檔或還原後（停在 8D 明細分頁）、按重試時載入
+  useEffect(() => {
+    let alive = true
+    const ok = <T,>(set: (value: T) => void) => (value: T) => {
+      if (!alive) return
+      set(value)
+      setRecordError(null)
+    }
+    const fail = (err: unknown) => alive && setRecordError(err instanceof Error ? err.message : '載入失敗')
+    if (target.repairId) void api.repair(target.repairId).then(ok(setRepair)).catch(fail)
+    else if (target.complaintId) void api.complaint(target.complaintId).then(ok(setComplaint)).catch(fail)
+    return () => {
+      alive = false
+    }
+  }, [target, eightDVersion, recordRetry])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -245,7 +267,7 @@ export function RecordDetailDrawer({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const loading = !error && !repair && !complaint
+  const loading = !error && !recordError && !repair && !complaint
 
   const repairSystem = repair?.record?.origin === 'system'
   const canDeleteRepair = Boolean(onDeleted) && (repair?.record ? repair.record.canDelete : isAdmin)
@@ -287,7 +309,7 @@ export function RecordDetailDrawer({
   const facts = repair ? (
     <Facts
       lines={[
-        ['測試時間', repair.testedAt ? formatLocalDateTime(repair.testedAt) : null],
+        ['測試時間', repair.testedAt ? recordTime(repair.testedAt) : null],
         ['站別', repair.station],
         ['機種／工單', [repair.productModel, repair.workOrder].filter(Boolean).join('／') || null],
         ['線別／組別', [repair.line, repair.team].filter(Boolean).join('／') || null],
@@ -300,7 +322,7 @@ export function RecordDetailDrawer({
         ['不良原因／小分類', [repair.defectCause, repair.subCategory].filter(Boolean).join('／') || null],
         ['處理對策', repair.countermeasure],
         ['維修人員', repair.technician],
-        ['修復時間', repair.repairedAt ? formatLocalDateTime(repair.repairedAt) : null],
+        ['修復時間', repair.repairedAt ? recordTime(repair.repairedAt) : null],
         ['維修備註', repair.remark],
       ]}
     />
@@ -371,7 +393,12 @@ export function RecordDetailDrawer({
           </div>
         )}
         {tab === 'history' ? (
-          history ? <LevelTimeline data={history} /> : <p className="text-sm text-slate-400">載入中…</p>
+          historyError ? (
+            <LoadError message={historyError} onRetry={() => setHistoryRetry((k) => k + 1)} />
+          ) : history ? <LevelTimeline data={history} /> : <p className="text-sm text-slate-400">載入中…</p>
+        ) : recordError ? (
+          // 存檔後重讀失敗時，舊內容已經過期，一併不顯示
+          <LoadError message={recordError} onRetry={() => setRecordRetry((k) => k + 1)} />
         ) : loading ? (
           <p className="text-sm text-slate-400">載入中…</p>
         ) : repair ? (

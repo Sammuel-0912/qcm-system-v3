@@ -15,11 +15,11 @@ from .check_monitor import (
     check_items,
     monitor_rows,
     shift_payload,
-    utc,
 )
-from .lifecycle import build_states
+from .lifecycle import build_states, event_sort_key
 from .query import window_bounds
 from .site_settings import get_settings
+from .site_time import iso, moment
 
 
 def line_broadcast(
@@ -54,11 +54,10 @@ def line_broadcast(
             FactLevelEvent.batch_id == batch.id,
             FactLevelEvent.transition == "ESCALATED",
         )
-        .order_by(FactLevelEvent.effective_at.desc(), FactLevelEvent.id.desc())
     ).all()
     escalations = []
-    for e in events:
-        at = utc(e.effective_at)
+    for e in sorted(events, key=event_sort_key, reverse=True):
+        at = moment(e.effective_at)
         kpov = kpovs.get((e.kpov_no, e.equipment_code))
         if kpov is None or not since <= at <= now:
             continue
@@ -70,7 +69,7 @@ def line_broadcast(
                 "equipmentCode": e.equipment_code,
                 "levelBefore": e.level_before,
                 "levelAfter": e.level_after,
-                "at": at.isoformat(),
+                "at": iso(e.effective_at),
             }
         )
 

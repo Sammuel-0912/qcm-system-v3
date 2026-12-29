@@ -638,7 +638,15 @@ export type CountImportResult = {
   summary: CountImportSummary
 }
 
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  /** HTTP 狀態碼；連不上伺服器時沒有 */
+  readonly status?: number
+
+  constructor(message?: string, status?: number) {
+    super(message)
+    this.status = status
+  }
+}
 
 export type Role = 'super_admin' | 'manager' | 'plant_admin' | 'user'
 
@@ -1055,16 +1063,40 @@ export type GridSearchResult = {
   suggested: RiskWeights
 }
 
+/** fetch 本身失敗（斷網、伺服器連不上）時換成中文訊息；AbortError 等其他錯誤照原樣丟出 */
+async function request(input: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await apiFetch(input, init)
+  } catch (err) {
+    if (err instanceof TypeError) throw new ApiError('無法連線到伺服器，請確認網路後再試')
+    throw err
+  }
+}
+
+/** 錯誤回應的內容；不是 JSON（代理伺服器的 HTML、純文字 500）時是空物件 */
+const readBody = (res: Response) => res.json().catch(() => ({}))
+
+/**
+ * 錯誤回應 → 顯示給使用者的訊息：字串 detail、422 清單的 msg、物件的 message；
+ * 都沒有時用中文預設訊息加 HTTP 狀態碼（HTTP/2 沒有 statusText，不能拿它當訊息）。
+ */
+function errorText(res: Response, body: unknown, fallback: string): string {
+  const detail = (body as { detail?: unknown } | null)?.detail
+  let text: unknown = detail
+  if (Array.isArray(detail)) text = detail.map((d: { msg?: string }) => d?.msg).filter(Boolean).join('；')
+  else if (detail && typeof detail === 'object') text = (detail as { message?: unknown }).message
+  return typeof text === 'string' && text.trim() ? text : `${fallback}（HTTP ${res.status}）`
+}
+
 async function send<T>(method: string, path: string, body: unknown, fallback: string): Promise<T> {
-  const res = await apiFetch(`${BASE}${path}`, {
+  const res = await request(`${BASE}${path}`, {
     method,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
-  const data = await res.json().catch(() => ({ detail: res.statusText }))
+  const data = await readBody(res)
   if (!res.ok) {
-    const detail = Array.isArray(data.detail) ? data.detail.map((d: { msg: string }) => d.msg).join('；') : data.detail
-    throw new ApiError(typeof detail === 'string' ? detail : fallback)
+    throw new ApiError(errorText(res, data, fallback), res.status)
   }
   return data as T
 }
@@ -1077,10 +1109,9 @@ async function get<T>(path: string, params: Record<string, string | string[] | u
     else if (value) search.set(key, value)
   }
   const query = search.toString()
-  const res = await apiFetch(`${BASE}${path}${query ? `?${query}` : ''}`)
+  const res = await request(`${BASE}${path}${query ? `?${query}` : ''}`)
   if (!res.ok) {
-    const detail = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new ApiError(detail.detail ?? '請求失敗')
+    throw new ApiError(errorText(res, await readBody(res), '請求失敗'), res.status)
   }
   return res.json() as Promise<T>
 }
@@ -1204,18 +1235,18 @@ export const api = {
   complaint: (id: number) => get<Complaint>(`/complaints/${id}`),
   /** 儲存整張 8D 表單（v2.37，登入即可）；只把和 Excel 不同的欄位存成系統修改 */
   saveEightD: async (kind: EightDKind, id: number, form: EightDForm) => {
-    const res = await apiFetch(`${BASE}/${kind === 'repair' ? 'repairs' : 'complaints'}/${id}/eight-d`, {
+    const res = await request(`${BASE}/${kind === 'repair' ? 'repairs' : 'complaints'}/${id}/eight-d`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(form),
     })
-    const data = await res.json().catch(() => ({ detail: res.statusText }))
+    const data = await readBody(res)
     if (!res.ok) {
       const detail = data.detail
       if (detail && typeof detail === 'object' && !Array.isArray(detail) && detail.errors) {
         throw new EightDFormError(detail.message ?? '有欄位不合格', detail.errors)
       }
-      throw new ApiError(typeof detail === 'string' ? detail : '儲存失敗')
+      throw new ApiError(errorText(res, data, '儲存失敗'), res.status)
     }
     return data as { changed: boolean; edit: EightDEditInfo }
   },
@@ -1223,18 +1254,18 @@ export const api = {
   recordFormOptions: () => get<RecordFormOptions>('/records/form-options'),
   /** v2.38：在系統上新增一筆維修或客訴（登入即可）；回傳新紀錄的 id */
   createRecord: async (kind: RecordKind, form: Record<string, string | EightDForm>) => {
-    const res = await apiFetch(`${BASE}/${kind === 'repair' ? 'repairs' : 'complaints'}`, {
+    const res = await request(`${BASE}/${kind === 'repair' ? 'repairs' : 'complaints'}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(form),
     })
-    const data = await res.json().catch(() => ({ detail: res.statusText }))
+    const data = await readBody(res)
     if (!res.ok) {
       const detail = data.detail
       if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
         throw new RecordFormError(detail.message ?? '新增失敗', detail.errors ?? {}, detail.id ?? null)
       }
-      throw new RecordFormError(typeof detail === 'string' ? detail : '新增失敗')
+      throw new RecordFormError(errorText(res, data, '新增失敗'))
     }
     return data as { id: number }
   },
@@ -1285,9 +1316,9 @@ export const api = {
     form.append('status', p.status)
     if (p.note) form.append('note', p.note)
     form.append('file', p.file)
-    const res = await apiFetch(`${BASE}/check-inspections`, { method: 'POST', body: form })
-    const body = await res.json().catch(() => ({ detail: res.statusText }))
-    if (!res.ok) throw new ApiError(typeof body.detail === 'string' ? body.detail : '上傳失敗')
+    const res = await request(`${BASE}/check-inspections`, { method: 'POST', body: form })
+    const body = await readBody(res)
+    if (!res.ok) throw new ApiError(errorText(res, body, '上傳失敗'), res.status)
     return body as { id: number; status: string; photoUrl: string; inspectedAt: string }
   },
   /** 點檢儀表板：拍照點檢紀錄（新到舊）。start／end 傳帶時區的 ISO 時間 */
@@ -1329,44 +1360,44 @@ export const api = {
     form.append('kpovNo', p.kpovNo)
     if (p.replaces) form.append('replaces', p.replaces)
     form.append('file', p.file)
-    const res = await apiFetch(`${BASE}/level3/photo`, {
+    const res = await request(`${BASE}/level3/photo`, {
       method: 'POST',
       headers: { [DATASET_HEADER]: p.dataset },
       body: form,
     })
-    const body = await res.json().catch(() => ({ detail: res.statusText }))
-    if (!res.ok) throw new ApiError(typeof body.detail === 'string' ? body.detail : '上傳失敗')
+    const body = await readBody(res)
+    if (!res.ok) throw new ApiError(errorText(res, body, '上傳失敗'), res.status)
     return body as Level3Photo
   },
   async deleteLevel3Photo(dataset: string, photo: Level3Photo) {
-    const res = await apiFetch(`${BASE}/level3/photo/${photo.id}?photoUrl=${encodeURIComponent(photo.url)}`, {
+    const res = await request(`${BASE}/level3/photo/${photo.id}?photoUrl=${encodeURIComponent(photo.url)}`, {
       method: 'DELETE',
       headers: { [DATASET_HEADER]: dataset },
     })
     if (res.ok) return
-    const body = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new ApiError(typeof body.detail === 'string' ? body.detail : '刪除失敗')
+    const body = await readBody(res)
+    throw new ApiError(errorText(res, body, '刪除失敗'), res.status)
   },
   // ── 短期、長期對策照片（v2.42）──
   async uploadMeasurePhoto(kind: RecordKind, id: number, slot: MeasurePhotoSlot, file: File) {
     const form = new FormData()
     form.append('slot', slot)
     form.append('file', file)
-    const res = await apiFetch(`${BASE}/${kind === 'repair' ? 'repairs' : 'complaints'}/${id}/photos`, {
+    const res = await request(`${BASE}/${kind === 'repair' ? 'repairs' : 'complaints'}/${id}/photos`, {
       method: 'POST',
       body: form,
     })
-    const body = await res.json().catch(() => ({ detail: res.statusText }))
-    if (!res.ok) throw new ApiError(typeof body.detail === 'string' ? body.detail : '上傳失敗')
+    const body = await readBody(res)
+    if (!res.ok) throw new ApiError(errorText(res, body, '上傳失敗'), res.status)
     return body as MeasurePhoto
   },
   async deleteMeasurePhoto(kind: RecordKind, id: number, photoId: number) {
-    const res = await apiFetch(`${BASE}/${kind === 'repair' ? 'repairs' : 'complaints'}/${id}/photos/${photoId}`, {
+    const res = await request(`${BASE}/${kind === 'repair' ? 'repairs' : 'complaints'}/${id}/photos/${photoId}`, {
       method: 'DELETE',
     })
     if (res.ok) return
-    const body = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new ApiError(typeof body.detail === 'string' ? body.detail : '刪除失敗')
+    const body = await readBody(res)
+    throw new ApiError(errorText(res, body, '刪除失敗'), res.status)
   },
   level3ExportUrl: () => withDataset(`${BASE}/level3/export`),
   // ── 登入與帳號（spec §15 RBAC）──
@@ -1374,7 +1405,7 @@ export const api = {
     return send<AuthUser>('POST', '/auth/login', { username, password }, '登入失敗')
   },
   async logout() {
-    await apiFetch(`${BASE}/auth/logout`, { method: 'POST' })
+    await request(`${BASE}/auth/logout`, { method: 'POST' })
   },
   me: () => get<AuthUser & { datasets: DatasetInfo[] }>('/auth/me'),
   changePassword: (oldPassword: string, newPassword: string) =>
@@ -1391,9 +1422,9 @@ export const api = {
     const form = new FormData()
     form.append('file', file)
     form.append('replace', String(replace))
-    const res = await apiFetch(`${BASE}/check-inspections/count-import`, { method: 'POST', body: form })
-    const body = await res.json().catch(() => ({ detail: res.statusText }))
-    if (!res.ok) throw new ApiError(typeof body.detail === 'string' ? body.detail : '匯入失敗')
+    const res = await request(`${BASE}/check-inspections/count-import`, { method: 'POST', body: form })
+    const body = await readBody(res)
+    if (!res.ok) throw new ApiError(errorText(res, body, '匯入失敗'), res.status)
     return body
   },
   clearCountImport: () => send<{ deleted: number }>('DELETE', '/check-inspections/count-import', undefined, '清除失敗'),
@@ -1432,9 +1463,9 @@ export const api = {
   async checkImport(file: File): Promise<ImportCheck> {
     const form = new FormData()
     form.append('file', file)
-    const res = await apiFetch(`${BASE}/import/check`, { method: 'POST', body: form })
-    const body = await res.json().catch(() => ({ detail: res.statusText }))
-    if (!res.ok) throw new ApiError(typeof body.detail === 'string' ? body.detail : '檢查失敗')
+    const res = await request(`${BASE}/import/check`, { method: 'POST', body: form })
+    const body = await readBody(res)
+    if (!res.ok) throw new ApiError(errorText(res, body, '檢查失敗'), res.status)
     return body as ImportCheck
   },
   /** KPOV 字典（spec §36）：查詢登入者都可用，匯入限最高權限管理者 */
@@ -1445,29 +1476,29 @@ export const api = {
   async checkKpovMaster(file: File) {
     const form = new FormData()
     form.append('file', file)
-    const res = await apiFetch(`${BASE}/kpov-master/check`, { method: 'POST', body: form })
-    const body = await res.json().catch(() => ({ detail: res.statusText }))
-    if (!res.ok) throw new ApiError(typeof body.detail === 'string' ? body.detail : '檢查失敗')
+    const res = await request(`${BASE}/kpov-master/check`, { method: 'POST', body: form })
+    const body = await readBody(res)
+    if (!res.ok) throw new ApiError(errorText(res, body, '檢查失敗'), res.status)
     return body as KpovMasterDiff
   },
   async importKpovMaster(file: File, confirmRemoved: boolean) {
     const form = new FormData()
     form.append('file', file)
     form.append('confirmRemoved', String(confirmRemoved))
-    const res = await apiFetch(`${BASE}/kpov-master/import`, { method: 'POST', body: form })
-    const body = await res.json().catch(() => ({ detail: res.statusText }))
+    const res = await request(`${BASE}/kpov-master/import`, { method: 'POST', body: form })
+    const body = await readBody(res)
     if (res.status === 409 && body.detail?.diff) {
       throw new KpovMasterRemovedError('字典剛被更新過，差異已重新計算，請再確認一次', body.detail.diff as KpovMasterDiff)
     }
-    if (!res.ok) throw new ApiError(typeof body.detail === 'string' ? body.detail : '匯入失敗')
+    if (!res.ok) throw new ApiError(errorText(res, body, '匯入失敗'), res.status)
     return body as KpovMasterDiff & { versionId: number }
   },
   async import(file: File) {
     const form = new FormData()
     form.append('file', file)
-    const res = await apiFetch(`${BASE}/import`, { method: 'POST', body: form })
-    const body = await res.json().catch(() => ({ detail: res.statusText }))
-    if (!res.ok) throw new ApiError(body.detail ?? '匯入失敗')
+    const res = await request(`${BASE}/import`, { method: 'POST', body: form })
+    const body = await readBody(res)
+    if (!res.ok) throw new ApiError(errorText(res, body, '匯入失敗'), res.status)
     return body
   },
   equipKpiv: (p: { productFactory?: string; spu?: string; line?: string; grade?: string }) =>
@@ -1477,18 +1508,18 @@ export const api = {
   async importEquipLib(kind: 'kpiv' | 'qc', file: File) {
     const form = new FormData()
     form.append('file', file)
-    const res = await apiFetch(`${BASE}/equip-levels/${kind}/import`, { method: 'POST', body: form })
-    const body = await res.json().catch(() => ({ detail: res.statusText }))
-    if (!res.ok) throw new ApiError(typeof body.detail === 'string' ? body.detail : '匯入失敗')
+    const res = await request(`${BASE}/equip-levels/${kind}/import`, { method: 'POST', body: form })
+    const body = await readBody(res)
+    if (!res.ok) throw new ApiError(errorText(res, body, '匯入失敗'), res.status)
     return body as { version: EquipLibVersion; sheet: string }
   },
   async heartbeat(sid: string): Promise<{ online: number }> {
-    const res = await apiFetch(`${BASE}/presence/heartbeat`, {
+    const res = await request(`${BASE}/presence/heartbeat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sid }),
     })
-    if (!res.ok) throw new ApiError('心跳失敗')
+    if (!res.ok) throw new ApiError(errorText(res, null, '心跳失敗'), res.status)
     return res.json()
   },
   /** 關閉分頁時用；sendBeacon 在 pagehide 期間仍會送出，fetch 則可能被瀏覽器取消 */

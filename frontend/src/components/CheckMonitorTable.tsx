@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { api, type CheckMonitorResponse, type CheckMonitorRow, type CheckSlot, type SlotState } from '../api/client'
 import { KpivLevelBadge } from './KpivLevelBadge'
 import { PhotoCheckButton } from './PhotoCheckButton'
+import { LoadError } from './LoadError'
 import { formatLocalDateTime } from '../utils/datetime'
 
 // 點檢時段隨時間變化，每分鐘重抓
@@ -130,10 +131,10 @@ export function CheckMonitorTable({ scopeLabel, reloadKey, onChanged }: Props) {
         )}
       </div>
 
-      {rows.length === 0 ? (
-        <p className="py-10 text-center text-slate-500">
-          {data ? '這條線沒有 Level 3 點檢項目' : failed ? '載入失敗，稍後會自動重試' : '載入中…'}
-        </p>
+      {!data && failed ? (
+        <LoadError message="載入失敗" onRetry={() => void load()} />
+      ) : rows.length === 0 ? (
+        <p className="py-10 text-center text-slate-500">{data ? '這條線沒有 Level 3 點檢項目' : '載入中…'}</p>
       ) : (
         <div className="max-h-[34rem] overflow-auto" tabIndex={0} role="region" aria-label="點檢項目清單">
           <table className="w-full min-w-[60rem] table-fixed text-left text-base">

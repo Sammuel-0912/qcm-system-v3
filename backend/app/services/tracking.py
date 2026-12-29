@@ -15,8 +15,9 @@ from sqlalchemy.orm import Session
 
 from ..models import FactComplaint, FactRepair
 from .lifecycle import KpovState
-from .measure_rows import complaint_row, events_by_repair, repair_row, utc
+from .measure_rows import complaint_row, events_by_repair, repair_row
 from .query import in_bounds
+from .site_time import moment
 
 
 def paginate(rows: list[dict], page: int, page_size: int) -> dict:
@@ -74,7 +75,7 @@ def complaint_summary(
     epoch = dt.datetime.min.replace(tzinfo=dt.timezone.utc)
     rows = []
     for key, items in groups.items():
-        items.sort(key=lambda c: (utc(c.complained_at) or epoch, c.seq or 0))
+        items.sort(key=lambda c: (moment(c.complained_at) or epoch, c.seq or 0))
         mapped = key[0] == "kpov"
         state = by_key.get((items[-1].kpov_no, items[-1].equipment_code)) if mapped else None
         rows.append(complaint_row(items, state, mapped, now))
@@ -97,7 +98,7 @@ def process_summary(
         if (r.kpov_no, r.equipment_code) in by_key and in_bounds(r.tested_at, bounds)
     ]
     epoch = dt.datetime.min.replace(tzinfo=dt.timezone.utc)
-    repairs.sort(key=lambda r: utc(r.tested_at) or epoch, reverse=True)
+    repairs.sort(key=lambda r: moment(r.tested_at) or epoch, reverse=True)
 
     counts = {"current": _empty_level_counts(), "total": len(repairs)}
     events = events_by_repair(session, batch_id)

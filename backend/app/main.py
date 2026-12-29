@@ -25,7 +25,8 @@ from .api.v1.risk_routes import router as risk_router
 from .api.v1.routes import router
 from .api.v1.settings_routes import router as settings_router
 from .config import AR_UPLOAD_URL_PREFIX, STATIC_DIR
-from .db import SessionLocal, get_session, init_db
+from .db import ReleaseSessionMiddleware, SessionLocal, get_session, init_db
+from .db_errors import install as install_db_errors
 from .models import CheckPhotoInspection, Level3Photo, MeasurePhoto, User
 from .security_headers import SecurityHeadersMiddleware
 from .services.auth import ROLE_SUPER, can_view_plant, dataset_plant
@@ -41,6 +42,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(ReleaseSessionMiddleware)
+install_db_errors(app)
 
 app.include_router(auth_router)
 app.include_router(router)
@@ -96,8 +99,9 @@ def _startup() -> None:
         ensure_bootstrap_admin(session)
 
 
+# async：不佔執行緒，尖峰時健康檢查才不會排隊逾時而被當成當機
 @app.get("/health")
-def health() -> dict:
+async def health() -> dict:
     return {"status": "ok"}
 
 

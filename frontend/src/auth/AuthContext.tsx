@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 
-import { api, type AuthUser, type DatasetInfo } from '../api/client'
+import { api, ApiError, type AuthUser, type DatasetInfo } from '../api/client'
 import { getDataset, setDataset, UNAUTHORIZED_EVENT } from '../api/session'
+import { LoadError } from '../components/LoadError'
 
 type AuthState = {
   /** undefined＝載入中；null＝未登入 */
@@ -34,6 +35,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null | undefined>(undefined)
   const [datasets, setDatasets] = useState<DatasetInfo[]>([])
   const [dataset, setCurrent] = useState<string | null>(getDataset())
+  // 查詢登入狀態失敗（不是 401／403）時的訊息
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [retrying, setRetrying] = useState(false)
 
   const apply = useCallback((list: DatasetInfo[], preferred: string | null) => {
     const key = pickDataset(list, preferred)
@@ -42,18 +46,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setCurrent(key)
   }, [])
 
+  const loadMe = useCallback(
+    async (selectKey?: string) => {
+      const { datasets: list, ...rest } = await api.me()
+      setUser(rest)
+      setLoadError(null)
+      apply(list, selectKey ?? getDataset())
+    },
+    [apply],
+  )
+
+  // 只有 401／403 代表登入失效；伺服器錯誤或斷網時保留已載入的使用者
   const refresh = useCallback(
     async (selectKey?: string) => {
       try {
-        const me = await api.me()
-        const { datasets: list, ...rest } = me
-        setUser(rest)
-        apply(list, selectKey ?? getDataset())
-      } catch {
-        setUser(null)
+        await loadMe(selectKey)
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          setUser(null)
+          setLoadError(null)
+        } else {
+          setLoadError(err instanceof Error ? err.message : '載入失敗')
+        }
       }
     },
-    [apply],
+    [loadMe],
   )
 
   useEffect(() => {
@@ -62,7 +79,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // 任何 API 回 401（登入過期、帳號被停用）就回到登入頁
   useEffect(() => {
-    const onUnauthorized = () => setUser(null)
+    const onUnauthorized = () => {
+      setUser(null)
+      setLoadError(null)
+    }
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
   }, [])
@@ -70,9 +90,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (username: string, password: string) => {
       await api.login(username, password)
-      await refresh()
+      // 失敗時往外丟，登入頁顯示訊息
+      await loadMe()
     },
-    [refresh],
+    [loadMe],
   )
 
   const logout = useCallback(async () => {
@@ -102,6 +123,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }),
     [user, datasets, dataset, login, logout, selectDataset, refresh],
   )
+  // 第一次載入就失敗：還不知道有沒有登入，不能顯示登入表單
+  if (user === undefined && loadError) {
+    const retry = () => {
+      setRetrying(true)
+      void refresh().finally(() => setRetrying(false))
+    }
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+        <div className="w-full max-w-sm">
+          <LoadError message={loadError} onRetry={retry} busy={retrying} />
+        </div>
+      </div>
+    )
+  }
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 

@@ -52,6 +52,7 @@ from ..services.frequency import (
 from ..services.auth import DatasetName, parse_dataset_filename
 from ..services.eight_d_edit import excel_source, record_key
 from ..services.record_create import jsonable
+from ..services import site_time
 from ..services.level import compute_level
 from . import mapping as M
 from .level_events import derive_level_events
@@ -127,16 +128,17 @@ _DATE_FORMATS = (
 
 
 def _to_datetime(value: Any) -> dt.datetime | None:
+    """Excel 的時間是廠區時間，換成 UTC；只有日期（00:00）的維持日期（services/site_time）。"""
     if value is None or value == "":
         return None
     if isinstance(value, dt.datetime):
-        return value if value.tzinfo else value.replace(tzinfo=dt.timezone.utc)
+        return site_time.store(value)
     if isinstance(value, dt.date):
         return dt.datetime.combine(value, dt.time.min, tzinfo=dt.timezone.utc)
     text = str(value).strip()
     for fmt in _DATE_FORMATS:
         try:
-            return dt.datetime.strptime(text, fmt).replace(tzinfo=dt.timezone.utc)
+            return site_time.store(dt.datetime.strptime(text, fmt))
         except ValueError:
             continue
     return None
@@ -170,6 +172,58 @@ def _find_sheet(workbook, role: str):
             if name.startswith(M.header_key(prefix)):
                 return sheet
     return None
+
+
+class _CachedSheet:
+    """讀進記憶體的工作表，只提供匯入用得到的 title 與 iter_rows。"""
+
+    def __init__(self, sheet):
+        self.title = sheet.title
+        self._rows = list(sheet.iter_rows(values_only=True))
+
+    def iter_rows(self, max_row: int | None = None, values_only: bool = True):
+        rows = self._rows if max_row is None else self._rows[:max_row]
+        if max_row is not None and len(rows) < max_row:  # 同 openpyxl：不足的列補空白列
+            blank = (None,) * (len(rows[0]) if rows else 1)
+            rows = rows + [blank] * (max_row - len(rows))
+        return iter(rows)
+
+
+class _TitleOnly:
+    """匯入用不到的工作表：只留名稱（_find_sheet 會比對），不花時間讀內容。"""
+
+    def __init__(self, title: str):
+        self.title = title
+
+    def iter_rows(self, max_row: int | None = None, values_only: bool = True):
+        raise AssertionError(f"工作表「{self.title}」沒有讀進來")
+
+
+@dataclass
+class _CachedBook:
+    worksheets: list
+
+
+def open_workbook(path: str) -> _CachedBook:
+    """一次讀完匯入需要的工作表再關檔。
+
+    openpyxl 的 read_only 是邊用邊解析，會拖長資料庫交易（SQLite 期間沒有人能寫入），
+    同一張表也會重複解析好幾次。
+    """
+    try:
+        book = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        try:
+            wanted = [_find_sheet(book, r) for r in M.SHEET_PREFIXES if r != "error_code_dup"]
+            return _CachedBook(
+                [
+                    _CachedSheet(s) if any(s is w for w in wanted) else _TitleOnly(s.title)
+                    for s in book.worksheets
+                ]
+            )
+        finally:
+            book.close()
+    except Exception as exc:  # 空檔、加密、損毀、不是 Excel
+        raise ImportError_(f"讀不了這個檔案，請確認是正常的 Excel 檔：{exc}") from exc
 
 
 def _match_header(header_name: str, column_map: dict[str, str]) -> str | None:
@@ -383,6 +437,7 @@ def import_workbook(
     *,
     imported_by: str | None = None,
     dataset: DatasetName | None = None,
+    workbook: _CachedBook | None = None,
 ) -> tuple[ImportBatch, ImportReport]:
     """匯入一份 Excel 成為該資料集（一條線）的新生效批次。
 
@@ -394,7 +449,8 @@ def import_workbook(
             dataset = parse_dataset_filename(filename)
         except ValueError:
             dataset = DatasetName("WJ1", "DCS", "PM1", "")
-    workbook = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    if workbook is None:
+        workbook = open_workbook(path)
     report = ImportReport()
 
     batch = ImportBatch(
@@ -420,8 +476,6 @@ def import_workbook(
     except ImportError_:
         session.rollback()
         raise
-    finally:
-        workbook.close()
 
     batch.row_counts = report.row_counts
     batch.status = "success"
@@ -1012,7 +1066,9 @@ def _import_alarms(session, workbook, batch, report, previous, kpov_keys, carry)
             if not data.get("equipment_code"):
                 continue
             data["period"] = _period_from(data.get("period")) or (
-                data["stop_start_at"].strftime("%Y%m") if data.get("stop_start_at") else None
+                site_time.site_date(data["stop_start_at"]).strftime("%Y%m")
+                if data.get("stop_start_at")
+                else None
             )
             kpov_no = data.get("kpov_no")
             if kpov_no and (kpov_no, data["equipment_code"]) not in kpov_keys:
@@ -1086,6 +1142,16 @@ def _import_changes(session, workbook, batch, report, previous, lookup: _Station
         report.row_counts[key] = count
 
 
+def is_check_item(data: dict) -> bool:
+    """高風險項點檢的這一列要不要收。設備參數（例：塗覆速度）沒有 KPOV 編號，
+    有站別或設備ID 就收（v2.61，spec §65）。
+    """
+    return bool(
+        data.get("check_content")
+        and (data.get("kpov_no") or data.get("station") or data.get("equipment_code"))
+    )
+
+
 def _import_check_items(
     session, workbook, batch, report, previous, carry, lookup: _StationLookup
 ) -> None:
@@ -1101,10 +1167,13 @@ def _import_check_items(
     unreadable: dict[
         str, list[int]
     ] = {}  # 讀不懂的頻率文字 -> Excel 列號（v2.25：不再默默當 2 小時）
+    param_rows: list[int] = []  # 設備參數點檢（沒有 KPOV 編號）的 Excel 列號
     for row_no, row in enumerate(rows, start=rows.start):
         data = _row_to_dict(row, idx)
-        if not data.get("check_content") or not data.get("kpov_no"):
+        if not is_check_item(data):
             continue
+        if not data.get("kpov_no"):
+            param_rows.append(row_no)
         if not data.get("equipment_code"):
             data["equipment_code"] = lookup.resolve(
                 data.get("station"), op=data.get("attribute1") == "OP"
@@ -1126,6 +1195,11 @@ def _import_check_items(
         session.add(FactCheckItem(batch_id=batch.id, interval_hours=hours, **data))
         count += 1
     report.row_counts["checkItems"] = count
+    if param_rows:
+        report.warnings.append(
+            f"高風險項點檢第 {'、'.join(map(str, param_rows))} 列沒有 KPOV 編號，"
+            "視為設備參數點檢：照常點檢，不連到 KPOV 的 Level"
+        )
     for text, row_nos in unreadable.items():
         shown = f"「{text}」" if text else "空白"
         report.warnings.append(
@@ -1234,13 +1308,15 @@ def _complaint_dates(value: Any) -> tuple[dt.datetime | None, bool]:
     if isinstance(value, (dt.datetime, dt.date)):
         return _to_datetime(value), True
     text = str(value)
-    dates = [
-        dt.datetime(int(y), int(m), int(d), tzinfo=dt.timezone.utc)
-        for y, m, d in _DATE_IN_TEXT.findall(text)
-    ]
+    dates, invalid = [], False
+    for y, m, d in _DATE_IN_TEXT.findall(text):
+        try:
+            dates.append(dt.datetime(int(y), int(m), int(d), tzinfo=dt.timezone.utc))
+        except ValueError:  # 不存在的日期（例：2026/2/30）：當作還沒有日期，不讓整份匯入失敗
+            invalid = True
     if not dates:
         return None, False
-    pending = bool(re.search(r"(?<![A-Za-z])N/?A(?![A-Za-z])", text, re.IGNORECASE))
+    pending = invalid or bool(re.search(r"(?<![A-Za-z])N/?A(?![A-Za-z])", text, re.IGNORECASE))
     return max(dates), not pending
 
 
@@ -1461,7 +1537,7 @@ def _eight_d_values(row: tuple, index: dict[str, int]) -> dict[str, Any]:
     data["done_at"] = done_at if all_done else None
     for field in ("planned_text", "done_text"):
         if isinstance(raw(field), (dt.datetime, dt.date)):
-            data[field] = _to_datetime(raw(field)).date().isoformat()
+            data[field] = site_time.site_date(_to_datetime(raw(field))).isoformat()
     return data
 
 

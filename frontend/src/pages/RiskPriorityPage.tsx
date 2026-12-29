@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { api, type RiskItem, type RiskPriority, type RiskTier } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { AppShell } from '../components/AppShell'
+import { LoadError } from '../components/LoadError'
 import { LevelChip } from '../components/LevelChip'
 import { formatLocalDateTime } from '../utils/datetime'
 
@@ -83,12 +84,17 @@ export default function RiskPriorityPage() {
   const [data, setData] = useState<RiskPriority | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
+  const load = useCallback(() => {
     api
       .riskPriority()
-      .then(setData)
+      .then((d) => {
+        setData(d)
+        setError(null)
+      })
       .catch((err) => setError(err instanceof Error ? err.message : '載入失敗'))
   }, [])
+
+  useEffect(load, [load])
 
   const w = data?.weights
   return (
@@ -107,7 +113,7 @@ export default function RiskPriorityPage() {
             </Link>
           )}
         </div>
-        {error && <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+        {error && <LoadError message={error} onRetry={load} />}
         {!data && !error && <p className="py-10 text-center text-sm text-slate-400">載入中…</p>}
 
         {data && w && (

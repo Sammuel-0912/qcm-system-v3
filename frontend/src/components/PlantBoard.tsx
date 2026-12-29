@@ -4,6 +4,7 @@ import { api, type BoardCounts, type ChangeWindow, type LevelTuple, type PlantBo
 import { LEVEL_COLORS, LEVEL_STROKES } from '../constants'
 import { ACTIVE_REGION } from '../regions'
 import { PlantTrend } from './PlantTrend'
+import { LoadError } from './LoadError'
 import { SiteMap } from './SiteMap'
 
 const BLUE = '#0076C8'
@@ -97,6 +98,7 @@ type Props = {
 export function PlantBoard({ window, reloadKey, onEnter }: Props) {
   const [data, setData] = useState<PlantBoardData | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [retry, setRetry] = useState(0)
   const [selected, setSelected] = useState<string | null>(null)
   const [levelUnit, setLevelUnit] = useState<'share' | 'count'>('share')
   const [metricId, setMetricId] = useState(METRICS[0].id)
@@ -119,9 +121,9 @@ export function PlantBoard({ window, reloadKey, onEnter }: Props) {
       alive = false
       clearInterval(timer)
     }
-  }, [window, reloadKey])
+  }, [window, reloadKey, retry])
 
-  if (error) return <p className="rounded-lg border border-red-200 bg-red-50 p-6 text-center text-red-700">{error}</p>
+  if (error) return <LoadError message={error} onRetry={() => setRetry((k) => k + 1)} />
   if (!data) return <div className="py-20 text-center text-slate-500">載入中…</div>
 
   const rows = data.plants

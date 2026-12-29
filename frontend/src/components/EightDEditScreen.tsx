@@ -10,11 +10,12 @@ import {
   type RecordFormOptions,
   type RecordKind,
 } from '../api/client'
-import { formatLocalDateTime } from '../utils/datetime'
+import { formatLocalDateTime, recordDate } from '../utils/datetime'
 import { finishPairs } from './actionPairs'
 import { computeLevel, deriveVerdicts, toForm } from './EightDForm'
 import { CauseFields, CountermeasureTable, InspectionTable, type EightDCell } from './EightDTables'
 import { Card, FullScreenForm, scrollToFirstError } from './FullScreenForm'
+import { LoadError } from './LoadError'
 import { MeasurePhotos } from './MeasurePhotos'
 
 type MeasureText = { text: string | null; at: string | null }
@@ -60,12 +61,17 @@ export function EightDEditScreen({
   const [busySlot, setBusySlot] = useState<MeasurePhotoSlot | null>(null)
   const dirty = Object.keys(form).some((k) => form[k] !== initial[k])
 
+  const [methodsError, setMethodsError] = useState<string | null>(null)
+  const [methodsRetry, setMethodsRetry] = useState(0)
   useEffect(() => {
     api
       .recordFormOptions()
-      .then((o) => setMethods(o.methods))
-      .catch((err) => setMessage(`偵測方式選項載入失敗：${err instanceof Error ? err.message : '請重新打開'}`))
-  }, [])
+      .then((o) => {
+        setMethods(o.methods)
+        setMethodsError(null)
+      })
+      .catch((err) => setMethodsError(`偵測方式選項載入失敗：${err instanceof Error ? err.message : '請重試'}`))
+  }, [methodsRetry])
 
   // 分數沒動就顯示原本的 Level（Excel 填的可能和算出來的不同）
   const level = (s: 'before' | 'after') => {
@@ -170,7 +176,7 @@ export function EightDEditScreen({
         <p className="whitespace-pre-wrap break-words text-sm text-slate-800">{text || '（沒有填寫）'}</p>
         {at && (
           <p className="text-xs text-slate-500">
-            {atLabel} {at.slice(0, 10)}
+            {atLabel} {recordDate(at)}
           </p>
         )}
         {photoArea(title, slot)}
@@ -188,6 +194,7 @@ export function EightDEditScreen({
       onClose={() => onClose(photoChanged)}
       onSave={() => void save()}
     >
+      {methodsError && <LoadError message={methodsError} onRetry={() => setMethodsRetry((k) => k + 1)} />}
       <Card title="基本資料" note="存檔後不能改">
         <div className="[&>dl]:border-0">{facts}</div>
         {kind === 'repair' && <div className="px-4 pb-4">{photoArea('基本資料', 'basic')}</div>}

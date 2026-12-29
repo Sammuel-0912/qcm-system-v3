@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { api, type LineSettings, type ShiftDef, type StationRef } from '../api/client'
 import { AppShell } from '../components/AppShell'
+import { LoadError } from '../components/LoadError'
 import { formatLocalDateTime } from '../utils/datetime'
 
 const WEEKDAYS = ['週一', '週二', '週三', '週四', '週五', '週六', '週日']
@@ -33,6 +34,8 @@ const secondary = 'rounded-md border border-slate-300 px-3 py-1.5 text-sm text-s
 export default function LineSettingsPage() {
   const [data, setData] = useState<LineSettings | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [retry, setRetry] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -56,9 +59,12 @@ export default function LineSettingsPage() {
   useEffect(() => {
     api
       .lineSettings()
-      .then(load)
-      .catch((err) => setError(errorText(err, '載入失敗')))
-  }, [])
+      .then((next) => {
+        load(next)
+        setLoadError(null)
+      })
+      .catch((err) => setLoadError(errorText(err, '載入失敗')))
+  }, [retry])
 
   async function run(action: () => Promise<LineSettings>, done: string) {
     setBusy(true)
@@ -111,7 +117,8 @@ export default function LineSettingsPage() {
         {notice && (
           <div className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>
         )}
-        {!data && !error && <p className="py-10 text-center text-sm text-slate-400">載入中…</p>}
+        {loadError && <LoadError message={loadError} onRetry={() => setRetry((k) => k + 1)} />}
+        {!data && !loadError && <p className="py-10 text-center text-sm text-slate-400">載入中…</p>}
 
         {data && (
           <>

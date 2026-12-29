@@ -14,7 +14,7 @@
 PCN（v2.19，spec §25）：PCN 紀錄的「切入後」小y／大Y 也產生一筆事件，生效時間 = 切入時間，
 與維修事件一起依時間排序串接前後等級，現況取最後一筆。事件的 note 記 "PCN#<變更紀錄 id>"，
 時間軸用它把事件對回 PCN 紀錄。同一時刻的排序：PCN → DEGRADE → IMPROVE（變更先切入，
-之後才觀察到不良）。
+之後才觀察到不良）。只填日期的從廠區那一天的 00:00 算起，所以當天的 PCN 一定排在當天的維修之前。
 """
 
 from __future__ import annotations
@@ -27,11 +27,7 @@ from sqlalchemy.orm import Session
 
 from ..models import FactChangeRecord, FactKpov, FactLevelEvent, FactRepair, ImportBatch
 from ..services.level import classify_transition, compute_level
-
-
-def _aware(value: dt.datetime) -> dt.datetime:
-    """比較用：不帶時區的時間視為 UTC（SQLite 讀回與 Excel 解析的時間都不帶時區）。"""
-    return value.replace(tzinfo=dt.timezone.utc) if value.tzinfo is None else value
+from ..services.site_time import iso, moment, site_date
 
 
 def _resolve(method: str | None, method_scores: dict[str, int]) -> tuple[str, int] | None:
@@ -91,7 +87,7 @@ def _pcn_targets(
 
 
 def _pcn_label(record: FactChangeRecord, kpov: FactKpov | None) -> str:
-    day = record.effective_at.date().isoformat() if record.effective_at else "日期未填"
+    day = site_date(record.effective_at).isoformat() if record.effective_at else "日期未填"
     station = (kpov.station if kpov else None) or record.station or ""
     return f"PCN（{day}）{station} · {record.kpov_no} × {record.equipment_code or '—'}"
 
@@ -148,7 +144,7 @@ def derive_level_events(
         if (
             improve_at is not None
             and degrade_at is not None
-            and _aware(improve_at) < _aware(degrade_at)
+            and moment(improve_at) < moment(degrade_at)
         ):
             # 改善時間多半只填日期（00:00），當天稍晚才發現的不良會排到改善之後，
             # 現況就停在惡化後的等級。同一筆維修的改善不可能早於它的不良，以不良時間為下限。
@@ -257,17 +253,13 @@ def derive_level_events(
 
     # --- 階段二：依生效時間全域排序，串接 before 值 --------------------------
     def order(candidate: dict):
-        effective = candidate["effective_at"]
-        if effective.tzinfo is None:
-            effective = effective.replace(tzinfo=dt.timezone.utc)
+        effective = moment(candidate["effective_at"])
         # 同一時刻時：PCN → DEGRADE → IMPROVE；再以維修發生時間與序號（PCN 以紀錄 id）穩定排序
         type_rank = _EVENT_RANK[candidate["event_type"]]
         repair = candidate.get("repair")
         if repair is None:
             return (effective, type_rank, effective, f"{candidate['pcn'].id:09d}")
-        tested = repair.tested_at or effective
-        if tested.tzinfo is None:
-            tested = tested.replace(tzinfo=dt.timezone.utc)
+        tested = moment(repair.tested_at) or effective
         return (effective, type_rank, tested, repair.serial_no or "")
 
     state: dict[tuple[str, str], dict] = {}
@@ -342,7 +334,7 @@ def derive_level_events(
                 "kpovNo": key[0],
                 "equipmentCode": key[1],
                 "eventType": candidate["event_type"],
-                "effectiveAt": candidate["effective_at"].isoformat(),
+                "effectiveAt": iso(candidate["effective_at"]),
                 "levelBefore": before["level"],
                 "levelAfter": level_after,
                 "transition": transition,

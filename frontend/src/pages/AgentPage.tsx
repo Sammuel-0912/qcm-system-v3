@@ -10,6 +10,7 @@ import {
   type AgentVerification,
 } from '../api/client'
 import { AppShell } from '../components/AppShell'
+import { LoadError } from '../components/LoadError'
 import { formatLocalDateTime } from '../utils/datetime'
 
 const EXAMPLES = [
@@ -177,7 +178,10 @@ function RunView({ run }: { run: AgentRun }) {
  */
 export default function AgentPage() {
   const [status, setStatus] = useState<AgentStatus | null>(null)
-  const [history, setHistory] = useState<AgentRunSummary[]>([])
+  // null＝還沒拿到（不能顯示成「還沒有執行紀錄」）
+  const [history, setHistory] = useState<AgentRunSummary[] | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [runError, setRunError] = useState<{ id: number; message: string } | null>(null)
   const [run, setRun] = useState<AgentRun | null>(null)
   const [question, setQuestion] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -186,11 +190,12 @@ export default function AgentPage() {
   const refresh = useCallback(() => {
     api
       .agentStatus()
-      .then((s) => {
+      .then(async (s) => {
         setStatus(s)
-        if (s.enabled) return api.agentRuns().then(setHistory)
+        setHistory(s.enabled ? await api.agentRuns() : [])
+        setLoadError(null)
       })
-      .catch((err) => setError(err instanceof Error ? err.message : '載入失敗'))
+      .catch((err) => setLoadError(err instanceof Error ? err.message : '載入失敗'))
   }, [])
 
   useEffect(refresh, [refresh])
@@ -217,8 +222,8 @@ export default function AgentPage() {
     setBusy(true)
     try {
       const { id } = await api.startAgentRun(kind, kind === 'question' ? question : undefined)
-      setRun(await api.agentRun(id))
       refresh()
+      await open(id) // 已經開始執行；讀取失敗只重讀，不再送一次
     } catch (err) {
       setError(err instanceof Error ? err.message : '無法開始執行')
     } finally {
@@ -228,10 +233,12 @@ export default function AgentPage() {
 
   async function open(id: number) {
     setError(null)
+    setRunError(null)
     try {
       setRun(await api.agentRun(id))
     } catch (err) {
-      setError(err instanceof Error ? err.message : '載入失敗')
+      setRun(null) // 不留上一筆的內容
+      setRunError({ id, message: err instanceof Error ? err.message : '載入失敗' })
     }
   }
 
@@ -247,7 +254,9 @@ export default function AgentPage() {
         </div>
 
         {error && <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
-        {!status && !error && <p className="py-10 text-center text-sm text-slate-400">載入中…</p>}
+        {loadError && <LoadError message={loadError} onRetry={refresh} />}
+        {runError && <LoadError message={runError.message} onRetry={() => void open(runError.id)} />}
+        {!status && !error && !loadError && <p className="py-10 text-center text-sm text-slate-400">載入中…</p>}
         {status && !enabled && (
           <p className="rounded-md border border-slate-200 bg-white px-4 py-6 text-center text-sm text-slate-500">
             此環境未啟用 AI 風險助理。
@@ -316,7 +325,11 @@ export default function AgentPage() {
 
             <section className="rounded-lg border border-slate-200 bg-white">
               <h2 className="border-b border-slate-200 px-4 py-3 text-sm font-semibold text-slate-800">最近的執行</h2>
-              {history.length === 0 ? (
+              {loadError ? (
+                <p className="px-4 py-6 text-center text-sm text-slate-400">紀錄載入失敗</p>
+              ) : history === null ? (
+                <p className="px-4 py-6 text-center text-sm text-slate-400">載入中…</p>
+              ) : history.length === 0 ? (
                 <p className="px-4 py-6 text-center text-sm text-slate-400">還沒有執行紀錄</p>
               ) : (
                 <ul className="divide-y divide-slate-100">

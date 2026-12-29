@@ -1,7 +1,8 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 
 import { api, type ImportHistoryRow } from '../api/client'
 import { AppShell } from '../components/AppShell'
+import { LoadError } from '../components/LoadError'
 import { COUNT_LABELS } from '../components/ImportDialog'
 import { formatLocalDateTime } from '../utils/datetime'
 
@@ -19,12 +20,17 @@ export default function ImportHistoryPage() {
   const [open, setOpen] = useState<number | null>(null)
   const [dataset, setDataset] = useState('')
 
-  useEffect(() => {
+  const load = useCallback(() => {
     api
       .importHistory()
-      .then(setRows)
+      .then((r) => {
+        setRows(r)
+        setError(null)
+      })
       .catch((err) => setError(err instanceof Error ? err.message : '載入失敗'))
   }, [])
+
+  useEffect(load, [load])
 
   const datasets = [...new Set((rows ?? []).map((r) => r.dataset).filter((d): d is string => Boolean(d)))].sort()
   const shown = (rows ?? []).filter((r) => !dataset || r.dataset === dataset)
@@ -50,7 +56,7 @@ export default function ImportHistoryPage() {
           </label>
           {rows && <span className="pb-2 text-sm text-slate-500">共 {shown.length} 次匯入</span>}
         </div>
-        {error && <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+        {error && <LoadError message={error} onRetry={load} />}
 
         <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
           <table className="w-full text-left text-sm">

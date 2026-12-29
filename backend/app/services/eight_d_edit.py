@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from ..importer.mapping import EIGHT_D_FIELDS, EIGHT_D_INT_FIELDS, REPAIR_EIGHT_D_PREFIX
 from ..models import EightDEdit, EightDEditLog, FactComplaint, FactRepair
+from . import site_time
 from .eight_d_rules import DERIVED, derive
 from .level import compute_level
 
@@ -57,7 +58,7 @@ def record_key(kind: str, record) -> str:
     if kind == "repair":
         if record.serial_no:
             return f"{record.serial_no}|{record.kpov_no or ''}|{record.equipment_code or ''}"
-        tested = record.tested_at.isoformat() if record.tested_at else ""
+        tested = site_time.iso(record.tested_at) or ""  # SQLite 讀回不帶時區，統一後前後才相同
         return f"|{record.kpov_no or ''}|{record.equipment_code or ''}|{tested}"
     seq = f"#{record.seq}" if record.seq is not None else ""
     ident = record.report_no or record.serial_no or seq
@@ -78,7 +79,7 @@ def _norm(field: str, value: Any) -> Any:
             return int(value)
         except (TypeError, ValueError):
             return None
-    text = str(value).strip()
+    text = str(value).replace("\x00", "").strip()
     return text or None
 
 

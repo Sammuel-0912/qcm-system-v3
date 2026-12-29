@@ -8,6 +8,8 @@ type Props = {
   scopeLabel: string
   /** null＝載入中 */
   data: StationKpovLevels | null
+  /** 載入失敗（訊息與重試由外層顯示） */
+  failed?: boolean
 }
 
 const VIEWS = [
@@ -43,7 +45,7 @@ function tickLines(name: string): string[] {
  * 站別 Level 分佈（v2.59，spec §64）：每站一根柱子，由下而上疊 Level 0～3 的 KPOV 個數。
  * 現況與象限圖、站別風險地圖同一套算法；站序由後端排好，照順序畫。
  */
-export function StationLevelChart({ scopeLabel, data }: Props) {
+export function StationLevelChart({ scopeLabel, data, failed }: Props) {
   const [view, setView] = useState<View>('current')
   const stations = data?.stations ?? []
   const countsOf = (s: (typeof stations)[number]) => (view === 'baseline' ? s.counts : s.current)
@@ -90,7 +92,7 @@ export function StationLevelChart({ scopeLabel, data }: Props) {
           ))}
         </div>
       </div>
-      {!data ? (
+      {failed ? null : !data ? (
         <p className="py-8 text-center text-sm text-slate-400">載入中…</p>
       ) : total === 0 ? (
         <p className="py-8 text-center text-sm text-slate-400">尚無 KPOV 資料</p>

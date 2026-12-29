@@ -29,6 +29,7 @@ from ...importer.kpov_master import (
 from ...models import KpovMasterItem, KpovMasterVersion, User
 from ...services.check_monitor import utc
 from ...services.lifecycle import build_states
+from ...services.write_lock import write_lock
 from ...services.zh_fold import fold, fold_keep_space
 from ..deps import DATASET_HEADER, Scope, current_scope, current_user, require_super
 
@@ -101,10 +102,12 @@ def do_import_master(
 
     def work(path: str, name: str) -> dict:
         master = _read(path, name)
+        username = actor.username
         try:
-            return import_master(
-                session, master, imported_by=actor.username, confirm_removed=confirm_removed
-            )
+            with write_lock(session, "kpov-master"):  # 同時上傳也只留一個生效版本
+                return import_master(
+                    session, master, imported_by=username, confirm_removed=confirm_removed
+                )
         except RemovedNotConfirmed as exc:
             removed = exc.result["counts"]["removed"]
             raise HTTPException(

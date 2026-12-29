@@ -19,6 +19,7 @@ from ...importer.equip_library import parse_kpiv, parse_qc, save
 from ...importer.excel import ImportError_
 from ...services import equip_library as E
 from ...services.auth import can_import, dataset_plant
+from ...services.write_lock import write_lock
 from ..deps import Scope, current_scope, current_user
 
 router = APIRouter(
@@ -85,7 +86,9 @@ def _import(kind: str, file: UploadFile, scope: Scope, session: Session) -> dict
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
         shutil.rmtree(folder, ignore_errors=True)
-    version = save(session, parsed, name, scope.user.display_name or scope.user.username)
+    imported_by = scope.user.display_name or scope.user.username
+    with write_lock(session, f"equip:{kind}:{plant}"):  # 同時上傳也只留一個生效版本
+        version = save(session, parsed, name, imported_by)
     return {"version": E.version_out(version), "sheet": parsed.sheet}
 
 

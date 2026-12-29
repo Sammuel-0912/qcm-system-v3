@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from ...db import get_session
 from ...models import FactComplaint, FactRepair
 from ...services import eight_d_edit
+from ...services.write_lock import write_scope
 from ..deps import Scope, current_scope
 
 router = APIRouter(prefix="/api/v1", tags=["eight-d"])
@@ -56,7 +57,8 @@ def save_repair_eight_d(
     session: Session = Depends(get_session),
 ):
     """儲存維修的整張 8D 表單；只把和 Excel 不同的欄位存成系統修改。"""
-    return _save("repairs", record_id, form, scope, session)
+    with write_scope(session, scope):
+        return _save("repairs", record_id, form, scope, session)
 
 
 @router.put("/complaints/{record_id}/eight-d")
@@ -67,7 +69,8 @@ def save_complaint_eight_d(
     session: Session = Depends(get_session),
 ):
     """儲存客訴的整張 8D 表單；只把和 Excel 不同的欄位存成系統修改。"""
-    return _save("complaints", record_id, form, scope, session)
+    with write_scope(session, scope):
+        return _save("complaints", record_id, form, scope, session)
 
 
 @router.delete("/repairs/{record_id}/eight-d/edit")
@@ -75,7 +78,8 @@ def revert_repair_eight_d(
     record_id: int, scope: Scope = Depends(current_scope), session: Session = Depends(get_session)
 ):
     """維修的 8D 還原成 Excel 的值（修改紀錄保留）。"""
-    return _revert("repairs", record_id, scope, session)
+    with write_scope(session, scope):
+        return _revert("repairs", record_id, scope, session)
 
 
 @router.delete("/complaints/{record_id}/eight-d/edit")
@@ -83,4 +87,5 @@ def revert_complaint_eight_d(
     record_id: int, scope: Scope = Depends(current_scope), session: Session = Depends(get_session)
 ):
     """客訴的 8D 還原成 Excel 的值（修改紀錄保留）。"""
-    return _revert("complaints", record_id, scope, session)
+    with write_scope(session, scope):
+        return _revert("complaints", record_id, scope, session)
