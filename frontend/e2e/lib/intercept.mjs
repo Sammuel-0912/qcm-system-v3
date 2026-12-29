@@ -62,5 +62,6 @@ export async function shots(page, check, name, focus) {
   }
   check(`375 寬錯誤畫面 ${name}：沒有橫向捲動`, await page.eval(OVERFLOW_OK))
   await page.setViewport(1440, 900)
+  await sleep(500) // 等版面從手機寬度排回桌面，否則接下來的點擊會按到旁邊
 }
 

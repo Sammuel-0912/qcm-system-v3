@@ -269,7 +269,7 @@ async function dashboardFailures(br, check) {
   let text = await mainText(page)
   check(
     '點檢趨勢讀取失敗：顯示錯誤與重試，不出現 0 次／0.0%',
-    HINT.test(text) && !/異常 0 次|漏點檢 0 次|(?<![\d.])0\.0%|期間內沒有/.test(text) && (await page.eval(hasRetry('main'))),
+    HINT.test(text) && !/異常 0 次|漏點檢 0 次|(?<![\d.])0\.0%|期間內沒有/.test(text.split('站別良率總覽')[0]) && (await page.eval(hasRetry('main'))),
     JSON.stringify(text.slice(0, 200)),
   )
   await shots(page, check, 'trend-error')

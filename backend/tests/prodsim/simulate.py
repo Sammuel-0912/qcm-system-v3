@@ -34,6 +34,7 @@ PNG = (
     b"\x00\x00\x00\x00IEND\xaeB`\x82"
 )
 NOW = dt.datetime.now(dt.timezone.utc)
+RUN = NOW.strftime("%m%d%H%M%S")  # 序號帶上執行時間，同一個環境可以重跑
 TESTED = (NOW - dt.timedelta(hours=3)).isoformat()
 
 
@@ -180,7 +181,7 @@ def main() -> int:
                     if any(f"{q}站" in r.text or f"{q}SN" in r.text or f"{q}NEW" in r.text for q in PLANTS if q != plant):
                         sim.fail(f"GET {path} 看到別廠的資料")
             elif dice < 0.87:
-                serial = f"{plant}NEW{n}-{i}"
+                serial = f"{plant}NEW{RUN}-{n}-{i}"
                 r = sim.call(c, "POST", "/api/v1/repairs", json=repair_form(serial, rnd.randrange(120)))
                 if r is not None and r.status_code == 201:
                     with sim.lock:
@@ -212,15 +213,15 @@ def main() -> int:
     active = [d for d in su.get("/api/v1/datasets").json() if d["key"] == dataset_of(p)]
     sim.check(len(active) == 1, f"同一條線只有一個生效批次（實際 {len(active)}）")
 
-    rs = list(pool.map(lambda n: sim.call(c, "POST", "/api/v1/repairs", json=repair_form("DOUBLE-1", 5)), range(5)))
+    rs = list(pool.map(lambda n: sim.call(c, "POST", "/api/v1/repairs", json=repair_form(f"DOUBLE-{RUN}", 5)), range(5)))
     print("  連按 5 次儲存同一筆維修：", [r and r.status_code for r in rs])
-    n = system_serials(sim, c)["DOUBLE-1"]
+    n = system_serials(sim, c)[f"DOUBLE-{RUN}"]
     sim.check(n == 1, f"連按儲存只留一筆（實際 {n}）")
 
-    rs = list(pool.map(lambda n: sim.call(c, "POST", "/api/v1/repairs", json=repair_form(f"SAME-{n}", 7)), range(8)))
+    rs = list(pool.map(lambda n: sim.call(c, "POST", "/api/v1/repairs", json=repair_form(f"SAME-{RUN}-{n}", 7)), range(8)))
     print("  8 人同時新增同一個 KPOV 的維修：", [r and r.status_code for r in rs])
     have = system_serials(sim, c)
-    got = [have[f"SAME-{n}"] for n in range(8)]
+    got = [have[f"SAME-{RUN}-{n}"] for n in range(8)]
     sim.check(got == [1] * 8, f"8 筆都在（實際 {got}）")
 
     body = {"username": "race-user", "displayName": "x", "password": PASSWORD, "role": "user", "plant": p}
@@ -233,7 +234,7 @@ def main() -> int:
     ok: list[str] = []
 
     def during(n):
-        serial = f"DURING-{n}"
+        serial = f"DURING-{RUN}-{n}"
         time.sleep(n * 0.15)
         r = sim.call(c, "POST", "/api/v1/repairs", json=repair_form(serial, n))
         if r is not None and r.status_code == 201:

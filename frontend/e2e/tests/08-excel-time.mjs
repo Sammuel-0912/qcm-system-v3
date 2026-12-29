@@ -6,10 +6,17 @@ import { sleep } from '../lib/cdp.mjs'
 
 export async function run({ br, check }) {
   const { page, contextId, cookie } = await session(br, acct('WJ7', 'u0'), 'excel-time')
-  const list = await apiGet(cookie, '/api/v1/repairs?pageSize=50&page=1', 'WJ7-SIM-L1')
+  // 跳過系統新增的紀錄（重跑時會排在前面），只看 Excel 匯入的
+  let list
+  const rows = []
+  for (let p = 1; rows.length < 50; p++) {
+    list = await apiGet(cookie, `/api/v1/repairs?pageSize=50&page=${p}`, 'WJ7-SIM-L1')
+    rows.push(...(list.body.items ?? []).filter((r) => r.origin !== 'system'))
+    if (list.status !== 200 || p * 50 >= list.body.total) break
+  }
   // 找一筆有出現在時間軸上的維修
   let found = null
-  for (const r of list.body.items ?? []) {
+  for (const r of rows) {
     if (!r.kpovNo || !r.equipmentCode) continue
     const h = await apiGet(
       cookie,
@@ -34,7 +41,13 @@ export async function run({ br, check }) {
     check('時間：用那一天篩選找得到', api.body.items?.some((r) => r.id === found.id), `${api.status} ${day}`)
     await visit(page, '/process')
     const row = `[...document.querySelectorAll('main tbody tr')].find(t=>t.innerText.includes(${q(found.serialNo)}))`
-    await page.waitFor(row, 8000)
+    const next = `[...document.querySelectorAll('button')].find(b=>b.innerText.trim()==='下一頁')`
+    await page.waitFor(`!!document.querySelector('main tbody tr')`, 8000)
+    // 系統新增的紀錄可能占滿前幾頁，往後翻到這一筆
+    for (let i = 0; i < 60 && !(await page.waitFor(`!!${row}`, 1500)); i++) {
+      if (!(await page.eval(`!!${next} && !${next}.disabled`))) break
+      await page.click(next)
+    }
     const listText = await page.eval(`(${row})?.innerText ?? ''`)
     check('時間：清單顯示同一天 20:00', listText.includes(`${day} 20:00`), listText)
     await page.click(`(${row}).querySelector('td')`)

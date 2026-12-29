@@ -203,10 +203,20 @@ export class Page {
 
   /** 以滑鼠實際點擊（會觸發 React 的事件），expr 需回傳元素。 */
   async click(expr) {
-    const box = await this.eval(
-      `(()=>{const e=(${expr});if(!e)return null;e.scrollIntoView({block:'center',inline:'center'});` +
-        `const r=e.getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`,
-    )
+    const locate = () =>
+      this.eval(
+        `(()=>{const e=(${expr});if(!e)return null;e.scrollIntoView({block:'center',inline:'center'});` +
+          `const r=e.getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`,
+      )
+    // 版面還在移動時會按到旁邊：位置連續兩次相同才按，最多等 2 秒
+    let box = await locate()
+    for (let i = 0; box && i < 20; i++) {
+      await sleep(100)
+      const again = await locate()
+      const still = again && again[0] === box[0] && again[1] === box[1]
+      box = again
+      if (still) break
+    }
     if (!box) return false
     await this.c('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box[0], y: box[1] })
     for (const type of ['mousePressed', 'mouseReleased']) {
