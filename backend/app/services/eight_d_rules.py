@@ -1,9 +1,9 @@
 """8D 的判定公式（v2.57，spec §62）：照「客訴事件品質風險分析改善表」01020-0022-02-B，
-只用在系統新增的維修紀錄。
+用在所有維修紀錄（v2.64 起含 Excel 匯入的）；客訴仍手填。
 
 x 管控等級 → 管理解判定 → 對策項目有效性判定，以及改善判定。
 前端 EightDForm.tsx 有同一份，改一邊要改兩邊。
-算式需要的格子沒填齊時回 None（Excel 會是 #N/A）。品質管控力（Level）在 services/level.py。
+算不出來時回 None；Level 0～2 的判定與 x 無關，不必等 x 填齊。品質管控力（Level）在 services/level.py。
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ def _known_x(value: Any) -> str | None:
 
 def mgmt_verdict(level: int | None, x: Any) -> str | None:
     grade = _known_x(x)
-    if level is None or grade is None:
+    if level is None or (level == 3 and grade is None):
         return None
     return "選填" if level == 3 and grade in MGMT_OPTIONAL_X else "必填"
 
@@ -78,16 +78,19 @@ def effectiveness(mgmt: Any, measure: Any, tech: list[Any]) -> str | None:
 
 def improve_verdict(level: int | None, x: Any) -> str | None:
     grade = _known_x(x)
-    if level is None or grade is None:
+    if level is None or (level == 3 and grade is None):
         return None
     return "NG" if level == 3 and grade in IMPROVE_NG_X else "OK"
 
 
 def derive(values: dict[str, Any], changed: set[str]) -> None:
-    """依 changed（這次有改的填寫欄位）重算受影響的判定，直接寫回 values；Level 要先算好。"""
+    """重算全部判定，直接寫回 values；Level 要先算好。
+
+    算不出來時，相關欄位沒改（不在 changed）就保留原值，有改就清空；
+    Excel 的公式錯誤（#NAME? 等）不保留。
+    """
     for field, inputs in DERIVED.items():
-        if not changed.intersection(inputs):
-            continue
+        original = values.get(field)
         if field.startswith("kpiv_level_"):
             values[field] = x_level(*(values.get(f) for f in inputs))
         elif field == "mgmt_verdict":
@@ -104,3 +107,6 @@ def derive(values: dict[str, Any], changed: set[str]) -> None:
             values[field] = improve_verdict(
                 values.get("level_after"), values.get("kpiv_level_after")
             )
+        keep = not changed.intersection(inputs) and not _text(original).startswith("#")
+        if values[field] is None and keep:
+            values[field] = original

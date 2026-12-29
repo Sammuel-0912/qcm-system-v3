@@ -307,7 +307,7 @@ export default function QualityPage() {
               </div>
               <div className="grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr] gap-5">
                 <div className="grid grid-cols-2 gap-5">
-                  <NumberCard className="bg-[#0076C8]" title="製程件數" value={data.bubbles.length} />
+                  <NumberCard className="bg-[#0076C8]" title="製程件數" value={data.repairsTotal} />
                   <NumberCard className="bg-[#0A4F86]" title="客訴筆數" value={data.complaints} />
                 </div>
                 <div className="rounded-lg border border-slate-200 bg-white p-4">

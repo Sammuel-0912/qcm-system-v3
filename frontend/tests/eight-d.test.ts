@@ -62,9 +62,13 @@ test('Level：偵測度 5／6 是分界，缺值不給 Level', () => {
   assert.equal(computeLevel('3', ''), null)
 })
 
-test('編輯舊紀錄：相關欄位沒改就沿用原值', () => {
-  const initial = { ...toForm(null), verdict: '舊判定', effectiveness: 'OK' }
-  const out = deriveVerdicts(initial, { before: 3, after: 3 }, initial)
-  assert.equal(out.verdict, '舊判定')
-  assert.equal(out.effectiveness, 'OK')
+test('編輯舊紀錄：算得出來就自動判定，算不出來且相關欄位沒改才保留原值', () => {
+  const initial = { ...toForm(null), verdict: '舊判定', effectiveness: 'OK', mgmt_measure: '流程優化' }
+  const kept = deriveVerdicts(initial, { before: 3, after: 3 }, initial)
+  assert.deepEqual([kept.verdict, kept.effectiveness], ['舊判定', 'OK'])
+  // Excel 沒填監控方式：Level 0～2 一樣判得出來
+  const judged = deriveVerdicts(initial, { before: 2, after: 0 }, initial)
+  assert.deepEqual([judged.mgmt_verdict, judged.effectiveness, judged.verdict], ['必填', 'OK', 'OK'])
+  const broken = { ...initial, verdict: '#NAME?' }
+  assert.equal(deriveVerdicts(broken, { before: 3, after: 3 }, broken).verdict, '')
 })

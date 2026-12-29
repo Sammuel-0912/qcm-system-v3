@@ -73,15 +73,18 @@ export function EightDEditScreen({
       .catch((err) => setMethodsError(`偵測方式選項載入失敗：${err instanceof Error ? err.message : '請重試'}`))
   }, [methodsRetry])
 
-  // 分數沒動就顯示原本的 Level（Excel 填的可能和算出來的不同）
+  const auto = kind === 'repair'
+  // 分數沒動就顯示原本的 Level（Excel 填的可能和算出來的不同）；維修的 Excel 沒有 Level 時補算
   const level = (s: 'before' | 'after') => {
     const small = `small_y_score_${s}`
     const big = `big_y_score_${s}`
-    if (form[small] === initial[small] && form[big] === initial[big]) return data?.[s].level ?? null
-    return computeLevel(form[small], form[big])
+    const computed = computeLevel(form[small], form[big])
+    if (form[small] === initial[small] && form[big] === initial[big]) return data?.[s].level ?? (auto ? computed : null)
+    return computed
   }
-  const auto = kind === 'repair' && system
   const verdicts: Form = !auto ? {} : deriveVerdicts(form, { before: level('before'), after: level('after') }, initial)
+  // 自動判定和存檔的不同（例：Excel 沒填）也可以直接儲存
+  const judged = Object.keys(verdicts).some((k) => verdicts[k] !== initial[k])
 
   const cell: EightDCell = {
     value: (name) => verdicts[name] ?? form[name] ?? '',
@@ -189,7 +192,7 @@ export function EightDEditScreen({
       subtitle={system ? '改過的欄位會標黃' : '改過的欄位會標黃；存檔後重新匯入 Excel 不會蓋掉，也可以還原成 Excel 的值'}
       dirty={dirty}
       saving={saving}
-      canSave={dirty}
+      canSave={dirty || judged}
       message={message}
       onClose={() => onClose(photoChanged)}
       onSave={() => void save()}

@@ -138,13 +138,15 @@ export const TECH_FIELDS = [
 const inputsOf = (s: 'before' | 'after') => ['small_y_score', 'big_y_score', 'kpiv_foolproof', 'kpiv_monitor'].map((n) => `${n}_${s}`)
 
 /**
- * 系統新增的維修自動判定的欄位（v2.57，同後端 services/eight_d_rules.py，改一邊要改兩邊）。
- * 編輯已存在的紀錄時傳 initial：相關欄位沒改就沿用原值。需要的格子沒填齊時是空字串。
+ * 維修自動判定的欄位（v2.57；v2.64 起含 Excel 匯入的。同後端 services/eight_d_rules.py，改一邊要改兩邊）。
+ * 算不出來時是空字串；編輯時傳 initial，相關欄位沒改就保留原值（Excel 的公式錯誤 #NAME? 等不保留）。
  */
 export function deriveVerdicts(form: Form, levels: { before: number | null; after: number | null }, initial?: Form): Form {
   const out: Form = {}
   const put = (name: string, inputs: string[], compute: () => string) => {
-    out[name] = initial && inputs.every((f) => (form[f] ?? '') === (initial[f] ?? '')) ? (initial[name] ?? '') : compute()
+    const original = initial?.[name] ?? ''
+    const keep = initial && !original.startsWith('#') && inputs.every((f) => (form[f] ?? '') === (initial[f] ?? ''))
+    out[name] = compute() || (keep ? original : '')
   }
   const text = (name: string) => (form[name] ?? '').trim()
   for (const s of ['before', 'after'] as const) {
@@ -156,7 +158,7 @@ export function deriveVerdicts(form: Form, levels: { before: number | null; afte
     return /^[A-F]$/.test(x) ? x : ''
   }
   put('mgmt_verdict', inputsOf('before'), () =>
-    levels.before === null || !grade('before') ? '' : levels.before === 3 && 'EF'.includes(grade('before')) ? '選填' : '必填',
+    levels.before === null || (levels.before === 3 && !grade('before')) ? '' : levels.before === 3 && 'EF'.includes(grade('before')) ? '選填' : '必填',
   )
   put('effectiveness', [...inputsOf('before'), 'mgmt_measure', ...TECH_FIELDS], () => {
     if (out.mgmt_verdict === '選填') return TECH_FIELDS.some(text) ? 'OK' : 'NG'
@@ -164,7 +166,7 @@ export function deriveVerdicts(form: Form, levels: { before: number | null; afte
     return ''
   })
   put('verdict', inputsOf('after'), () =>
-    levels.after === null || !grade('after') ? '' : levels.after === 3 && 'CEF'.includes(grade('after')) ? 'NG' : 'OK',
+    levels.after === null || (levels.after === 3 && !grade('after')) ? '' : levels.after === 3 && 'CEF'.includes(grade('after')) ? 'NG' : 'OK',
   )
   return out
 }

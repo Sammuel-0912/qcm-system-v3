@@ -240,7 +240,7 @@ def test_focus_items_include_any_worsening(monkeypatch):
 def _merge(parts):
     return {
         "levels": [sum(p["levels"][i] for p in parts) for i in range(4)],
-        **{k: sum(p[k] for p in parts) for k in ("unrated", "repairs", "complaints")},
+        **{k: sum(p[k] for p in parts) for k in ("unrated", "repairs", "repairsTotal", "complaints")},
         "bubbles": sorted(b["key"] for p in parts for b in p["bubbles"]),
         "checks": {k: sum(p["checks"][k] for p in parts)
                    for k in ("inspected", "warn", "due", "missed")},
@@ -286,6 +286,12 @@ def test_overview_rollup_matches_each_line(app_ctx, pm1_template_everywhere):
     scores = [b["score"] for b in cne["bubbles"]]
     assert scores == sorted(scores, reverse=True)
     assert pm1["repairs"] > 0
+    # 製程件數＝製程風險管理未篩選的總數，不隨期間改變
+    for path, d in (("WJ1/DCS/PM1", "WJ1-DCS-PM1"), ("WJ1/DCS/PM2", "WJ1-DCS-PM2")):
+        listed = su.get("/api/v1/repairs", headers={"X-QCM-Dataset": d}).json()["total"]
+        assert listed > 0
+        for window in ("day", "year"):
+            assert _get(su, path, window)["repairsTotal"] == listed
     # 沒有點檢資料時不除以 0
     assert pm1["checks"] == {"inspected": 0, "warn": 0, "warnRate": None, "due": 0, "missed": 0,
                              "missedRate": None, "items": []}

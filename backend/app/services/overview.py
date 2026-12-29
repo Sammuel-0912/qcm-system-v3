@@ -3,6 +3,7 @@
 資料來源是各資料集（一條線）的生效批次，每一層都是底下各線的加總，不另外存：
 
 - levels：各 KPOV×設備 的現況 Level（lifecycle.build_states，與象限圖同一套）。
+- repairsTotal：全部維修筆數，不隨期間改變，與製程風險管理未篩選的總數相同（v2.63，畫面的「製程件數」）。
 - repairs／complaints：期間內的維修（測試時間）與客訴（客訴日期）筆數，含未填設備ID 的。
 - bubbles：惡化中（現況比基準嚴重）與現況 Level 3 的 KPOV（v2.44），
   附風險優先分數（risk.score_item）與期間內件數。
@@ -74,7 +75,7 @@ def summary(session: Session, batches: list[ImportBatch], parts: list[str], wind
     bounds = window_bounds(window)
     weights, _ = risk.get_weights(session)
     levels, unrated = [0, 0, 0, 0], 0
-    repairs = complaints = 0
+    repairs = repairs_total = complaints = 0
     bubbles: list[dict] = []
     totals: Counter[str] = Counter()
     warned: Counter[str] = Counter()
@@ -87,18 +88,19 @@ def summary(session: Session, batches: list[ImportBatch], parts: list[str], wind
             else:
                 levels[level] += 1
 
-        def by_target(model, date_column, batch_id=batch.id) -> tuple[int, Counter]:
+        def by_target(model, date_column, batch_id=batch.id) -> tuple[int, int, Counter]:
             rows = session.execute(
                 select(model.kpov_no, model.equipment_code, date_column).where(
                     model.batch_id == batch_id
                 )
-            )
+            ).all()
             hits = [(k, e) for k, e, at in rows if in_bounds(at, bounds)]
-            return len(hits), Counter(hits)
+            return len(rows), len(hits), Counter(hits)
 
-        n, repair_hits = by_target(FactRepair, FactRepair.tested_at)
+        total, n, repair_hits = by_target(FactRepair, FactRepair.tested_at)
+        repairs_total += total
         repairs += n
-        n, complaint_hits = by_target(FactComplaint, FactComplaint.complained_at)
+        _, n, complaint_hits = by_target(FactComplaint, FactComplaint.complained_at)
         complaints += n
 
         for item in risk.collect_items(
@@ -146,6 +148,7 @@ def summary(session: Session, batches: list[ImportBatch], parts: list[str], wind
         "levels": levels,
         "unrated": unrated,
         "repairs": repairs,
+        "repairsTotal": repairs_total,
         "complaints": complaints,
         "bubbles": bubbles,
         "checks": {

@@ -13,6 +13,7 @@ import openpyxl
 import pytest
 
 from app.services import eight_d_edit as E
+from app.services.eight_d_rules import DERIVED
 from tests.test_rbac import ADMIN, ROOT, XLSX, app_ctx  # noqa: F401  (app_ctx 為 fixture)
 from tests.test_repair_delete import _without_row
 
@@ -81,9 +82,14 @@ def test_risk_fields_survive_reimport(app_ctx, kind):
     )
     out = su.get(f"/api/v1/{kind}/{again['id']}", headers=H).json()
     assert {k: str(v) for k, v in _form(out).items() if k in RISK} == RISK
-    assert set(out["eightDEdit"]["edited"]) == set(RISK)
+    # 維修存檔時會一併補上自動判定（v2.64）；客訴不會
+    extra = set(out["eightDEdit"]["edited"]) - set(RISK)
+    assert set(RISK) <= set(out["eightDEdit"]["edited"])
+    assert extra <= (set(DERIVED) if kind == "repairs" else set())
     if detail["eightD"]:
-        assert out["eightD"]["measures"] == detail["eightD"]["measures"]
+        judged = ("mgmtVerdict", "effectiveness") if kind == "repairs" else ()
+        now, old = ({k: v for k, v in x["eightD"]["measures"].items() if k not in judged} for x in (out, detail))
+        assert now == old
 
 
 def _post(su, raw: bytes, name: str = f"{PM1}-數據庫-1213.xlsx"):
@@ -203,7 +209,12 @@ def test_repair_eight_d_edit_survives_reimport(app_ctx):
     assert target["eightDEdit"] == {"edited": [], "editedBy": None, "editedAt": None, "log": [], "system": False}
 
     form = _form(target)
-    # 原樣送出：沒有變動
+    # 原樣送出：第一次只補自動判定（v2.64），之後沒有變動
+    su.put(f"/api/v1/repairs/{target['id']}/eight-d", json=form, headers=H)
+    judged = su.get(f"/api/v1/repairs/{target['id']}", headers=H).json()
+    assert set(judged["eightDEdit"]["edited"]) <= set(DERIVED)
+    first = len(judged["eightDEdit"]["log"])
+    form = _form(judged)
     res = su.put(f"/api/v1/repairs/{target['id']}/eight-d", json=form, headers=H)
     assert res.status_code == 200 and res.json()["changed"] is False
     # 不合格
@@ -219,7 +230,7 @@ def test_repair_eight_d_edit_survives_reimport(app_ctx):
     assert (d["eightD"]["measures"]["doneAt"] is None) if was_done else d["eightD"]["measures"]["doneAt"].startswith("2026-12-31")
     edit = d["eightDEdit"]
     assert {"countermeasure", "small_y_score_after", "big_y_score_after", "done_text", "level_after"} <= set(edit["edited"])
-    assert edit["editedBy"] and len(edit["log"]) == 1 and edit["log"][0]["action"] == "save"
+    assert edit["editedBy"] and len(edit["log"]) == first + 1 and edit["log"][0]["action"] == "save"
     # 完成率跟著變；等級事件、總覽不變
     assert su.get("/api/v1/repairs", headers=H).json()["rate"]["done"] == rate0["done"] + (-1 if was_done else 1)
     assert _levels(su) == levels
@@ -245,7 +256,7 @@ def test_repair_eight_d_edit_survives_reimport(app_ctx):
     assert d["eightD"]["measures"]["content"] == "Excel 新寫的對策"
     # openpyxl 另存會丟掉公式的快取值，所以這裡不比 Level 原值，只確認不再是系統算的 8／8 → 3
     assert d["eightD"]["after"]["level"] != 3 or target["eightD"]["after"]["level"] == 3
-    assert d["eightDEdit"]["edited"] == [] and [x["action"] for x in d["eightDEdit"]["log"]] == ["revert", "save"]
+    assert d["eightDEdit"]["edited"] == [] and [x["action"] for x in d["eightDEdit"]["log"]] == ["revert", "save"] + ["save"] * first
     assert su.delete(f"/api/v1/repairs/{again['id']}/eight-d/edit", headers=H).status_code == 409
     assert su.get("/api/v1/repairs", headers=H).json()["rate"]["done"] == rate0["done"]
 

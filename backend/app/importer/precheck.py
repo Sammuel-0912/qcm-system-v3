@@ -625,7 +625,7 @@ def _check_repairs(sheet, kpov: _Kpov, issues: _Issues, now: dt.datetime) -> dic
             name,
             "測試時間空白或格式讀不到",
             where=_rows_text(no_time + [r for r, _ in bad_time]),
-            detail="測試時間是製程件數與等級惡化的發生時間，空白的列不會算進總覽的製程件數",
+            detail="測試時間是維修與等級惡化的發生時間，空白的列不會算進站別風險地圖的維修件數",
             fix=f"「測試時間」（{_col(idx, 'tested_at')} 欄）填日期時間，例：2026/11/20 14:36",
             features=("process_chart", "history"),
             items=[f"第 {r} 列：「{v}」" for r, v in bad_time],
@@ -662,7 +662,7 @@ def _check_repairs(sheet, kpov: _Kpov, issues: _Issues, now: dt.datetime) -> dic
                 name,
                 f"近 {RECENT_REPAIR_DAYS} 天沒有維修紀錄",
                 detail=(
-                    f"這份檔案最新的維修是 {site_date(latest)}，總覽切到「月」時製程件數會是 0；"
+                    f"這份檔案最新的維修是 {site_date(latest)}，總覽切到「月」時站別風險地圖的維修件數會是 0；"
                     "本週優先處理清單也不會因維修加分"
                 ),
                 fix="資料本身沒有錯，不用修改；總覽預設看「年」",

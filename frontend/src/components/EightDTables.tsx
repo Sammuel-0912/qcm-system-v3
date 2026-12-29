@@ -10,7 +10,7 @@ export type EightDCell = {
   error: (name: string) => string | undefined
   set: (values: Record<string, string>) => void
   methods: { name: string; score: number }[]
-  /** 系統新增的維修（v2.57）：x 管控等級與三個判定由公式帶出，不能手填 */
+  /** 維修（v2.57；v2.64 起含 Excel 匯入的）：x 管控等級與三個判定由公式帶出，不能手填 */
   auto?: boolean
 }
 

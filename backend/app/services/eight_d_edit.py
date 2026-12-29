@@ -7,8 +7,8 @@
 - 改善前／改善後品質管控力（Level）不能手填：該側的偵測度有改時以 compute_level 重算。
 - v2.38：系統新增的紀錄（origin = system）沒有 Excel 原值，8D 直接寫在紀錄上、
   不存 eight_d_edit，也不能還原；Level 一律由偵測度算出。修改紀錄照樣留。
-- v2.57：系統新增的維修，x 管控等級、管理解判定、對策有效性判定、改善判定由
-  eight_d_rules 的公式算出，不能手填；Excel 匯入的維修與客訴不受影響。
+- v2.57：維修的 x 管控等級、管理解判定、對策有效性判定、改善判定由 eight_d_rules 的
+  公式算出，不能手填。v2.64 起 Excel 匯入的維修也一樣（儲存時才算）；客訴仍手填。
 """
 
 from __future__ import annotations
@@ -168,9 +168,20 @@ def final_values(source: dict[str, Any], edits: dict[str, Any]) -> dict[str, Any
     return values
 
 
+def _judge(values: dict[str, Any], changed: set[str]) -> None:
+    """維修的自動判定；Excel 沒有 Level 但兩個偵測度都有時，先補算 Level。"""
+    for level_field, (small, big) in LEVEL_SIDES.items():
+        if None not in (values[small], values[big]) and values[level_field] is None:
+            values[level_field] = compute_level(values[small], values[big])
+    derive(values, changed)
+
+
 def apply(kind: str, record, edits: dict[str, Any]) -> None:
     """把 Excel 原值加上系統修改寫回這一列（含由完成時間文字推出的日期）。"""
-    _write(kind, record, final_values(source_values(kind, record), edits))
+    values = final_values(source_values(kind, record), edits)
+    if kind == "repair" and edits:
+        _judge(values, set())  # 重新匯入後 Excel 的欄位可能變了，判定跟著重算
+    _write(kind, record, values)
 
 
 def _get_edit(session: Session, dataset: str, kind: str, key: str) -> EightDEdit | None:
@@ -246,9 +257,15 @@ def save(session: Session, dataset: str, kind: str, record, form: dict, user: st
         return changed
     source = source_values(kind, record)
     values = validate(form, source)
-    edits = {f: v for f, v in values.items() if v != source.get(f)}
     before = current_values(kind, record)
+    if kind == "repair":
+        values = {f: v for f, v in values.items() if f not in DERIVED}
+    edits = {f: v for f, v in values.items() if v != source.get(f)}
     after = final_values(source, edits)
+    if kind == "repair":
+        after.update({f: before[f] for f in DERIVED})
+        _judge(after, {f for f, v in values.items() if v != before.get(f)})
+        edits |= {f: after[f] for f in DERIVED if after[f] != source.get(f)}
     if before == after:
         return False
     key = record_key(kind, record)
@@ -263,7 +280,7 @@ def save(session: Session, dataset: str, kind: str, record, form: dict, user: st
         edit.updated_at = now
     elif edit is not None:
         session.delete(edit)
-    apply(kind, record, edits)
+    _write(kind, record, after)
     _log(session, dataset, kind, key, "save", before, after, user)
     session.commit()
     return True

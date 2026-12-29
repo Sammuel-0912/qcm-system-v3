@@ -716,6 +716,8 @@ export type OverviewResponse = {
   levels: LevelTuple
   unrated: number
   repairs: number
+  /** 全部維修筆數，不隨期間改變；等於製程風險管理的總數 */
+  repairsTotal: number
   complaints: number
   bubbles: OverviewBubble[]
   checks: OverviewChecks
