@@ -1,7 +1,7 @@
 // 各測試共用的小工具：路由清單（直接讀 App.tsx）、登入後的分頁、頁面問題收集、API 對帳。
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { BASE, FRONTEND, login } from './env.mjs'
+import { BASE, EXTRA_WAIT, FRONTEND, login } from './env.mjs'
 import { sleep } from './cdp.mjs'
 
 export const ROOT_READY = `(()=>{const r=document.getElementById('root');return !!r && r.innerText.trim().length>0})()`
@@ -30,7 +30,7 @@ export async function visit(page, route, { width = 1440, height = 900, mobile = 
   page.clearLog()
   await page.nav(BASE + route, 800)
   await page.waitFor(ROOT_READY, 8000)
-  await sleep(500)
+  await sleep(500 + EXTRA_WAIT)
 }
 
 /** 這一頁的問題：未捕捉例外、console.error、5xx。 */

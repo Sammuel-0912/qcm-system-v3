@@ -11,7 +11,9 @@ set -e
 
 DATA_DIR="${QCM_DATA_DIR:-/app/data}"
 DB_PATH="/app/data/qcm.db"  # 與 litestream.yml 的 dbs[].path 一致
-APP_CMD="uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips=*"
+# keep-alive 要比前面的代理久（uvicorn 預設只有 5 秒）：後端先關連線時，代理剛好重用那條連線就會回 500。
+# 3600 秒比容器閒置休眠（30 分鐘）長，不會由後端先關。spec §66 REQ-PRD-10
+APP_CMD="uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --timeout-keep-alive 3600 --proxy-headers --forwarded-allow-ips=*"
 
 as_app() {
   if [ "$(id -u)" = "0" ]; then

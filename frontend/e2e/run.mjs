@@ -43,10 +43,14 @@ let fatal = null
 try {
   console.log('== 準備假資料（WJ1～WJ8 的 Excel，合成資料）')
   E.prepareFiles()
-  console.log('== 建置前端（輸出到暫存目錄，不動 frontend/dist）')
-  E.build()
-  console.log(`== 啟動後端 ${E.BASE}`)
-  backend = await E.startBackend()
+  if (E.REMOTE) {
+    console.log(`== 測試已部署的環境 ${E.BASE}`)
+  } else {
+    console.log('== 建置前端（輸出到暫存目錄，不動 frontend/dist）')
+    E.build()
+    console.log(`== 啟動後端 ${E.BASE}`)
+    backend = await E.startBackend()
+  }
   console.log('== 建帳號、匯入 WJ1～WJ7（WJ8 刻意留空）')
   await E.seed()
   console.log(`== 啟動 Chrome（除錯埠 ${E.CHROME_PORT}）`)

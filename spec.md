@@ -2558,7 +2558,8 @@ Cloudflare：`wrangler secret put`（`cloudflare/src/index.ts` 有設定才傳�
 - **REQ-PRD-07** Excel 的時間視為廠區時間（`QCM_SITE_UTC_OFFSET`）轉成 UTC 儲存，篩選、趨勢與匯出以廠區日期為準。只有日期的值存成當天 00:00 UTC，畫面只顯示日期；真正的 08:00 加 1 微秒區別（`services/site_time.py`）。Excel 的 00:00 分不出是半夜還是只填日期，視為只有日期。
 - **REQ-PRD-08** 同一天只有日期的 PCN／ECN 排在當天維修之前；只有日期的改善不會早於它的維修。
 - **REQ-PRD-09** 舊資料庫不轉換：v2.62 之前匯入的時間仍多 8 小時，要清空後重新匯入。
+- **REQ-PRD-10** 後端的 keep-alive 為 3600 秒（`docker-entrypoint.sh`），要比前面的代理久。uvicorn 預設 5 秒會先關連線，Cloudflare 重用到剛關閉的連線就回 500「Container suddenly disconnected」。
 
-測試：後端 `backend/tests`（`test_concurrency`、`test_plant_isolation`、`test_excel_time`）；多人模擬 `backend/tests/prodsim`；前端 `frontend/tests`（`node --test`）；瀏覽器 `frontend/e2e/run.mjs`。
+測試：後端 `backend/tests`（`test_concurrency`、`test_plant_isolation`、`test_excel_time`）；多人模擬 `backend/tests/prodsim`；前端 `frontend/tests`（`node --test`）；瀏覽器 `frontend/e2e/run.mjs`；兩者都可以對 `qcm-v3` 測試環境執行（見 `frontend/e2e/README.md`）。
 
 已知未修：同時上傳照片可能超過張數上限；連按 AI 助理會重複執行；客訴改善在到期當天 08:00 就顯示逾期。

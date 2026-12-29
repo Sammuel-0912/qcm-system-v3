@@ -17,15 +17,26 @@ export const SHOTS = `${TEMP}/shots`
 export const DATA = `${TEMP}/data`
 export const BACKEND_PORT = 8013
 export const CHROME_PORT = 9333
-export const BASE = `http://127.0.0.1:${BACKEND_PORT}`
+/** 設了 E2E_BASE 就測已部署的測試環境：不建置、不啟動後端，帳密由環境變數帶入（見 README）。 */
+export const REMOTE = !!process.env.E2E_BASE
+export const BASE = (process.env.E2E_BASE || `http://127.0.0.1:${BACKEND_PORT}`).replace(/\/$/, '')
+/** 每頁額外等待的毫秒數；測試環境有網路延遲，畫面資料較慢出現。 */
+export const EXTRA_WAIT = REMOTE ? 1500 : 0
+if (REMOTE) {
+  const h = new URL(BASE).hostname
+  if (h !== '127.0.0.1' && !/^qcm-v3\.[a-z0-9-]+\.workers\.dev$/.test(h)) throw new Error(`只准測本機或 qcm-v3 測試環境，不接受 ${h}`)
+  for (const k of ['E2E_ADMIN_USERNAME', 'E2E_ADMIN_PASSWORD', 'E2E_PASSWORD']) if (!process.env[k]) throw new Error(`缺少環境變數 ${k}`)
+}
 export const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 export const PLANTS = ['WJ1', 'WJ2', 'WJ3', 'WJ4', 'WJ5', 'WJ6', 'WJ7', 'WJ8']
 /** 這些廠匯入假資料；WJ8 刻意不匯入，用來測「沒有資料的廠」。 */
 export const SEEDED_PLANTS = ['WJ1', 'WJ2', 'WJ3', 'WJ4', 'WJ5', 'WJ6', 'WJ7']
 export const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
-export const SUPER = { username: 'e2e-super', password: 'e2e-super-pass-1234' }
-export const PASS = 'e2e-pass-1234' // 測試帳號統一密碼（測試用、只存在本次建立的暫存資料庫）
+export const SUPER = REMOTE
+  ? { username: process.env.E2E_ADMIN_USERNAME, password: process.env.E2E_ADMIN_PASSWORD }
+  : { username: 'e2e-super', password: 'e2e-super-pass-1234' }
+export const PASS = REMOTE ? process.env.E2E_PASSWORD : 'e2e-pass-1234' // 測試帳號統一密碼（測試用、只存在本次建立的暫存資料庫）
 export const acct = (plant, kind) => ({ username: `${plant}-${kind}`, password: PASS })
 export const MANAGER = { username: 'e2e-mgr', password: PASS }
 

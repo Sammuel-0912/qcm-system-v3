@@ -21,6 +21,14 @@ node frontend/e2e/run.mjs
 完整執行約 4 分鐘（依機器負載）。最後會印出 `PASS 名稱`、`FAIL 名稱 - 細節` 與摘要，
 有任何 FAIL 時以非零代碼結束。
 
+## 對測試環境（qcm-v3）執行
+
+設定 `E2E_BASE`（網址）、`E2E_ADMIN_USERNAME`、`E2E_ADMIN_PASSWORD`、`E2E_PASSWORD`（測試帳號共用密碼）後執行同一個指令。
+不建置前端、不啟動後端，每頁多等 1.5 秒。只接受本機或 `qcm-v3.*.workers.dev`，**不可對正式環境執行**（會建帳號、寫入假資料）。
+WJ8 要先沒有資料；跑過一次後 WJ8 已匯入，測試 2 只有第一次有效。
+多人模擬：設定 `QCM_ADMIN_USERNAME`、`QCM_ADMIN_PASSWORD`、`PRODSIM_PASSWORD`、`PRODSIM_REMOTE=1`，
+執行 `python -m tests.prodsim.simulate --url <網址>`。
+
 ## 會做什麼
 
 1. **準備**：在暫存目錄產生 WJ1～WJ8 的假數據庫 Excel（`lib/make_workbooks.py`，沿用 `backend/tests/prodsim/workbook.py`）。

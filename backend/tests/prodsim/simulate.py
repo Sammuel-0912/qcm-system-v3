@@ -13,8 +13,10 @@ import collections
 import datetime as dt
 import os
 import random
+import re
 import statistics
 import sys
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -25,7 +27,7 @@ import httpx
 from .workbook import METHODS, PLANTS, build, dataset_of, equipment_code
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-PASSWORD = "prodsim-user-pass"
+PASSWORD = os.environ.get("PRODSIM_PASSWORD", "prodsim-user-pass")
 PNG = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00"
     b"\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01\r\n-\xb4"
@@ -38,6 +40,7 @@ TESTED = (NOW - dt.timedelta(hours=3)).isoformat()
 class Sim:
     def __init__(self, url: str):
         self.url = url
+        self.remote = os.environ.get("PRODSIM_REMOTE") == "1"
         self.lock = threading.Lock()
         self.failures: collections.Counter = collections.Counter()
         self.times: dict[str, list[float]] = collections.defaultdict(list)
@@ -94,7 +97,12 @@ def repair_form(serial: str, k: int) -> dict:
 
 def get_paths(sim, c) -> list[str]:
     """所有不帶路徑參數的 GET 端點，直接從 OpenAPI 取，新增端點會自動納入。"""
-    spec = c.get("/openapi.json").json()
+    if sim.remote:  # 部署後 /openapi.json 不對外，改讀本機同一版程式的定義
+        os.environ["QCM_DATABASE_URL"] = f"sqlite:///{tempfile.gettempdir()}/prodsim-spec.db"
+        from app.main import app
+        spec = app.openapi()
+    else:
+        spec = c.get("/openapi.json").json()
     return [p for p, ops in spec["paths"].items() if "get" in ops and "{" not in p and p.startswith("/api")]
 
 
@@ -120,22 +128,25 @@ def main() -> int:
     ap.add_argument("--users", type=int, default=6, help="每廠同時在線人數")
     ap.add_argument("--seconds", type=int, default=40)
     a = ap.parse_args()
-    if urlparse(a.url).hostname not in ("127.0.0.1", "localhost"):
-        raise SystemExit("只准對本機的拋棄式環境執行")
+    host = urlparse(a.url).hostname or ""
+    if host not in ("127.0.0.1", "localhost") and not re.fullmatch(r"qcm-v3\.[a-z0-9-]+\.workers\.dev", host):
+        raise SystemExit("只准對本機的拋棄式環境或 qcm-v3 測試環境執行")
     sim = Sim(a.url)
+    # 測試環境只建每廠兩個帳號，多人時共用 u0
+    who = (lambda p, n: f"{p}-u0") if sim.remote else (lambda p, n: f"{p}-u{n}")
     su = sim.client(os.environ["QCM_ADMIN_USERNAME"], os.environ["QCM_ADMIN_PASSWORD"])
     paths = get_paths(sim, su)
     pool = ThreadPoolExecutor(max_workers=8 * a.users + 8)
 
     print(f"\n== 1. 建帳號；還沒有資料時打開每一頁（{len(paths)} 個查詢端點）")
     for p in PLANTS:
-        for name, role in [(f"{p}-admin", "plant_admin"), *[(f"{p}-u{n}", "user") for n in range(a.users)]]:
+        for name, role in [(f"{p}-admin", "plant_admin"), *[(who(p, n), "user") for n in range(1 if sim.remote else a.users)]]:
             r = sim.call(su, "POST", "/api/v1/users", json={
                 "username": name, "displayName": name, "password": PASSWORD, "role": role, "plant": p})
             if r.status_code not in (201, 409):
                 raise SystemExit(r.text)
     admins = {p: sim.client(f"{p}-admin", plant=p) for p in PLANTS}
-    users = [(p, n, sim.client(f"{p}-u{n}", plant=p)) for p in PLANTS for n in range(a.users)]
+    users = [(p, n, sim.client(who(p, n), plant=p)) for p in PLANTS for n in range(a.users)]
     before = sum(sim.failures.values())
     for path in paths:
         sim.call(admins["WJ3"], "GET", path)
@@ -213,9 +224,10 @@ def main() -> int:
     sim.check(got == [1] * 8, f"8 筆都在（實際 {got}）")
 
     body = {"username": "race-user", "displayName": "x", "password": PASSWORD, "role": "user", "plant": p}
-    rs = list(pool.map(lambda n: sim.call(su, "POST", "/api/v1/users", json=body), range(5)))
-    codes = sorted(r.status_code if r is not None else 0 for r in rs)
-    sim.check(codes == [201, 409, 409, 409, 409], f"同時建立同名帳號 {codes}")
+    if not sim.remote:
+        rs = list(pool.map(lambda n: sim.call(su, "POST", "/api/v1/users", json=body), range(5)))
+        codes = sorted(r.status_code if r is not None else 0 for r in rs)
+        sim.check(codes == [201, 409, 409, 409, 409], f"同時建立同名帳號 {codes}")
 
     p, c = "WJ5", admins["WJ5"]
     ok: list[str] = []
