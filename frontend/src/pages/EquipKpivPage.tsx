@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { api, type KpivGradeView } from '../api/client'
+import { NO_DATA, useBlank } from '../blank'
 import { AppShell } from '../components/AppShell'
 import { LEVEL3_TITLE, Level3Tabs } from '../components/Level3Tabs'
 import { EquipLibImport, FilterSelect, Pager } from '../components/EquipLibImport'
@@ -30,6 +31,7 @@ const EMPTY: Filters = { productFactory: '', spu: '', line: '', grade: '' }
 
 /** 設備參數等級設定（v2.36，spec §41；v2.65 與 Level 3 管理同一頁切換）：KPIV 參數管理分級盤查的 1～5 級 */
 export default function EquipKpivPage() {
+  const { blank } = useBlank()
   const [filters, setFilters] = useState<Filters>(EMPTY)
   const [data, setData] = useState<KpivGradeView | null>(null)
   const [error, setError] = useState('')
@@ -230,7 +232,7 @@ export default function EquipKpivPage() {
                     {shown.length === 0 && (
                       <tr>
                         <td colSpan={10} className="px-3 py-8 text-center text-slate-500">
-                          沒有符合條件的參數
+                          {blank ? NO_DATA : '沒有符合條件的參數'}
                         </td>
                       </tr>
                     )}

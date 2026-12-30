@@ -7,6 +7,7 @@ import ProcessPage from './pages/ProcessPage'
 import ArDashboardPage from './pages/ArDashboardPage'
 import PhotoInspectPage from './pages/PhotoInspectPage'
 import { useAuth } from './auth/AuthContext'
+import { isBlank } from './blank'
 import LoginPage from './pages/LoginPage'
 import UsersPage from './pages/UsersPage'
 import ImportHistoryPage from './pages/ImportHistoryPage'
@@ -47,7 +48,8 @@ function Protected({
   if (!ok || (admin && !isAdmin) || (superOnly && !isSuper)) {
     return <Navigate to="/home" replace state={{ denied: reason ?? '沒有這個頁面的權限' }} />
   }
-  return <div key={dataset ?? 'none'}>{children}</div>
+  // DQA 與 MQA 是同一批頁面元件，key 要分開，切換時才不會留著另一邊的內容
+  return <div key={`${isBlank(location.pathname)}:${dataset}`}>{children}</div>
 }
 
 /** 瀏覽器分頁標題依登入者的廠別（v2.25）：目前選的線所屬的廠與產品廠，例「CNE WJ2 DCS 品控力風險智控平台」 */
@@ -81,7 +83,18 @@ export default function App() {
       <Route path="/level3/check-items" element={<Protected><CheckItemsPage /></Protected>} />
       {/* 高風險點檢看板併成一個入口（v2.65），舊網址導過去 */}
       <Route path="/level3/dashboard" element={<Navigate to="/ar/dashboard" replace />} />
-      <Route path="/dqa" element={<Protected><PlannedPage /></Protected>} />
+      {/* DQA：同 MQA 的頁面，空白模式（v2.75，spec §79） */}
+      <Route path="/dqa" element={<Navigate to="/dqa/quality" replace />} />
+      <Route path="/dqa/quality" element={<Protected><QualityPage /></Protected>} />
+      <Route path="/dqa/kpov-dictionary" element={<Protected><KpovDictionaryPage /></Protected>} />
+      <Route path="/dqa/admin/settings" element={<Protected admin><LineSettingsPage /></Protected>} />
+      <Route path="/dqa/process" element={<Protected><ProcessPage /></Protected>} />
+      <Route path="/dqa/ar/dashboard" element={<Protected><ArDashboardPage /></Protected>} />
+      <Route path="/dqa/ar/photo" element={<Protected><PhotoInspectPage /></Protected>} />
+      <Route path="/dqa/level3" element={<Protected><Level3Page /></Protected>} />
+      <Route path="/dqa/equip-levels/params" element={<Protected><EquipKpivPage /></Protected>} />
+      <Route path="/dqa/level3/check-items" element={<Protected><CheckItemsPage /></Protected>} />
+      <Route path="/dqa/stop-list" element={<Protected><StopListPage /></Protected>} />
       <Route path="/vqa" element={<Protected><PlannedPage /></Protected>} />
       <Route path="/agent" element={<Protected><AgentPage /></Protected>} />
       <Route path="/import-check" element={<Protected><ImportCheckPage /></Protected>} />

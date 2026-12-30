@@ -7,6 +7,7 @@ import { CheckKindTag, KpivLevelBadge } from './KpivLevelBadge'
 import { PhotoCheckButton } from './PhotoCheckButton'
 import { LoadError } from './LoadError'
 import { useAuth } from '../auth/AuthContext'
+import { NO_DATA, useBlank } from '../blank'
 import { formatLocalDateTime } from '../utils/datetime'
 
 // 點檢時段隨時間變化，每分鐘重抓
@@ -87,6 +88,7 @@ function Progress({ row }: { row: CheckMonitorRow }) {
 /** Level 3 項目點檢監控（v2.53，spec §58）：目前線別本班每個點檢項目的執行狀況，可直接拍照點檢 */
 export function CheckMonitorTable({ scopeLabel, reloadKey, onChanged }: Props) {
   const { canWrite } = useAuth()
+  const { blank, base } = useBlank()
   const [data, setData] = useState<CheckMonitorResponse | null>(null)
   const [failed, setFailed] = useState(false)
   const [savedModel, setModel] = useCheckModel()
@@ -147,7 +149,7 @@ export function CheckMonitorTable({ scopeLabel, reloadKey, onChanged }: Props) {
       {!data && failed ? (
         <LoadError message="載入失敗" onRetry={() => void load()} />
       ) : rows.length === 0 ? (
-        <p className="py-10 text-center text-slate-500">{data ? '這條線沒有 Level 3 點檢項目' : '載入中…'}</p>
+        <p className="py-10 text-center text-slate-500">{blank ? NO_DATA : data ? '這條線沒有 Level 3 點檢項目' : '載入中…'}</p>
       ) : (
         <div className="max-h-[34rem] overflow-auto" tabIndex={0} role="region" aria-label="點檢項目清單">
           <table className="w-full min-w-[60rem] table-fixed text-left text-base">
@@ -242,7 +244,7 @@ export function CheckMonitorTable({ scopeLabel, reloadKey, onChanged }: Props) {
       </ul>
       <p className={`mt-2 ${muted}`}>
         依點檢頻率切格：每班一次（開線/班）每班 1 格，每 2 小時（巡檢 2h/次）每 2 小時一格，每日一次只在當天第一班 1 格；同一時段點檢多次只算一次。結果來自{' '}
-        <Link to="/ar/photo" className="underline hover:text-slate-900">
+        <Link to={`${base}/ar/photo`} className="underline hover:text-slate-900">
           拍照管理
         </Link>
         ，每分鐘自動更新。

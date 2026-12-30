@@ -1,3 +1,5 @@
+import { BLANK_HINT, isBlank } from '../blank'
+import { blankData, isShared } from './blank'
 import { DATASET_HEADER, apiFetch, withDataset } from './session'
 
 const BASE = '/api/v1'
@@ -1174,6 +1176,8 @@ export type GridSearchResult = {
 
 /** fetch 本身失敗（斷網、伺服器連不上）時換成中文訊息；AbortError 等其他錯誤照原樣丟出 */
 async function request(input: string, init?: RequestInit): Promise<Response> {
+  // 空白模式（DQA）不讀也不寫後端的資料，按鈕漏停用時也擋得住
+  if (isBlank() && !isShared(input.slice(BASE.length))) throw new ApiError(BLANK_HINT)
   try {
     return await apiFetch(input, init)
   } catch (err) {
@@ -1211,6 +1215,8 @@ async function send<T>(method: string, path: string, body: unknown, fallback: st
 }
 
 async function get<T>(path: string, params: Record<string, string | string[] | undefined> = {}): Promise<T> {
+  const blank = isBlank() ? blankData(path, params) : undefined
+  if (blank !== undefined) return blank as T
   const search = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) {
     // 陣列＝多選，以重複的參數送出（?station=A&station=B）

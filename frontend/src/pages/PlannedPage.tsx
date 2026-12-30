@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
 import { moduleOf } from '../modules'
 
-/** 還沒有內容的模塊（DQA、VQA，spec §69） */
+/** 還沒有內容的模塊（VQA，spec §69） */
 export default function PlannedPage() {
   const mod = moduleOf(useLocation().pathname)
   return (

@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 
 import { api, type PhotoInspection, type PhotoInspectionStat } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
+import { NO_DATA, useBlank } from '../blank'
 import { AppShell } from '../components/AppShell'
 import { CheckTrendPanel } from '../components/CheckTrendPanel'
 import { CountImportDialog } from '../components/CountImportDialog'
@@ -129,6 +130,7 @@ export default function ArDashboardPage() {
   // 「重新整理」時一併更新上方的趨勢與分布
   const [reloadKey, setReloadKey] = useState(0)
   const { isSuper } = useAuth()
+  const { blank, base, off } = useBlank()
   const [importing, setImporting] = useState(false)
 
   const [equipmentCode, setEquipmentCode] = useState('')
@@ -179,17 +181,23 @@ export default function ArDashboardPage() {
         <button
           onClick={() => setImporting(true)}
           title="重新部署後補回站別卡片的正常／異常次數與趨勢圖的異常（不會出現在點檢紀錄）"
-          className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 transition hover:border-slate-400 hover:bg-slate-50"
+          {...off}
+          className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 transition hover:border-slate-400 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
         >
           匯入歷史點檢數量
         </button>
       )}
       <Link
-        to="/ar/photo"
+        to={`${base}/ar/photo`}
         className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700"
       >
         拍照管理
       </Link>
+      {blank ? (
+        <button {...off} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 transition hover:border-slate-400 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
+          匯出紀錄（含照片）
+        </button>
+      ) : (
       <a
         href={api.photoInspectionExportUrl({
           equipmentCode: equipmentCode || undefined,
@@ -203,6 +211,7 @@ export default function ArDashboardPage() {
       >
         匯出紀錄（含照片）
       </a>
+      )}
       <button
         onClick={() => {
           setReloadKey((k) => k + 1)
@@ -239,9 +248,9 @@ export default function ArDashboardPage() {
             <p className="text-sm text-slate-500">載入中…</p>
           ) : stats.length === 0 ? (
             <div className="rounded-lg border border-dashed border-slate-200 py-10 text-center">
-              <p className="text-sm text-slate-500">尚無點檢紀錄</p>
-              <p className="mt-1 text-xs text-slate-400">
-                到<Link to="/ar/photo" className="mx-1 underline">拍照管理</Link>上傳照片即可記錄點檢
+              <p className="text-sm text-slate-500">{blank ? NO_DATA : '尚無點檢紀錄'}</p>
+              <p className={blank ? 'hidden' : 'mt-1 text-xs text-slate-400'}>
+                到<Link to={`${base}/ar/photo`} className="mx-1 underline">拍照管理</Link>上傳照片即可記錄點檢
               </p>
             </div>
           ) : (
@@ -334,7 +343,7 @@ export default function ArDashboardPage() {
           {error ? null : loading && rows.length === 0 ? (
             <p className="py-8 text-center text-sm text-slate-500">載入中…</p>
           ) : rows.length === 0 ? (
-            <p className="py-8 text-center text-sm text-slate-500">{filtered ? '沒有符合條件的紀錄' : '尚無點檢紀錄'}</p>
+            <p className="py-8 text-center text-sm text-slate-500">{blank ? NO_DATA : filtered ? '沒有符合條件的紀錄' : '尚無點檢紀錄'}</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[60rem] text-sm">

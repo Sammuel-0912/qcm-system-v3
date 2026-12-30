@@ -12,6 +12,7 @@ import {
   type StationKpovLevels,
 } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
+import { useBlank } from '../blank'
 import { AppShell } from '../components/AppShell'
 import { BroadcastBar } from '../components/BroadcastBar'
 import { CheckMonitorTable } from '../components/CheckMonitorTable'
@@ -51,6 +52,7 @@ const pathOf = (d: DatasetInfo): ScopePath => [d.plant, d.factory, d.line]
  */
 export default function QualityPage() {
   const { user, isAdmin, datasets, dataset, selectDataset, refresh } = useAuth()
+  const { blank, off } = useBlank()
   const [searchParams, setSearchParams] = useSearchParams()
   const [data, setData] = useState<OverviewResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -238,8 +240,9 @@ export default function QualityPage() {
       actions={
         isAdmin && (
           <button
+            {...off}
             onClick={() => setShowImport(true)}
-            className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 transition hover:border-slate-400 hover:bg-slate-50"
+            className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 transition hover:border-slate-400 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             匯入資料
           </button>
@@ -373,7 +376,7 @@ export default function QualityPage() {
         )}
       </main>
 
-      {line && (
+      {line && !blank && (
         <footer className="mx-auto max-w-7xl px-6 pb-8 text-xs text-slate-400">
           資料批次：{line.filename}
           {line.importedAt && ` · 匯入於 ${formatLocalDateTime(line.importedAt)}`}

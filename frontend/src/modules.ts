@@ -1,4 +1,5 @@
 import type { Role } from './api/client'
+import { DQA_BASE } from './blank'
 
 /**
  * 六大模塊（v2.65，spec §69）；模塊頁機制見 spec §44：登入後先到模塊頁選模塊，左側選單只列目前模塊的頁面。
@@ -48,18 +49,35 @@ export const GROUP_ICONS: Record<string, string> = {
   [HIGH_RISK_GROUP]: 'M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01',
 }
 
+const MQA_PAGES: ModulePage[] = [
+  { to: '/quality', label: '總覽', icon: 'M3 3h7v8H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 15h7v6H3z' },
+  { to: '/kpov-dictionary', label: 'KPOV 字典', icon: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z' },
+  { to: '/admin/settings', label: '產線設定', icon: 'M2 21h20M3 21V10l6 4v-4l6 4V3h5v18M8 17.5h.01M12 17.5h.01M16 17.5h.01', adminOnly: true },
+  { to: '/process', label: '製程風險管理', icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5' },
+  { to: '/ar/dashboard', label: '高風險點檢看板', icon: 'M3 3v18h18M7 14l4-4 3 3 6-7', group: HIGH_RISK_GROUP },
+  { to: '/ar/photo', label: '拍照管理', icon: 'M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2zM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0z', group: HIGH_RISK_GROUP, writeOnly: true },
+  { to: '/level3', label: 'Level 3＋設備參數等級設定', icon: 'M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01', group: HIGH_RISK_GROUP, also: ['/equip-levels/params', '/level3/check-items'] },
+  { to: '/stop-list', label: '1pcs停線清單', icon: 'M7.9 2h8.2L22 7.9v8.2L16.1 22H7.9L2 16.1V7.9zM12 7v6M12 16.5h.01', group: HIGH_RISK_GROUP },
+  // v2.65 從選單拿掉，頁面保留（風險權重設定頁有連結）
+  { to: '/risk', label: '本週優先處理清單', icon: 'M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7', hidden: true },
+]
+
+/** DQA 的選單同 MQA，目前是空白畫面（v2.75，spec §79） */
+const DQA_PAGES: ModulePage[] = MQA_PAGES.filter((p) => !p.hidden).map((p) => ({
+  ...p,
+  to: DQA_BASE + p.to,
+  also: p.also?.map((to) => DQA_BASE + to),
+}))
+
 export const MODULES: ModuleDef[] = [
   {
     id: 'dqa',
     code: 'DQA',
     name: '設計品質風險管理',
     hint: 'Design Quality',
-    desc: '設計品質風險管理（規劃中）',
+    desc: '設計品質風險管理（尚無資料）',
     icon: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4zM14 6l4 4',
-    pages: [
-      { to: '/dqa', label: '設計品質風險管理', icon: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 6v6l4 2', hidden: true },
-    ],
-    planned: true,
+    pages: DQA_PAGES,
   },
   {
     id: 'mqa',
@@ -68,18 +86,7 @@ export const MODULES: ModuleDef[] = [
     hint: 'Line Quality Control',
     desc: '各產線 KPOV 品控力等級、製程風險與高風險項目管理',
     icon: 'M12 1.8l5 1.9v4c0 3-2 5-5 6.2-3-1.2-5-3.2-5-6.2v-4zM9.8 7.6l1.6 1.6 2.9-3M4.6 17h14.8a2.4 2.4 0 0 1 0 4.8H4.6a2.4 2.4 0 0 1 0-4.8zM7 19.4h.01M12 19.4h.01M17 19.4h.01',
-    pages: [
-      { to: '/quality', label: '總覽', icon: 'M3 3h7v8H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 15h7v6H3z' },
-      { to: '/kpov-dictionary', label: 'KPOV 字典', icon: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z' },
-      { to: '/admin/settings', label: '產線設定', icon: 'M2 21h20M3 21V10l6 4v-4l6 4V3h5v18M8 17.5h.01M12 17.5h.01M16 17.5h.01', adminOnly: true },
-      { to: '/process', label: '製程風險管理', icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5' },
-      { to: '/ar/dashboard', label: '高風險點檢看板', icon: 'M3 3v18h18M7 14l4-4 3 3 6-7', group: HIGH_RISK_GROUP },
-      { to: '/ar/photo', label: '拍照管理', icon: 'M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2zM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0z', group: HIGH_RISK_GROUP, writeOnly: true },
-      { to: '/level3', label: 'Level 3＋設備參數等級設定', icon: 'M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01', group: HIGH_RISK_GROUP, also: ['/equip-levels/params', '/level3/check-items'] },
-      { to: '/stop-list', label: '1pcs停線清單', icon: 'M7.9 2h8.2L22 7.9v8.2L16.1 22H7.9L2 16.1V7.9zM12 7v6M12 16.5h.01', group: HIGH_RISK_GROUP },
-      // v2.65 從選單拿掉，頁面保留（風險權重設定頁有連結）
-      { to: '/risk', label: '本週優先處理清單', icon: 'M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7', hidden: true },
-    ],
+    pages: MQA_PAGES,
   },
   {
     id: 'vqa',
@@ -135,7 +142,7 @@ export const MODULES: ModuleDef[] = [
 
 /** 角色 × 模塊（spec §44 權限表） */
 const ACCESS: Record<ModuleId, Record<Role, Access>> = {
-  dqa: { super_admin: 'full', manager: 'full', plant_admin: 'full', user: 'full' },
+  dqa: { super_admin: 'full', manager: 'read', plant_admin: 'full', user: 'full' },
   mqa: { super_admin: 'full', manager: 'read', plant_admin: 'full', user: 'full' },
   vqa: { super_admin: 'full', manager: 'full', plant_admin: 'full', user: 'full' },
   sqa: { super_admin: 'full', manager: 'read', plant_admin: 'full', user: 'full' },

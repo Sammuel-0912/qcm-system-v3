@@ -32,6 +32,21 @@ test('六大模塊與 MQA 選單（v2.65）', () => {
   assert.equal(m.moduleOf('/equip-levels/qc'), null)
 })
 
+test('DQA 選單與權限同 MQA，網址都在 /dqa/ 底下（v2.75）', () => {
+  const [dqa, mqa] = m.MODULES
+  for (const role of roles) {
+    const shown = m.pagesFor(mqa, role).filter((p) => !p.hidden)
+    assert.deepEqual(
+      m.pagesFor(dqa, role).map((p) => [p.label, p.to, p.also]),
+      shown.map((p) => [p.label, `/dqa${p.to}`, p.also?.map((to) => `/dqa${to}`)]),
+    )
+    assert.equal(m.accessOf('dqa', role), m.accessOf('mqa', role))
+  }
+  assert.equal(m.moduleOf('/dqa/level3/check-items')?.id, 'dqa')
+  assert.deepEqual(open('/dqa/admin/settings'), ['super_admin', 'plant_admin'])
+  assert.deepEqual(open('/dqa/ar/photo'), ['super_admin', 'plant_admin', 'user'])
+})
+
 test('App.tsx 的每個頁面都歸在某個模塊（否則任何角色都打得開）', () => {
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
   const paths = [...app.matchAll(/path="([^"]+)" element=\{<Protected/g)].map((x) => x[1])

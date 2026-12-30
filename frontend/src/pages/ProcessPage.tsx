@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 
 import { api, type FilteredPaged, type ListFilter, type RepairRow } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
+import { NO_DATA, useBlank } from '../blank'
 import { AppShell } from '../components/AppShell'
 import { EMPTY_FILTER, ListFilterBar, DueBadge } from '../components/DueTracking'
 import { LoadError } from '../components/LoadError'
@@ -38,6 +39,7 @@ export default function ProcessPage() {
   const [creating, setCreating] = useState(false)
   // 管理層只能看（v2.39）：不顯示新增按鈕
   const { canWrite } = useAuth()
+  const { blank, off } = useBlank()
 
   // 錯誤到下一次成功才清掉：失敗後舊條件的資料一直隱藏
   useEffect(() => {
@@ -75,8 +77,9 @@ export default function ProcessPage() {
           )}
           {canWrite && (
             <button
+              {...off}
               onClick={() => setCreating(true)}
-              className="rounded-md bg-[#0086DB] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#0072BB]"
+              className="rounded-md bg-[#0086DB] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#0072BB] disabled:cursor-not-allowed disabled:opacity-50"
             >
               ＋ 新增維修紀錄
             </button>
@@ -165,7 +168,7 @@ export default function ProcessPage() {
               {data && data.items.length === 0 && (
                 <tr>
                   <td colSpan={12} className="py-8 text-center text-slate-400">
-                    沒有符合的維修紀錄
+                    {blank ? NO_DATA : '沒有符合的維修紀錄'}
                   </td>
                 </tr>
               )}

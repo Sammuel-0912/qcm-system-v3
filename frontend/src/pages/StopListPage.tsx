@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 
 import { api, type StopItem, type StopItemIn, type StopList } from '../api/client'
+import { NO_DATA, useBlank } from '../blank'
 import { AppShell } from '../components/AppShell'
 import { LoadError } from '../components/LoadError'
 import { PhotoThumbnail, PhotoViewer } from '../components/Photo'
@@ -20,6 +21,7 @@ const message = (err: unknown, fallback: string) => (err instanceof Error ? err.
 
 /** 1pcs 停線清單：出現 1pcs 不良就要停線的項目，由該廠管理者在頁面上維護 */
 export default function StopListPage() {
+  const { blank, off } = useBlank()
   const [data, setData] = useState<StopList | null>(null)
   const [loadError, setLoadError] = useState('')
   const [retry, setRetry] = useState(0)
@@ -74,13 +76,13 @@ export default function StopListPage() {
               <h2 className="text-base font-semibold text-slate-900">出現 1pcs 不良即停線的項目</h2>
               <span className="text-sm text-slate-600">{data.items.length} 項</span>
               {data.editable && (
-                <button type="button" className={`${primary} ml-auto`} onClick={() => setEditing({ item: null })}>
+                <button type="button" className={`${primary} ml-auto`} {...off} onClick={() => setEditing({ item: null })}>
                   新增項目
                 </button>
               )}
             </div>
             {data.items.length === 0 ? (
-              <p className="py-10 text-center text-sm text-slate-500">這條線還沒有 1pcs 停線項目</p>
+              <p className="py-10 text-center text-sm text-slate-500">{blank ? NO_DATA : '這條線還沒有 1pcs 停線項目'}</p>
             ) : (
               <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label="清單內容">
                 <table className="w-full min-w-[64rem] text-left text-base">
