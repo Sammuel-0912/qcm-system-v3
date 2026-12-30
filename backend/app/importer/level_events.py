@@ -363,14 +363,37 @@ def derive_level_events(
     session.flush()
 
 
+def uses_import_time(session: Session, batch_id: int) -> bool:
+    """這個批次的改善事件是不是用匯入時間代替（修護報表沒有「改善時間」欄的舊檔）。"""
+    return (
+        session.scalar(
+            select(FactLevelEvent.id)
+            .join(FactRepair, FactRepair.id == FactLevelEvent.repair_id)
+            .where(
+                FactLevelEvent.batch_id == batch_id,
+                FactLevelEvent.event_type == "IMPROVE",
+                FactRepair.improvement_effective_at.is_(None),
+            )
+            .limit(1)
+        )
+        is not None
+    )
+
+
 def rederive_batch_events(
-    session: Session, batch: ImportBatch, report, *, drop: FactRepair | None = None
+    session: Session,
+    batch: ImportBatch,
+    report,
+    *,
+    drop: FactRepair | None = None,
+    fallback: bool | None = None,
 ) -> int:
     """刪除維修紀錄（v2.20，spec §26）：移除 drop 後，以批次中剩下的維修與 PCN
     重新推導全部等級事件。
 
     匯入時的 improve_time_fallback（修護報表沒有「改善時間」欄的舊檔）沒有存下來，由既有事件反推：
-    有 IMPROVE 事件的維修卻沒有改善時間，就是當時用了匯入時間代替。回傳重算後的事件數。
+    有 IMPROVE 事件的維修卻沒有改善時間，就是當時用了匯入時間代替。改善時間剛被改掉時
+    反推不出來，由呼叫端在修改前先用 uses_import_time 問好、以 fallback 傳入。回傳重算後的事件數。
     """
     from ..models import DimDetectionMethod
 
@@ -382,13 +405,8 @@ def rederive_batch_events(
             select(FactRepair).where(FactRepair.batch_id == batch.id).order_by(FactRepair.id)
         )
     )
-    by_id = {r.id: r for r in repairs}
-    fallback = any(
-        e.event_type == "IMPROVE"
-        and e.repair_id in by_id
-        and by_id[e.repair_id].improvement_effective_at is None
-        for e in events
-    )
+    if fallback is None:
+        fallback = uses_import_time(session, batch.id)
     for event in events:
         session.delete(event)
     session.flush()  # 事件參照維修，先刪事件再刪維修
@@ -406,3 +424,19 @@ def rederive_batch_events(
         session, batch, repairs, method_scores, report, improve_time_fallback=fallback
     )
     return len(report.level_events)
+
+
+def rederive_and_record(
+    session: Session, batch: ImportBatch, *, drop: FactRepair | None = None, fallback=None
+) -> None:
+    """重算整個批次的等級事件，並更新批次的筆數與等級事件摘要。"""
+    from .excel import ImportReport
+
+    report = ImportReport()
+    total = rederive_batch_events(session, batch, report, drop=drop, fallback=fallback)
+    counts = dict(batch.row_counts or {})
+    counts["levelEvents"] = total
+    batch.row_counts = counts
+    log = dict(batch.error_log or {})
+    log["levelEventSummary"] = report.as_dict()["levelEventSummary"]
+    batch.error_log = log

@@ -6,12 +6,12 @@ import { useAuth } from '../auth/AuthContext'
 import { usePresence } from '../hooks/usePresence'
 import { DatasetSelect, UserMenu } from './SessionControls'
 
-import { GROUP_ICONS, accessOf, moduleOf, pagesFor, type ModulePage } from '../modules'
+import { GROUP_ICONS, accessOf, matchesPage, moduleOf, pagesFor, type ModulePage } from '../modules'
 
-/** 目前在哪一頁：網址對得上的頁面中取最長的（/level3/dashboard 不算 /level3） */
+/** 目前在哪一頁：網址對得上的頁面中取最長的 */
 function activePage(pathname: string, pages: ModulePage[]): ModulePage | undefined {
   return pages
-    .filter((p) => pathname === p.to || pathname.startsWith(p.to + '/'))
+    .filter((p) => matchesPage(p, pathname))
     .sort((a, b) => b.to.length - a.to.length)[0]
 }
 
@@ -105,7 +105,7 @@ function SideNav() {
   const { user } = useAuth()
   const role = user?.role
   const current = moduleOf(pathname)
-  const pages = current ? pagesFor(current, role) : []
+  const pages = current ? pagesFor(current, role).filter((p) => !p.hidden) : []
   const active = activePage(pathname, pages)
   const readOnly = current ? accessOf(current.id, role) === 'read' : false
   return (
@@ -113,13 +113,17 @@ function SideNav() {
       {current && (
         <div>
           <div className="mb-3 border-b-2 border-[#0A4F86] px-1 pb-2">
-            <span className="block text-lg font-bold text-[#062C4D]">{current.name}</span>
+            <span className="block text-lg font-bold text-[#062C4D]">
+              {current.code && `${current.code} `}
+              {current.name}
+            </span>
             <span className="block text-xs font-semibold text-slate-600">
               {current.hint}
               {readOnly && <span className="ml-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-amber-700">只能看</span>}
             </span>
           </div>
           <ul className="space-y-4">
+            {current.planned && <li className="px-1 text-sm text-slate-500">功能規劃中</li>}
             {groupPages(pages).map((items) => (
               <li key={items[0].to}>
                 {items[0].group ? (

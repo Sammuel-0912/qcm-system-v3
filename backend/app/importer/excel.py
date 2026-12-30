@@ -50,9 +50,11 @@ from ..services.frequency import (
     frequency_kind,
 )
 from ..services.auth import DatasetName, parse_dataset_filename
-from ..services.eight_d_edit import excel_source, record_key
+from ..services.eight_d_edit import excel_source, measure_source, record_key
 from ..services.record_create import jsonable
 from ..services import site_time
+from ..services.check_settings import sync_items
+from ..services.site_settings import get_settings, station_code
 from ..services.level import compute_level
 from . import mapping as M
 from .level_events import derive_level_events
@@ -854,6 +856,11 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
     # 6) PCN / ECN 變更紀錄、高風險項點檢
     _import_changes(session, workbook, batch, report, previous, lookup)
     _import_check_items(session, workbook, batch, report, previous, carry, lookup)
+    added, kept = sync_items(session, batch)
+    if kept:
+        report.warnings.append(
+            f"高風險項目點檢以系統設定為準：沿用 {kept} 項，Excel 補進 {added} 項新項目"
+        )
     _import_kpiv_params(session, workbook, batch, report, previous, carry, lookup)
     _import_complaints(session, workbook, batch, report, previous, carry)
 
@@ -938,6 +945,8 @@ def _import_all(session: Session, workbook, batch: ImportBatch, report: ImportRe
                 # v2.37：8D 以 Excel 原值比對與沿用，系統修改匯入後再套回（避免被算成「內容有變」）
                 for field in M.EIGHT_D_FIELDS:
                     values[M.REPAIR_EIGHT_D_PREFIX + field] = old.eight_d_source.get(field)
+                for field, value in measure_source(old).items():
+                    values[field] = _comparable(value)  # v2.66：短期、長期對策也一樣
                 planned, _ = _complaint_dates(values[M.REPAIR_EIGHT_D_PREFIX + "planned_text"])
                 done, all_done = _complaint_dates(values[M.REPAIR_EIGHT_D_PREFIX + "done_text"])
                 values[M.REPAIR_EIGHT_D_PREFIX + "planned_at"] = planned
@@ -1164,6 +1173,7 @@ def _import_check_items(
         return
     idx, rows, _ = _read_table(sheet, M.CHECK_ITEM_COLUMNS, M.CHECK_ITEM_REQUIRED, "check_item")
     count = 0
+    settings = get_settings(session, batch.dataset)
     unreadable: dict[
         str, list[int]
     ] = {}  # 讀不懂的頻率文字 -> Excel 列號（v2.25：不再默默當 2 小時）
@@ -1177,7 +1187,7 @@ def _import_check_items(
         if not data.get("equipment_code"):
             data["equipment_code"] = lookup.resolve(
                 data.get("station"), op=data.get("attribute1") == "OP"
-            )
+            ) or station_code(settings, data.get("station"))
             if not data["equipment_code"]:
                 report.unmatched_keys.append(
                     {

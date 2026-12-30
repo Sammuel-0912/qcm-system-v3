@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type Level3Item, type Level3List, type Level3Photo } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { AppShell } from '../components/AppShell'
+import { LEVEL3_TITLE, Level3Tabs } from '../components/Level3Tabs'
 import { LoadError } from '../components/LoadError'
 import { KpivDeviceTag, KpivParamList } from '../components/KpivParamLevel'
 import { LevelChange } from '../components/LevelChip'
@@ -194,7 +195,7 @@ export default function Level3Page() {
 
   return (
     <AppShell
-      title="Level 3 管理"
+      title={LEVEL3_TITLE}
       actions={
         items.length > 0 ? (
           <a
@@ -207,6 +208,7 @@ export default function Level3Page() {
       }
     >
       <main className="mx-auto max-w-7xl space-y-4 px-4 py-6 sm:px-6">
+        <Level3Tabs />
         {messages.map(([key, text]) =>
           key === '' ? (
             <LoadError key={key} message={text} onRetry={() => load()} />

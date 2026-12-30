@@ -140,7 +140,6 @@ function equipBody(kind, url) {
 async function equipPages(open, check) {
   for (const [kind, route, param, count] of [
     ['kpiv', '/equip-levels/params', 'productFactory', /7 台|項參數/],
-    ['qc', '/equip-levels/qc', 'line', /7 台|不一致排最前面/],
   ]) {
     const { page, state, done } = await open(SUPER, `equip-${kind}`)
     const PATTERN = new RegExp(`/equip-levels/${kind}`)

@@ -14,6 +14,7 @@ import datetime as dt
 import sqlite3
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import create_engine, select, text
@@ -223,7 +224,7 @@ def test_focus_items_include_any_worsening(monkeypatch):
 
     pairs = [(0, 1), (1, 2), (2, 2), (3, 2), (3, 3), (0, 3), (1, 1), (None, None)]
     monkeypatch.setattr(risk, "build_states", lambda *a, **k: [state(*p) for p in pairs])
-    monkeypatch.setattr(risk, "check_items", lambda *a: [])
+    monkeypatch.setattr(risk, "check_items", lambda *a, **k: [])
     monkeypatch.setattr(risk, "get_settings", lambda *a: None)
     monkeypatch.setattr(risk, "item_check_counts", lambda *a, **k: {})
     monkeypatch.setattr(risk, "item_key_of", lambda k: k.kpov_no)
@@ -240,7 +241,7 @@ def test_focus_items_include_any_worsening(monkeypatch):
 def _merge(parts):
     return {
         "levels": [sum(p["levels"][i] for p in parts) for i in range(4)],
-        **{k: sum(p[k] for p in parts) for k in ("unrated", "repairs", "repairsTotal", "complaints")},
+        **{k: sum(p[k] for p in parts) for k in ("unrated", "repairs", "openRepairs", "complaints", "openComplaints")},
         "bubbles": sorted(b["key"] for p in parts for b in p["bubbles"]),
         "checks": {k: sum(p["checks"][k] for p in parts)
                    for k in ("inspected", "warn", "due", "missed")},
@@ -275,23 +276,24 @@ def test_overview_rollup_matches_each_line(app_ctx, pm1_template_everywhere):
     assert pm1["unrated"] == quad["unrated"]
     # 氣泡＝Level 3 全部＋惡化中（現況比基準嚴重），與 KPOV 明細一致；key 不重複，依分數由高到低
     for b in cne["bubbles"]:
-        assert b["level"] == 3 or b["level"] > b["levelBaseline"]
+        assert b["level"] == 3 or b["level"] > b["levelBaseline"] or b["blocked"]
     assert sum(b["level"] == 3 for b in pm1["bubbles"]) == pm1["levels"][3]
     kpovs = [k for lv in range(4) for k in su.get(
         "/api/v1/kpov", params={"view": "current", "level": lv, "pageSize": 500}, headers=H).json()["items"]]
     assert len(kpovs) == sum(pm1["levels"])
     assert len(pm1["bubbles"]) == sum(
-        k["levelCurrent"] == 3 or k["escalatedOpen"] for k in kpovs)
+        k["levelCurrent"] == 3 or k["escalatedOpen"] for k in kpovs) + sum(
+        b["blocked"] and b["level"] != 3 and b["level"] <= b["levelBaseline"] for b in pm1["bubbles"])
     assert len({b["key"] for b in cne["bubbles"]}) == len(cne["bubbles"])
-    scores = [b["score"] for b in cne["bubbles"]]
-    assert scores == sorted(scores, reverse=True)
+    order = [(b["blocked"], b["score"]) for b in cne["bubbles"]]
+    assert order == sorted(order, reverse=True)
     assert pm1["repairs"] > 0
-    # 製程件數＝製程風險管理未篩選的總數，不隨期間改變
+    # 製程件數＝廣播的 Block 筆數，不隨期間改變（v2.68）
     for path, d in (("WJ1/DCS/PM1", "WJ1-DCS-PM1"), ("WJ1/DCS/PM2", "WJ1-DCS-PM2")):
-        listed = su.get("/api/v1/repairs", headers={"X-QCM-Dataset": d}).json()["total"]
-        assert listed > 0
+        alerts = su.get("/api/v1/broadcast", headers={"X-QCM-Dataset": d}).json()["alerts"]
+        blocks = sum(a["kind"] == "block" for a in alerts)
         for window in ("day", "year"):
-            assert _get(su, path, window)["repairsTotal"] == listed
+            assert _get(su, path, window)["openRepairs"] == blocks
     # 沒有點檢資料時不除以 0
     assert pm1["checks"] == {"inspected": 0, "warn": 0, "warnRate": None, "due": 0, "missed": 0,
                              "missedRate": None, "items": []}
@@ -338,6 +340,16 @@ def test_overview_check_rates(app_ctx, pm1_template_everywhere):
     assert checks["missedRate"] == pytest.approx(checks["missed"] / checks["due"])
     assert checks["missed"] <= checks["due"] <= sum(r["expected"] for r in trend["series"])
     assert checks["items"] == [{"checkContent": top, "warn": checks["warn"]}]
+    # Delta 看板的點檢歷程（v2.69）：各天加總等於同期間的數字；期間為天時圖上仍有 7 天
+    for window in ("month", "week"):
+        board = su.get("/api/v1/overview/plants", params={"window": window}).json()
+        wj1 = board["plants"][0]
+        assert wj1["checks"]["warn"] > 0 and wj1["checks"]["missed"] > 0
+        assert wj1["checks"] == {
+            k: sum(x[k] for x in wj1["history"]["checks"]) for k in wj1["checks"]
+        }
+    day = su.get("/api/v1/overview/plants", params={"window": "day"}).json()["plants"][0]
+    assert day["history"]["checks"] == wj1["history"]["checks"]
 
 
 def test_trend_buckets():
@@ -383,7 +395,7 @@ def test_plant_board_matches_pages(app_ctx, pm1_template_everywhere, monkeypatch
             assert rows[plant] == plant_board._empty(plant, len(board["buckets"])) | {
                 key: {"trend": [0] * len(board["buckets"]), "kpovs": []}
                 for key in ("repairs", "complaintRecords")
-            }
+            } | {"worsenedKpovs": []}
         for plant, datasets in keys.items():
             row, page = rows[plant], _get(su, plant, window)
             assert row["lines"] == len(datasets)
@@ -399,6 +411,17 @@ def test_plant_board_matches_pages(app_ctx, pm1_template_everywhere, monkeypatch
             for group in ("eightD", "checks"):
                 assert row[group] == {
                     k: sum(x[group][k] for x in row["byLine"]) for k in row[group]
+                }
+            # 歷程（v2.69）：最後一段就是現在；8D 依不良發生日，與維修趨勢同一批
+            history = row["history"]
+            assert history["levels"][-1] == row["levels"]
+            assert history["worsened"][-1] == row["worsened"]
+            assert [x["total"] for x in history["eightD"]] == row["repairs"]["trend"]
+            assert all(x["done"] <= x["total"] for x in history["eightD"])
+            assert sum(k["count"] for k in row["worsenedKpovs"]) == row["worsened"]
+            if window in ("week", "month"):
+                assert row["checks"] == {
+                    k: sum(x[k] for x in history["checks"]) for k in row["checks"]
                 }
             assert row["complaints"] == page["complaints"]
             assert row["checks"] == {k: page["checks"][k] for k in row["checks"]}
@@ -443,3 +466,23 @@ def test_plant_board_matches_pages(app_ctx, pm1_template_everywhere, monkeypatch
     worse = next(p for p in su.get(url).json()["plants"] if p["plant"] == "WJ1")
     assert worse["worsened"] == worse["levels"][3] > 0
     assert worse["worsened"] == sum(x["worsened"] for x in worse["byLine"])
+
+
+def test_levels_over_time_uses_state_at_bucket_end():
+    """每一段取結束時的等級；剛好在下一段開始的算下一段，未來的事件不算。"""
+    ends = plant_board.bucket_ends(["2026-01", "2026-02", "2026-03"])
+    assert ends[0] == dt.datetime(2026, 2, 1, tzinfo=plant_board.SITE_TZ)
+
+    def event(at, after):
+        return SimpleNamespace(effective_at=at, level_after=after)
+
+    future = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=5)
+    state = SimpleNamespace(
+        level_baseline=1,
+        events=[
+            event(dt.datetime(2026, 1, 10, tzinfo=dt.timezone.utc), 3),
+            event(dt.datetime(2026, 2, 1, tzinfo=dt.timezone.utc), 2),  # 只有日期＝廠區 2/1
+            event(future, 0),
+        ],
+    )
+    assert plant_board._levels_over_time(state, ends) == [3, 2, 2]

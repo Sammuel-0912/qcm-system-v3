@@ -73,6 +73,8 @@ _PM1_STATION_NAMES = {
     "A0007": "固定絕緣片/PWB板",
     "A0008": "鎖PWB板（人工八）",
 }
+# 拍照點檢要先選的機種；沒列到的線不分機種（總覽的機種選單在前端 ScopeFilter.tsx，要一起改）
+_LINE_MODELS: dict[str, tuple[str, ...]] = {PM1_DATASET: ("3915102661", "3915102662")}
 # v2.23：鎖銅排 ↔ 鎖電感依現場順序對調（v2.24 起鎖保險絲／鎖軟銅排2 不再對調）
 _PM1_ORDER_SWAPS = (("OT00420104", "OT00420118"),)
 
@@ -107,6 +109,35 @@ class SiteSettings:
                 if shift.name == name:
                     return shift.export_name
         return name
+
+
+def line_models(dataset: str | None) -> list[str]:
+    return list(_LINE_MODELS.get((dataset or "").upper(), ()))
+
+
+ALL_MODELS = "全部"  # 拍照點檢的機種選單：這條線的機種同時生產
+
+
+def picked_models(dataset: str | None, model: str | None) -> list[str]:
+    """拍照頁選的機種；選「全部」＝這條線所有機種。"""
+    if model == ALL_MODELS:
+        return line_models(dataset)
+    return [model] if model else []
+
+
+def join_models(models: list[str]) -> str | None:
+    """點檢紀錄的機種欄位；一次點檢多個機種時用「、」隔開。"""
+    return "、".join(models) or None
+
+
+def split_models(text: str | None) -> set[str]:
+    return {m for m in (text or "").split("、") if m}
+
+
+def station_code(settings: SiteSettings, name: str | None) -> str | None:
+    """現場名稱 -> 設備代碼；同名的站有兩個以上就不猜。"""
+    codes = [c for c, n in settings.station_names.items() if n == (name or "").strip()]
+    return codes[0] if len(codes) == 1 else None
 
 
 def default_settings(dataset: str | None = None) -> SiteSettings:

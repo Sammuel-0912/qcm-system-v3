@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { api, type KpivGradeView } from '../api/client'
 import { AppShell } from '../components/AppShell'
+import { LEVEL3_TITLE, Level3Tabs } from '../components/Level3Tabs'
 import { EquipLibImport, FilterSelect, Pager } from '../components/EquipLibImport'
 import { LoadError } from '../components/LoadError'
 import { KpivParamTag } from '../components/KpivParamLevel'
@@ -27,7 +28,7 @@ const CARD_TONES: Record<number, string> = {
 type Filters = { productFactory: string; spu: string; line: string; grade: string }
 const EMPTY: Filters = { productFactory: '', spu: '', line: '', grade: '' }
 
-/** 設備參數等級庫 › 參數等級管理（v2.36，spec §41）：KPIV 參數管理分級盤查的 1～5 級 */
+/** 設備參數等級設定（v2.36，spec §41；v2.65 與 Level 3 管理同一頁切換）：KPIV 參數管理分級盤查的 1～5 級 */
 export default function EquipKpivPage() {
   const [filters, setFilters] = useState<Filters>(EMPTY)
   const [data, setData] = useState<KpivGradeView | null>(null)
@@ -71,8 +72,9 @@ export default function EquipKpivPage() {
   const filtered = Object.values(filters).some(Boolean)
 
   return (
-    <AppShell title="參數等級管理">
+    <AppShell title={LEVEL3_TITLE}>
       <main className="mx-auto max-w-7xl space-y-4 px-4 py-6 sm:px-6">
+        <Level3Tabs />
         {error && <LoadError message={error} onRetry={load} />}
         {data && (
           <EquipLibImport

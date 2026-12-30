@@ -1,6 +1,5 @@
 # VM／內網伺服器部署：db（PostgreSQL）＋ api（FastAPI）＋ web（nginx 靜態頁＋/api 反向代理）。
 # 設定放在同目錄的 .env（由 .env.example 複製），步驟見 DEPLOY.vm.md。
-# Zeabur 不讀這個檔案，各服務直接用資料夾內的 Dockerfile 建置（見 DEPLOY.zeabur.md）。
 
 services:
   db:

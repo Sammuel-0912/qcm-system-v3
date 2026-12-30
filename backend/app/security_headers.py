@@ -2,7 +2,7 @@
 
 同一組標頭在三個地方各設一次，修改時要一起改：
   - 這裡：API 回應，以及 Windows 本機版由 FastAPI 直接供應的前端靜態檔
-  - frontend/security-headers.conf：VM／Zeabur 的 nginx 供應的前端靜態檔
+  - frontend/security-headers.conf：VM 的 nginx 供應的前端靜態檔
   - frontend/public/_headers：Cloudflare 靜態資產
 
 CSP 目前是 Report-Only：違規只會在瀏覽器 console 出現警告，不會擋任何東西。

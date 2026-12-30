@@ -137,7 +137,7 @@ export function EightDPanel({
 
   const revert = async () => {
     if (!kind || !recordId) return
-    if (!window.confirm('確定把這筆 8D 還原成 Excel 的值？系統上的修改會清掉（修改紀錄會保留）。')) return
+    if (!window.confirm(`確定把這筆 8D${kind === 'repair' ? '與短期、長期對策' : ''}還原成 Excel 的值？系統上的修改會清掉（修改紀錄會保留）。`)) return
     setReverting(true)
     setError(null)
     try {

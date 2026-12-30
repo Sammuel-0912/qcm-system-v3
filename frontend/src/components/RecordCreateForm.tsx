@@ -3,9 +3,10 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { api, RecordFormError, type MeasurePhotoSlot, type RecordFormOptions, type RecordKind } from '../api/client'
 import { localInputToIso } from '../utils/datetime'
 import { finishPairs } from './actionPairs'
+import { BLOCK_NOTE } from './blockNote'
 import { computeLevel, deriveVerdicts, toForm } from './EightDForm'
 import { CauseFields, CountermeasureTable, InspectionTable, type EightDCell } from './EightDTables'
-import { Card, FullScreenForm, scrollToFirstError } from './FullScreenForm'
+import { Card, FIELD_LABEL, FullScreenForm, scrollToFirstError } from './FullScreenForm'
 import { LoadError } from './LoadError'
 import { MeasurePhotos } from './MeasurePhotos'
 
@@ -325,7 +326,7 @@ export function RecordCreateForm({
       )
     return (
       <div key={f.name} data-invalid={!!error} className={`min-w-0 ${f.type === 'long' && !MEASURE_NAMES.has(f.name) ? 'sm:col-span-2' : ''}`}>
-        <label htmlFor={id} className="mb-0.5 block text-sm text-slate-600">
+        <label htmlFor={id} className={FIELD_LABEL}>
           {f.label}
           {f.required && <span className="ml-0.5 text-red-600">*</span>}
         </label>
@@ -362,7 +363,7 @@ export function RecordCreateForm({
   const stations = [...new Set((options?.kpovs ?? []).map((k) => k.station))]
   const kpovField = options && (
     <div data-invalid={!!errors.kpov}>
-      <label htmlFor="rc-kpov" className="mb-0.5 block text-sm text-slate-600">
+      <label htmlFor="rc-kpov" className={FIELD_LABEL}>
         KPOV × 設備<span className="ml-0.5 text-red-600">*</span>
       </label>
       <KpovPicker
@@ -411,7 +412,7 @@ export function RecordCreateForm({
                         {field(f)}
                         {f.name === 'team' && (
                           <div className="min-w-0">
-                            <label htmlFor="rc-station" className="mb-0.5 block text-sm text-slate-600">
+                            <label htmlFor="rc-station" className={FIELD_LABEL}>
                               站別
                             </label>
                             <select
@@ -437,16 +438,12 @@ export function RecordCreateForm({
                 <div className="px-4 pt-4">{kpovField}</div>
                 <CauseFields cell={cell} />
               </Card>
-              {kind === 'complaint' && (
-                <>
-                  <Card title="短期對策" note="即緊急措施">
-                    {measure('短期對策', 'short', SHORT_TERM)}
-                  </Card>
-                  <Card title="長期對策" note="即改善措施">
-                    {measure('長期對策', 'long', LONG_TERM)}
-                  </Card>
-                </>
-              )}
+              <Card title="短期對策" note={kind === 'repair' ? BLOCK_NOTE : '即緊急措施'}>
+                {measure('短期對策', 'short', SHORT_TERM)}
+              </Card>
+              <Card title="長期對策" note="即改善措施">
+                {measure('長期對策', 'long', LONG_TERM)}
+              </Card>
               <Card
                 title={`${kind === 'repair' ? '製程' : '客訴'}分析--品質管控力現狀盤查`}
                 note={kind === 'repair' ? 'Y、y 的偵測方式都選，這筆維修才會改變 KPOV 的等級' : undefined}
@@ -459,8 +456,8 @@ export function RecordCreateForm({
               </Card>
               <Card title="改善後--品質管控力盤查">
                 <InspectionTable side="after" cell={cell} />
-                {kind === 'repair' && levelAfter !== null && !eightD.done_text && (
-                  <p className="px-4 py-2 text-sm text-amber-800">還要在「改善對策」填實際完成時間，等級才會更新成改善後的 Level。</p>
+                {kind === 'repair' && levelAfter !== null && !eightD.done_text && !form.improvementEffectiveAt && (
+                  <p className="px-4 py-2 text-sm text-amber-800">還要填長期對策的改善生效日期，或「改善對策」的實際完成時間，等級才會更新成改善後的 Level。</p>
                 )}
               </Card>
             </>

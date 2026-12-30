@@ -62,6 +62,7 @@ def test_trend_counts_warn_and_missed_slots_from_first_inspection():
         "inspected": 0,
         "missed": 0,
         "expected": 0,
+        "due": 0,
     }
     # 10/25 日班：B 兩格漏；夜班：B 兩格漏；A 兩班都有點（夜班為異常）
     assert rows["2026-10-25"] == {
@@ -70,6 +71,7 @@ def test_trend_counts_warn_and_missed_slots_from_first_inspection():
         "inspected": 2,
         "missed": 4,
         "expected": 6,
+        "due": 6,
     }
     # 10/26 日班進行中：已過的時段都有點，進行中與未到的不算漏；夜班尚未開始
     assert rows["2026-10-26"] == {
@@ -78,6 +80,7 @@ def test_trend_counts_warn_and_missed_slots_from_first_inspection():
         "inspected": 1,
         "missed": 0,
         "expected": 3,
+        "due": 1,
     }
     assert out["totals"] == {"total": 3, "ok": 2, "warn": 1, "missed": 4, "due": 7, "imported": 0}
     a = out["items"][0]

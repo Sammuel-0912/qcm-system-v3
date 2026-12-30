@@ -26,7 +26,7 @@ const LEVEL_RULE = [
 type Filters = { line: string; unit: string; device: string; level: string; result: string }
 const EMPTY: Filters = { line: '', unit: '', device: '', level: '', result: '' }
 
-/** 設備參數等級庫 › 品控力模組（v2.36，spec §41）：以偵測度重算品控力等級，檢查盤點表填的對不對 */
+/** v2.65 起沒有入口（spec §69），保留供日後恢復。品控力模組（v2.36，spec §41）：以偵測度重算品控力等級，檢查盤點表填的對不對 */
 export default function EquipQcPage() {
   const [filters, setFilters] = useState<Filters>(EMPTY)
   const [data, setData] = useState<QcView | null>(null)

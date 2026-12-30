@@ -73,6 +73,11 @@ export const FIELD_LABELS: Record<string, string> = Object.fromEntries([
   ),
   ['level_before', '品質管控力（現狀）'],
   ['level_after', '品質管控力（改善後）'],
+  // 維修的短期、長期對策（v2.66）
+  ['emergency_measure', '短期對策'],
+  ['emergency_measure_at', '短期對策執行日期'],
+  ['improvement', '長期對策'],
+  ['improvement_effective_at', '改善生效日期'],
 ])
 
 function sideForm(s: EightDSide, suffix: 'before' | 'after'): Form {

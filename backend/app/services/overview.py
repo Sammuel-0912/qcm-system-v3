@@ -3,9 +3,11 @@
 資料來源是各資料集（一條線）的生效批次，每一層都是底下各線的加總，不另外存：
 
 - levels：各 KPOV×設備 的現況 Level（lifecycle.build_states，與象限圖同一套）。
-- repairsTotal：全部維修筆數，不隨期間改變，與製程風險管理未篩選的總數相同（v2.63，畫面的「製程件數」）。
+- openRepairs：Block 未解除的維修筆數（畫面的「製程件數」）；openComplaints：短期對策還沒下完的客訴筆數
+  （畫面的「客訴筆數」）。兩個都不隨期間改變（v2.68，spec §72）。
 - repairs／complaints：期間內的維修（測試時間）與客訴（客訴日期）筆數，含未填設備ID 的。
-- bubbles：惡化中（現況比基準嚴重）與現況 Level 3 的 KPOV（v2.44），
+- bubbles：惡化中（現況比基準嚴重）、現況 Level 3（v2.44）與 Block 未解除（v2.67）的 KPOV；
+  只因維修失效而變差、短期對策已填完的不列（v2.69）。
   附風險優先分數（risk.score_item）與期間內件數。
 - checks：Level 3 點檢，與點檢看板同一套（check_trend）。異常率＝異常 ÷ 已點檢次數，
   漏檢率＝漏檢格數 ÷ 已到時間的點檢格數；沒有分母時為 None。
@@ -27,7 +29,8 @@ from ..models import (
 )
 from . import risk
 from .auth import PLANTS
-from .check_monitor import check_items, item_key
+from .block import contained, open_blocks
+from .check_monitor import check_items, item_key, key_aliases
 from .check_trend import check_trend
 from .lifecycle import build_states
 from .query import CHANGE_WINDOWS, in_bounds, window_bounds
@@ -54,8 +57,8 @@ def in_scope(batches: list[ImportBatch], parts: list[str]) -> list[ImportBatch]:
 
 
 def line_checks(session: Session, batch: ImportBatch, days: int) -> dict:
-    items = check_items(session, batch.id)
-    current = {item_key(i.equipment_code, i.kpov_no, i.check_content) for i in items}
+    items = check_items(session, batch.id, include_inactive=True)
+    current = key_aliases(items)
     records = [
         r
         for r in session.scalars(
@@ -75,36 +78,57 @@ def summary(session: Session, batches: list[ImportBatch], parts: list[str], wind
     bounds = window_bounds(window)
     weights, _ = risk.get_weights(session)
     levels, unrated = [0, 0, 0, 0], 0
-    repairs = repairs_total = complaints = 0
+    repairs = complaints = open_repairs = open_complaints = 0
     bubbles: list[dict] = []
     totals: Counter[str] = Counter()
     warned: Counter[str] = Counter()
 
     for batch in batches:
-        for state in build_states(session, batch.id):
+        states = build_states(session, batch.id)
+        for state in states:
             level = state.level_for("current")
             if level is None:
                 unrated += 1
             else:
                 levels[level] += 1
 
-        def by_target(model, date_column, batch_id=batch.id) -> tuple[int, int, Counter]:
+        def by_target(model, date_column, batch_id=batch.id) -> tuple[int, Counter]:
             rows = session.execute(
                 select(model.kpov_no, model.equipment_code, date_column).where(
                     model.batch_id == batch_id
                 )
             ).all()
             hits = [(k, e) for k, e, at in rows if in_bounds(at, bounds)]
-            return len(rows), len(hits), Counter(hits)
+            return len(hits), Counter(hits)
 
-        total, n, repair_hits = by_target(FactRepair, FactRepair.tested_at)
-        repairs_total += total
+        n, repair_hits = by_target(FactRepair, FactRepair.tested_at)
         repairs += n
-        _, n, complaint_hits = by_target(FactComplaint, FactComplaint.complained_at)
+        n, complaint_hits = by_target(FactComplaint, FactComplaint.complained_at)
         complaints += n
 
+        blocks = open_blocks(session, batch.id, states)
+        open_repairs += len(blocks)
+        open_complaints += sum(
+            not contained(c)
+            for c in session.scalars(
+                select(FactComplaint).where(FactComplaint.batch_id == batch.id)
+            )
+        )
+
         for item in risk.collect_items(
-            session, batch.id, batch.dataset, weights, focus=True
+            session,
+            batch.id,
+            batch.dataset,
+            weights,
+            focus=True,
+            blocked={(b["kpovNo"], b["equipmentCode"]) for b in blocks},
+            contained={
+                r.id
+                for r in session.scalars(
+                    select(FactRepair).where(FactRepair.batch_id == batch.id)
+                )
+                if contained(r)
+            },
         ):
             f = item["factors"]
             target = (item["kpovNo"], item["equipmentCode"])
@@ -121,6 +145,7 @@ def summary(session: Session, batches: list[ImportBatch], parts: list[str], wind
                     "equipmentCode": item["equipmentCode"],
                     "level": f["level"],
                     "levelBaseline": item["levelBaseline"],
+                    "blocked": item["blocked"],
                     "smallY": f["smallY"],
                     "bigY": f["bigY"],
                     "score": risk.score_item(f, weights)[0],
@@ -137,7 +162,13 @@ def summary(session: Session, batches: list[ImportBatch], parts: list[str], wind
                 warned[(row["checkContent"] or "").strip()] += row["warn"]
 
     bubbles.sort(
-        key=lambda b: (-b["score"], -b["level"], -(b["repairs"] + b["complaints"]), b["key"])
+        key=lambda b: (
+            not b["blocked"],  # Block 排最前面，一定在第一頁（v2.67）
+            -b["score"],
+            -b["level"],
+            -(b["repairs"] + b["complaints"]),
+            b["key"],
+        )
     )
     return {
         "path": parts,
@@ -148,7 +179,8 @@ def summary(session: Session, batches: list[ImportBatch], parts: list[str], wind
         "levels": levels,
         "unrated": unrated,
         "repairs": repairs,
-        "repairsTotal": repairs_total,
+        "openRepairs": open_repairs,
+        "openComplaints": open_complaints,
         "complaints": complaints,
         "bubbles": bubbles,
         "checks": {

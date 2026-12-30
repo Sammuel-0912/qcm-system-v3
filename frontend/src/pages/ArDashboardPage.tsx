@@ -47,6 +47,7 @@ function InspectionViewer({ record, onClose }: { record: PhotoInspection; onClos
       <p className="mt-0.5 text-xs text-slate-500">
         {record.kpovNo ? `${record.kpovNo} · ` : ''}
         {record.checkContent}
+        {record.productModel && ` · 機種 ${record.productModel}`}
         {record.note && <span className="ml-1 text-amber-700">（{record.note}）</span>}
       </p>
     </PhotoViewer>
@@ -187,7 +188,7 @@ export default function ArDashboardPage() {
         to="/ar/photo"
         className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700"
       >
-        拍照點檢
+        拍照管理
       </Link>
       <a
         href={api.photoInspectionExportUrl({
@@ -240,7 +241,7 @@ export default function ArDashboardPage() {
             <div className="rounded-lg border border-dashed border-slate-200 py-10 text-center">
               <p className="text-sm text-slate-500">尚無點檢紀錄</p>
               <p className="mt-1 text-xs text-slate-400">
-                到<Link to="/ar/photo" className="mx-1 underline">拍照點檢</Link>上傳照片即可記錄點檢
+                到<Link to="/ar/photo" className="mx-1 underline">拍照管理</Link>上傳照片即可記錄點檢
               </p>
             </div>
           ) : (
@@ -356,6 +357,7 @@ export default function ArDashboardPage() {
                         <span className="block text-xs text-slate-500">
                           {r.kpovNo ? `${r.kpovNo} · ` : ''}
                           {r.checkContent}
+                          {r.productModel && ` · 機種 ${r.productModel}`}
                         </span>
                         {r.kpivControlLevel && <KpivLevelBadge value={r.kpivControlLevel} />}
                       </td>

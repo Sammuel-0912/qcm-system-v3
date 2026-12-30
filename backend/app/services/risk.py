@@ -32,7 +32,7 @@ from ..models import (
     RiskSetting,
     RiskSnapshot,
 )
-from .check_monitor import check_items, item_key, utc
+from .check_monitor import check_items, item_key, key_aliases, utc
 from .check_trend import item_check_counts
 from .due import DUE_OVERDUE, due_status, site_today
 from .lifecycle import KpovState, build_states
@@ -196,6 +196,22 @@ def _escalation(state: KpovState, now: dt.datetime, days: int) -> dict | None:
     }
 
 
+def _needs_focus(state: KpovState, now: dt.datetime, contained: set[int]) -> bool:
+    """Level 3 或惡化中；最後的失效都已下短期對策的，改看那些失效發生前的等級。"""
+    if state.level_current != 3 and not state.is_escalated_open:
+        return False
+    level = state.level_current
+    for event in reversed(state.events):
+        if moment(event.effective_at) > now:
+            continue
+        if event.event_type != "DEGRADE" or event.repair_id not in contained:
+            break
+        level = event.level_before
+    if level is None:
+        return False
+    return level == 3 or (state.level_baseline is not None and level > state.level_baseline)
+
+
 def collect_items(
     session: Session,
     batch_id: int,
@@ -204,17 +220,29 @@ def collect_items(
     now: dt.datetime | None = None,
     *,
     focus: bool = False,
+    blocked: set[tuple] = frozenset(),
+    contained: set[int] = frozenset(),
 ) -> list[dict]:
     """目前 Level 2／3 的每個 KPOV（KPOV × 設備）與它的計分因子（REQ-RISK-01）。
 
-    focus=True（總覽氣泡圖，v2.44）：改取 Level 3 與惡化中（現況比基準嚴重）的。
+    focus=True（總覽氣泡圖，v2.44）：改取 Level 3、惡化中（現況比基準嚴重），
+    以及 blocked 裡的（KPOV 编号, 設備代碼）——Block 還沒解除的（v2.67，不論現況 Level）。
+    contained 是短期對策已填完的維修 id：等級只是被它們拉高的就不列，不必等長期對策（v2.69）。
     """
     now = utc(now or dt.datetime.now(dt.timezone.utc))
     today = site_today(now)
+
+    def is_blocked(s) -> bool:
+        return (s.kpov.kpov_no, s.kpov.equipment_code) in blocked
+
     states = [
         s
         for s in build_states(session, batch_id, as_of=now)
-        if (s.level_current == 3 or s.is_escalated_open if focus else s.level_current in (2, 3))
+        if (
+            is_blocked(s) or _needs_focus(s, now, contained)
+            if focus
+            else s.level_current in (2, 3)
+        )
     ]
     if not states:
         return []
@@ -228,8 +256,8 @@ def collect_items(
     ).all()
 
     # 點檢：與點檢看板同一套異常次數與漏點檢算法
-    items = check_items(session, batch_id)
-    current_items = {item_key(i.equipment_code, i.kpov_no, i.check_content) for i in items}
+    items = check_items(session, batch_id, include_inactive=True)
+    current_items = key_aliases(items)
     records = [
         r
         for r in session.scalars(
@@ -298,6 +326,7 @@ def collect_items(
                 "equipmentCode": equipment,
                 "attribute": kpov.attribute1,
                 "levelBaseline": state.level_baseline,
+                "blocked": is_blocked(state),
                 "factors": {
                     "level": state.level_current,
                     "smallY": small_y,

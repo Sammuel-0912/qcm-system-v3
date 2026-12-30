@@ -475,6 +475,10 @@ export type CheckMonitorRow = {
   kpovNo: string | null
   kpovName: string | null
   level: string | null
+  /** level3＝Level 3 高風險項目；param＝設備參數 4、5 級 */
+  kind: CheckItemKind
+  /** 適用機種；空＝全部 */
+  models: string[]
   checkContent: string
   /** KPIV(x) 管控等級，例「A: 防呆防錯+智能」 */
   kpivControlLevel: string | null
@@ -489,6 +493,8 @@ export type CheckMonitorRow = {
   overdue: boolean
   /** 每日一次的項目只在當天第一班要點（v2.26）；false＝本班免點檢，slots 為空 */
   dueThisShift?: boolean
+  /** 本班免點檢的原因 */
+  skipReason?: string | null
   /** 本班各時段（2 小時一格），每格完成 = 一格進度 */
   slots: CheckSlot[]
   completed: number
@@ -496,8 +502,94 @@ export type CheckMonitorRow = {
   count24h: number
 }
 
+export type CheckItemKind = 'level3' | 'param'
+
+/** 點檢項目設定（Level 3＋設備參數等級設定 → 點檢項目設定） */
+export type CheckItemSetting = {
+  id: number
+  kind: CheckItemKind
+  station: string | null
+  equipmentCode: string | null
+  kpovNo: string | null
+  /** param 為參數名稱 */
+  kpovName: string | null
+  checkContent: string
+  grade: string | null
+  frequency: string | null
+  /** 空＝全部 */
+  shifts: string[]
+  models: string[]
+  active: boolean
+  origin: 'excel' | 'system'
+  updatedBy: string | null
+  updatedAt: string | null
+}
+
+export type CheckItemSettings = {
+  dataset: string
+  editable: boolean
+  shifts: string[]
+  models: string[]
+  frequencies: string[]
+  grades: Record<CheckItemKind, string[]>
+  stations: { equipmentCode: string; name: string; kpovs: { kpovNo: string; kpovName: string; level: number | null }[] }[]
+  items: CheckItemSetting[]
+}
+
+/** 1pcs 停線清單 */
+export type StopItem = {
+  id: number
+  station: string
+  processUnit: string | null
+  kpovName: string
+  kpovNo: string | null
+  level: number
+  reason: string
+  photoUrl: string | null
+  updatedBy: string | null
+  updatedAt: string
+}
+
+export type StopList = {
+  dataset: string
+  line: string
+  editable: boolean
+  stations: string[]
+  processUnits: string[]
+  kpovs: { kpovNo: string; kpovName: string | null }[]
+  items: StopItem[]
+}
+
+export type StopItemIn = {
+  station: string
+  processUnit: string
+  kpovName: string
+  kpovNo: string
+  level: string
+  reason: string
+  /** 新選的圖；null＝不換 */
+  file: File | null
+  removePhoto: boolean
+  updatedAt: string
+}
+
+export type CheckItemIn = {
+  kind: CheckItemKind
+  equipmentCode: string
+  kpovNo: string | null
+  paramName: string
+  checkContent: string
+  grade: string
+  frequency: string
+  shifts: string[]
+  models: string[]
+  updatedAt: string | null
+}
+
 export type CheckMonitorResponse = {
   items: CheckMonitorRow[]
+  /** 這條線可選的機種；空＝不分機種 */
+  models: string[]
   summary: { total: number; progress: number; missedSlots: number; warnSlots: number }
   shift: CheckShift
 }
@@ -562,6 +654,8 @@ export type PhotoInspection = {
   station: string
   kpovNo: string | null
   checkContent: string
+  /** 拍照時選的機種 */
+  productModel: string | null
   /** 目前點檢項目的 KPIV(x) 管控等級 */
   kpivControlLevel: string | null
   status: 'ok' | 'warn'
@@ -691,6 +785,8 @@ export type OverviewBubble = {
   level: number
   /** 基準 Level；現況比它大就是惡化中 */
   levelBaseline: number | null
+  /** 有 Block 還沒解除（v2.67） */
+  blocked: boolean
   smallY: number
   bigY: number
   score: number
@@ -716,9 +812,11 @@ export type OverviewResponse = {
   levels: LevelTuple
   unrated: number
   repairs: number
-  /** 全部維修筆數，不隨期間改變；等於製程風險管理的總數 */
-  repairsTotal: number
   complaints: number
+  /** Block 未解除的維修筆數，不隨期間改變 */
+  openRepairs: number
+  /** 短期對策還沒下完的客訴筆數，不隨期間改變 */
+  openComplaints: number
   bubbles: OverviewBubble[]
   checks: OverviewChecks
 }
@@ -740,6 +838,15 @@ export type PlantRow = BoardCounts & {
   complaints: number
   repairs: BoardRecords
   complaintRecords: BoardRecords
+  /** 依 PlantBoardData.buckets；levels／worsened 為每段結束時的狀態，eightD 依不良發生日（v2.69） */
+  history: {
+    levels: LevelTuple[]
+    worsened: number[]
+    eightD: BoardCounts['eightD'][]
+    checks: BoardCounts['checks'][]
+  }
+  /** 現在仍惡化的 KPOV 項數，加總等於 worsened */
+  worsenedKpovs: { name: string; count: number }[]
 }
 /** buckets：YYYY-MM（期間為年）或 YYYY-MM-DD */
 export type PlantBoardData = { window: ChangeWindow; buckets: string[]; plants: PlantRow[] }
@@ -1123,7 +1230,8 @@ export type OverviewAlert = {
   /** 哪一條線、該線的班別名稱（v2.40） */
   dataset: string
   shift: string
-  kind: 'missed' | 'warn' | 'escalatedL3' | 'level3New'
+  /** block：1pcs 異常停線，短期對策填好才消失（v2.66） */
+  kind: 'block' | 'missed' | 'warn' | 'escalatedL3' | 'level3New'
   station: string | null
   equipmentCode: string | null
   kpovNo: string | null
@@ -1133,6 +1241,10 @@ export type OverviewAlert = {
   count?: number
   levelBefore?: number | null
   levelAfter?: number
+  /** block：不良發生前的 Level 與那筆維修 */
+  level?: number
+  repairId?: number
+  serialNo?: string | null
 }
 
 export type OverviewBroadcast = {
@@ -1293,8 +1405,8 @@ export const api = {
     get<{
       window: ChangeWindow
       since: string
-      /** worstLevel：期間內維修／客訴發生當時最嚴重的 Level（無則 null） */
-      stations: Record<string, { repairs: number; complaints: number; worstLevel: number | null }>
+      /** worstLevel：期間內維修／客訴發生當時最嚴重的 Level（無則 null）；blocks：沒解除的停線，不看期間 */
+      stations: Record<string, { repairs: number; complaints: number; blocks: number; worstLevel: number | null }>
       unmappedComplaints: number
     }>('/station-risk', { window }),
   /** 各站 KPOV 個數（KPOV 數據庫原始 Level），站別依製程順序 */
@@ -1302,20 +1414,40 @@ export const api = {
     get<StationKpovLevels>('/station-levels/kpov'),
   /** 目前線別本班的點檢項目與執行狀況 */
   checkMonitor: () => get<CheckMonitorResponse>('/check-monitor'),
-  checkItems: (station?: string) =>
-    get<{ stations: string[]; items: CheckMonitorRow[]; shift: CheckShift }>('/check-items', { station }),
+  checkItems: (station?: string, model?: string) =>
+    get<{ stations: string[]; models: string[]; items: CheckMonitorRow[]; shift: CheckShift }>('/check-items', { station, model }),
+  checkItemSettings: () => get<CheckItemSettings>('/check-item-settings'),
+  /** id 為 null＝新增 */
+  saveCheckItem: (id: number | null, body: CheckItemIn) =>
+    send<CheckItemSettings>(id === null ? 'POST' : 'PUT', `/check-item-settings${id === null ? '' : `/${id}`}`, body, '儲存失敗'),
+  setCheckItemActive: (id: number, active: boolean) =>
+    send<CheckItemSettings>('PUT', `/check-item-settings/${id}/active`, { active }, '儲存失敗'),
+  stopList: () => get<StopList>('/stop-list'),
+  /** id 為 null＝新增 */
+  async saveStopItem(id: number | null, { file, ...fields }: StopItemIn) {
+    const form = new FormData()
+    for (const [key, value] of Object.entries(fields)) form.append(key, String(value))
+    if (file) form.append('file', file)
+    const res = await request(`${BASE}/stop-list${id === null ? '' : `/${id}`}`, { method: id === null ? 'POST' : 'PUT', body: form })
+    const body = await readBody(res)
+    if (!res.ok) throw new ApiError(errorText(res, body, '儲存失敗'), res.status)
+    return body as StopList
+  },
+  deleteStopItem: (id: number) => send<StopList>('DELETE', `/stop-list/${id}`, undefined, '刪除失敗'),
   /** 拍照點檢：照片上傳成功即記一次點檢 */
   async checkInspect(p: {
     item: Pick<CheckMonitorRow, 'equipmentCode' | 'kpovNo' | 'checkContent'>
     file: File
     status: 'ok' | 'warn'
     note?: string
+    model?: string
   }) {
     const form = new FormData()
     form.append('equipmentCode', p.item.equipmentCode ?? '')
     if (p.item.kpovNo) form.append('kpovNo', p.item.kpovNo)
     form.append('checkContent', p.item.checkContent)
     form.append('status', p.status)
+    if (p.model) form.append('productModel', p.model)
     if (p.note) form.append('note', p.note)
     form.append('file', p.file)
     const res = await request(`${BASE}/check-inspections`, { method: 'POST', body: form })

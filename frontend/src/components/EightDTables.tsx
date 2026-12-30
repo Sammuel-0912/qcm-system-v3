@@ -1,5 +1,6 @@
 import { joinPairs, parsePairs, type ActionPair } from './actionPairs'
 import { computeLevel, TECH_FIELDS } from './EightDForm'
+import { FIELD_LABEL } from './FullScreenForm'
 import { LevelChip } from './LevelChip'
 
 /** 表格讀寫 8D 欄位的介面（欄位名同後端 EIGHT_D_COLUMNS） */
@@ -14,7 +15,7 @@ export type EightDCell = {
   auto?: boolean
 }
 
-const TH = 'border border-slate-300 bg-white px-2 py-1.5 text-center text-sm font-medium text-slate-700'
+const TH = 'border border-slate-300 bg-[#DCEFFB] px-2 py-1.5 text-center text-sm font-medium text-slate-800'
 const TD = 'border border-slate-300 p-1 align-top'
 const CONTROL = 'w-full rounded border px-2 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0086DB]/40'
 
@@ -116,7 +117,7 @@ export function CauseFields({ cell }: { cell: EightDCell }) {
         }
         return (
           <div key={name} data-invalid={!!error} className={`min-w-0 ${type === 'long' ? 'sm:col-span-2' : ''}`}>
-            <label htmlFor={shared.id} className="mb-0.5 block text-sm text-slate-600">
+            <label htmlFor={shared.id} className={FIELD_LABEL}>
               {label}
             </label>
             {type === 'long' || type === 'area' ? (

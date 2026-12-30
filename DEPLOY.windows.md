@@ -86,4 +86,4 @@ powershell -ExecutionPolicy Bypass -File desktop\build.ps1
 ## 限制
 
 - 只有 HTTP：拍照點檢可以用；**AR 點檢需要 HTTPS，不支援**。
-- 這台主機的資料與 Zeabur、Docker VM 各自獨立，不會同步。
+- 這台主機的資料與 Cloudflare、Docker VM 各自獨立，不會同步。

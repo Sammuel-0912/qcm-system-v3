@@ -655,6 +655,8 @@ class CheckPhotoInspection(Base):
     status: Mapped[str] = mapped_column(String(8), nullable=False, default="ok")
     note: Mapped[str | None] = mapped_column(Text)
     photo_url: Mapped[str] = mapped_column(Text, nullable=False)
+    # 拍照前選的機種，選「全部」時記多個、用「、」隔開；沒有機種的線與舊紀錄為空
+    product_model: Mapped[str | None] = mapped_column(Text)
     # 所屬資料集（一條線）；不同廠可能有相同的設備代碼
     dataset: Mapped[str | None] = mapped_column(Text)
     inspected_at: Mapped[dt.datetime] = mapped_column(
@@ -784,6 +786,48 @@ class DatasetSetting(Base):
         JSON
     )  # 設備代碼 -> 現場名稱（與 KPOV 庫站名不同才存）
     station_order: Mapped[list | None] = mapped_column(JSON)  # 設備代碼的顯示順序
+    updated_by: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DatasetCheckItem(Base):
+    """高風險項目點檢的項目設定：每條線各自一份，在「Level 3＋設備參數等級設定」頁維護。
+
+    不掛 batch_id：第一次匯入時由 Excel 帶入，之後以系統為準，重新匯入只補系統沒有的項目
+    （services/check_settings.py）。
+    kind：level3＝Level 3 高風險項目（有 KPOV 編號）；param＝設備參數 4、5 級（沒有 KPOV 編號）。
+    點檢紀錄以（設備, KPOV, 點檢內容）對應；內容改過時舊的對應鍵留在 old_keys，舊紀錄不會斷。
+    """
+
+    __tablename__ = "dataset_check_item"
+    __table_args__ = (
+        CheckConstraint("kind IN ('level3', 'param')", name="ck_dataset_check_item_kind"),
+        UniqueConstraint("dataset", "key_hash", name="uq_dataset_check_item"),
+    )
+
+    id: Mapped[int] = _pk()
+    dataset: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(8), nullable=False)
+    key_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    station: Mapped[str | None] = mapped_column(Text)
+    attribute1: Mapped[str | None] = mapped_column(Text)
+    equipment_code: Mapped[str | None] = mapped_column(Text)
+    kpov_no: Mapped[str | None] = mapped_column(Text)
+    kpov_name: Mapped[str | None] = mapped_column(Text)  # param 為參數名稱（例：塗覆速度）
+    level_source: Mapped[str | None] = mapped_column(Text)
+    check_content: Mapped[str] = mapped_column(Text, nullable=False)
+    kpiv_control_level: Mapped[str | None] = mapped_column(Text)
+    frequency: Mapped[str | None] = mapped_column(Text)
+    interval_hours: Mapped[float] = mapped_column(Numeric(6, 2), nullable=False, default=2)
+    shifts: Mapped[list | None] = mapped_column(JSON)  # 適用班別名稱；空＝全部班別
+    models: Mapped[list | None] = mapped_column(JSON)  # 適用機種；空＝全部機種
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # 不用點檢的期間 [[起, 訖], ...]（UTC ISO；起 null＝新增之前，訖 null＝停用到現在）
+    off_periods: Mapped[list | None] = mapped_column(JSON)
+    # 改過的頻率／班別／機種 [{"until": ISO, ...}]：已結束的班沿用當時的設定，不回頭重算漏點檢
+    old_rules: Mapped[list | None] = mapped_column(JSON)
+    old_keys: Mapped[list | None] = mapped_column(JSON)  # 以前的 [設備, KPOV, 點檢內容]
+    origin: Mapped[str] = mapped_column(String(8), nullable=False, default="excel")
     updated_by: Mapped[str | None] = mapped_column(Text)
     updated_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -1090,6 +1134,32 @@ class MeasurePhoto(Base):
     uploaded_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: dt.datetime.now(dt.timezone.utc)
     )
+
+
+class StopListItem(Base):
+    """1pcs 停線清單的一項；掛在線別（不是批次），重新匯入 Excel 不會洗掉。"""
+
+    __tablename__ = "stop_list_item"
+    __table_args__ = (
+        # 初始清單的第幾項；兩個程序同時啟動時只會帶入一次
+        UniqueConstraint("dataset", "seed_no", name="uq_stop_list_item_seed"),
+        CheckConstraint("level BETWEEN 0 AND 3", name="ck_stop_list_item_level"),
+    )
+
+    id: Mapped[int] = _pk()
+    dataset: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    seed_no: Mapped[int | None] = mapped_column(Integer)
+    station: Mapped[str] = mapped_column(Text, nullable=False)
+    process_unit: Mapped[str | None] = mapped_column(Text)
+    kpov_name: Mapped[str] = mapped_column(Text, nullable=False)
+    kpov_no: Mapped[str | None] = mapped_column(Text)
+    level: Mapped[int] = mapped_column(Integer, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    photo_url: Mapped[str | None] = mapped_column(Text, index=True)
+    updated_by: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # 刪除只做註記，初始清單才不會在重新啟動時又帶回來
+    deleted_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class EightDEditLog(Base):

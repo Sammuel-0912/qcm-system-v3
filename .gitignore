@@ -12,3 +12,5 @@ qcm-images.tar.gz
 qcm-images.tar
 *.jpg
 !docs/e2e/*.jpg
+# 停線清單的現場照片只留在本機，不放進公開的程式庫
+backend/app/seed_data/stop_list/*.webp

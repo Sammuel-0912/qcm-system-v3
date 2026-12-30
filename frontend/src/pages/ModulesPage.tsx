@@ -40,9 +40,7 @@ function LockIcon() {
 function Kpi({ mod, kpis }: { mod: ModuleDef; kpis: ModuleKpis | null }) {
   if (!kpis) return null
   const show: Partial<Record<ModuleDef['id'], [string, string | number | null, string]>> = {
-    quality: ['Level 3 項目', kpis.level3, '項'],
-    equip: ['4、5 級設備', kpis.highGradeDevices, '台'],
-    check: ['高風險項目數', kpis.level3, '項'],
+    mqa: ['Level 3 項目', kpis.level3, '項'],
   }
   const item = show[mod.id]
   if (!item) return null
@@ -60,7 +58,8 @@ function Kpi({ mod, kpis }: { mod: ModuleDef; kpis: ModuleKpis | null }) {
  * 模塊頁（v2.39，spec §44）：登入後先到這裡。沒有權限的模塊照樣顯示但鎖住，點了說明需要什麼權限；
  * 只有一個模塊可用時直接進去。
  * v2.41（spec §46）：深藍橫幅＋產線圖，卡片放關鍵數字。
- * v2.43（spec §48）：頁首改 Delta 樣式並加地區，只留 6 個模塊。
+ * v2.43（spec §48）：頁首改 Delta 樣式並加地區。
+ * v2.65（spec §69）：改為 DQA、MQA、VQA、SQA、系統管理、AI 助理六大模塊。
  */
 export default function ModulesPage() {
   const { user } = useAuth()
@@ -95,11 +94,11 @@ export default function ModulesPage() {
 
   const scope = role === 'super_admin' || role === 'manager' ? '全部廠區' : user.plant ?? ''
   const lockedFor = (m: ModuleDef): string | null => {
-    if (m.comingSoon || accessOf(m.id, role) === 'none') return lockReason(m)
+    if (accessOf(m.id, role) === 'none') return lockReason(m)
     if (m.id === 'ai' && !agent) return '此環境未啟用 AI 風險助理'
     return null
   }
-  const openCount = MODULES.filter((m) => !lockedFor(m)).length
+  const openCount = MODULES.filter((m) => !m.planned && !lockedFor(m)).length
 
   return (
     <div className="min-h-screen bg-[#eef6fd] text-slate-900">
@@ -136,27 +135,26 @@ export default function ModulesPage() {
                   aria-disabled={!!locked}
                   title={locked ?? m.desc}
                   className={`flex h-full min-h-52 w-full flex-col gap-4 rounded-xl border-2 p-6 text-left transition ${
-                    m.comingSoon
-                      ? 'cursor-default border-dashed border-[#7fbdeb] bg-[#CDE7FB]'
-                      : locked
-                        ? 'cursor-not-allowed border-[#9fd0f4] bg-[#CDE7FB]'
-                        : 'border-[#5bb8f2] bg-[#0086DB] shadow-sm hover:-translate-y-0.5 hover:bg-[#0078C6] hover:shadow-lg'
+                    locked
+                      ? 'cursor-not-allowed border-[#9fd0f4] bg-[#CDE7FB]'
+                      : 'border-[#5bb8f2] bg-[#0086DB] shadow-sm hover:-translate-y-0.5 hover:bg-[#0078C6] hover:shadow-lg'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <Icon d={m.icon} muted={!!locked} />
-                    {m.comingSoon && <span className="rounded bg-white px-2 py-0.5 text-sm text-slate-600">規劃中</span>}
+                    {m.planned && <span className="rounded bg-white px-2 py-0.5 text-sm text-slate-600">規劃中</span>}
                     {!locked && access === 'read' && (
                       <span className="rounded bg-white px-2 py-0.5 text-sm font-medium text-amber-700">只能看</span>
                     )}
-                    {locked && !m.comingSoon && (
+                    {locked && (
                       <span className="text-slate-500">
                         <LockIcon />
                       </span>
                     )}
                   </div>
                   <span className={`text-[28px] font-bold leading-tight ${locked ? 'text-slate-600' : 'text-white'}`}>
-                    {m.name}
+                    {m.code && <span className="block">{m.code}</span>}
+                    <span className={m.code ? 'block text-xl' : ''}>{m.name}</span>
                   </span>
                   {!locked && <Kpi mod={m} kpis={kpis} />}
                 </button>

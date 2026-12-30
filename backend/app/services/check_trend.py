@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from types import SimpleNamespace
 
 from ..models import CheckCountImport, CheckPhotoInspection, FactCheckItem
 from .check_monitor import (
@@ -33,11 +34,13 @@ from .check_monitor import (
     due_this_shift,
     item_interval,
     item_key,
+    key_aliases,
+    made_this_shift,
     shift_bounds,
     shift_of,
     utc,
 )
-from .site_settings import SiteSettings, default_settings
+from .site_settings import SiteSettings, default_settings, split_models
 
 
 def _shifts_of_day(day: dt.date, settings: SiteSettings) -> list[dict]:
@@ -49,11 +52,25 @@ def _shifts_of_day(day: dt.date, settings: SiteSettings) -> list[dict]:
                 "name": shift.name,
                 "hours": shift.hours,
                 "first": i == 0,
+                "names": [s.name for s in settings.shifts_on(day)],
                 "start": start.astimezone(dt.timezone.utc),
                 "end": end.astimezone(dt.timezone.utc),
             }
         )
     return shifts
+
+
+def _rule_at(item, shift: dict):
+    """這一班適用的頻率／班別／機種：設定改過時，改之前就結束的班用當時的設定。"""
+    for old in getattr(item, "old_rules", None) or []:
+        if shift["end"] <= dt.datetime.fromisoformat(old["until"]):
+            return SimpleNamespace(
+                frequency=old["frequency"],
+                interval_hours=old["intervalHours"],
+                shifts=old["shifts"],
+                models=old["models"],
+            )
+    return item
 
 
 def counts_on(
@@ -115,14 +132,16 @@ def _trend(
 
     records = sorted(records, key=lambda r: utc(r.inspected_at), reverse=True)
     # 匯入列沒有 KPOV 編號：依設備代碼＋點檢內容對回目前的點檢項目，對不到的另列一項
-    by_content = {(i.equipment_code or "", (i.check_content or "").strip()): i for i in items}
+    aliases = key_aliases(items)
+    by_content: dict[tuple, tuple] = {}
+    for known, current in aliases.items():
+        by_content.setdefault((known[0], known[2]), current)
 
     def _key(r) -> tuple:
-        if getattr(r, "kpov_no", None) is None:
-            item = by_content.get((r.equipment_code or "", (r.check_content or "").strip()))
-            if item is not None:
-                return item_key(item.equipment_code, item.kpov_no, item.check_content)
-        return item_key(r.equipment_code, getattr(r, "kpov_no", None), r.check_content)
+        key = item_key(r.equipment_code, getattr(r, "kpov_no", None), r.check_content)
+        if key not in aliases and not key[1]:
+            return by_content.get((key[0], key[2]), key)
+        return aliases.get(key, key)
 
     # 點檢時段：拍照點檢＋匯入的點檢（_slots 需要新到舊）
     by_item: dict[tuple, list] = {}
@@ -141,13 +160,19 @@ def _trend(
         current_shift(utc(r.inspected_at), settings)["start"] for r in [*records, *imported]
     }
 
+    models_in: dict[dt.datetime, set[str]] = {}  # 各班點檢過的機種
+    for r in records:
+        if getattr(r, "product_model", None):
+            start = current_shift(utc(r.inspected_at), settings)["start"]
+            models_in.setdefault(start, set()).update(split_models(r.product_model))
+
     per_item: dict[tuple, dict[str, int]] = {}
     item_due: dict[tuple, int] = {}  # 各點檢項目已到點檢時間的格數
     series = []
     due = 0  # 已到點檢時間的格數（不含進行中尚未點、未到的時段）
     for offset in range(days):
         day = first_day + dt.timedelta(days=offset)
-        missed = expected = 0
+        missed = expected = day_due = 0
         for shift in _shifts_of_day(day, settings):
             if shift["start"] > now or tracking_from is None or shift["start"] < tracking_from:
                 continue
@@ -156,16 +181,21 @@ def _trend(
             ] not in worked_shifts:
                 continue
             for item in items:
-                if not due_this_shift(item, shift):
-                    continue  # 每日一次只算當天第一班
-                interval = item_interval(item, shift)
+                rule = _rule_at(item, shift)
+                # 每日一次只算當天第一個適用的班；限定機種的項目只算有點檢那個機種的班
+                if not due_this_shift(rule, shift) or not made_this_shift(
+                    rule, models_in.get(shift["start"], set())
+                ):
+                    continue
+                interval = item_interval(rule, shift)
                 key = item_key(item.equipment_code, item.kpov_no, item.check_content)
-                slots = _slots(by_item.get(key, []), shift, interval, now)
+                slots = _slots(by_item.get(key, []), shift, interval, now, item)
                 expected += len(slots)
                 slots_due = sum(
                     1 for s in slots if s["state"] not in (SLOT_CURRENT, SLOT_UPCOMING)
                 )
                 due += slots_due
+                day_due += slots_due
                 item_due[key] = item_due.get(key, 0) + slots_due
                 item_missed = sum(1 for s in slots if s["state"] == SLOT_MISSED)
                 missed += item_missed
@@ -179,6 +209,7 @@ def _trend(
                 "inspected": 0,
                 "missed": missed,
                 "expected": expected,
+                "due": day_due,
             }
         )
 
@@ -210,7 +241,7 @@ def _trend(
                 else (getattr(r, "station", None) or r.equipment_code),
                 "equipmentCode": r.equipment_code,
                 "kpovNo": item.kpov_no if item else getattr(r, "kpov_no", None),
-                "checkContent": r.check_content,
+                "checkContent": item.check_content if item else r.check_content,
                 "kpivControlLevel": item.kpiv_control_level if item else None,
                 "total": 0,
                 "warn": 0,

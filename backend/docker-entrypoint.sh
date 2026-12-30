@@ -1,6 +1,6 @@
 #!/bin/sh
 # 以 root 啟動：先把資料目錄（照片等上傳檔）交給 app 使用者，再降權執行後端。
-# 平台掛上來的 volume（Zeabur、docker compose 具名 volume）通常屬於 root，
+# 平台掛上來的 volume（docker compose 具名 volume）通常屬於 root，
 # 直接以非 root 啟動會寫不進去，拍照點檢上傳就會失敗。
 #
 # QCM_LITESTREAM=1（Cloudflare 部署）：容器磁碟是暫時的，SQLite 交給 Litestream——

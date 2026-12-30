@@ -8,6 +8,9 @@ WJ1～WJ8 各一列，沒有資料的廠全部為 0；畫面上的全公司數�
 - eightD：與製程風險管理的完成率、逾期圓餅相同（全部維修，逾期含已完成但晚於預計的）。
 - checks：Level 3 點檢，與總覽、點檢看板同一份計算；只給分子與分母，比率由畫面加總後再算。
 - byLine：上述等級、8D、點檢的各線數字，加總等於該廠。
+- history：依 buckets 的歷程（v2.69）。levels／worsened 是每一段結束時（最後一段為現在）的狀態，
+  所以最後一點等於 levels／worsened；eightD 依不良發生（測試）日歸段；checks 依點檢日。
+- worsenedKpovs：現在仍惡化的 KPOV 項數（同名合併），加總等於 worsened。
 - repairs／complaintRecords：趨勢（依 buckets，廠區當地日期）與同一段時間的 KPOV 筆數（同名合併），
   所以 KPOV 加總等於折線加總。
 """
@@ -23,9 +26,10 @@ from sqlalchemy.orm import Session
 from ..models import FactComplaint, FactRepair, ImportBatch
 from .auth import PLANTS
 from .due import DUE_OVERDUE, due_status, site_date, site_today
-from .lifecycle import build_states
+from .lifecycle import KpovState, build_states
 from .overview import line_checks
 from .query import CHANGE_WINDOWS, in_bounds, window_bounds
+from .site_time import SITE_TZ, moment
 
 MONTHS = 12
 # 期間為天時也畫 7 天，只有一個點看不出趨勢
@@ -46,6 +50,41 @@ def trend_buckets(window: str, today: dt.date) -> list[str]:
     return [(today - dt.timedelta(days=n)).isoformat() for n in range(days - 1, -1, -1)]
 
 
+def bucket_start(bucket: str) -> dt.date:
+    return dt.date.fromisoformat(bucket if len(bucket) == 10 else f"{bucket}-01")
+
+
+def bucket_ends(buckets: list[str]) -> list[dt.datetime]:
+    """每一段結束的時刻（廠區時間的隔天 00:00）；最後一段到現在為止。"""
+    starts = [bucket_start(b) for b in buckets[1:]]
+    ends = [dt.datetime.combine(d, dt.time.min, SITE_TZ) for d in starts]
+    return [*ends, dt.datetime.now(dt.timezone.utc)]
+
+
+def _levels_over_time(state: KpovState, ends: list[dt.datetime]) -> list[int | None]:
+    """各段結束時的等級；state.events 已依生效時間排序。"""
+    out, level, i = [], state.level_baseline, 0
+    for n, end in enumerate(ends):
+        last = n == len(ends) - 1
+        while i < len(state.events):
+            at = moment(state.events[i].effective_at)
+            if at > end or (at == end and not last):
+                break
+            level = state.events[i].level_after
+            i += 1
+        out.append(level)
+    return out
+
+
+def _history(size: int) -> dict:
+    return {
+        "levels": [[0, 0, 0, 0] for _ in range(size)],
+        "worsened": [0] * size,
+        "eightD": [{"done": 0, "total": 0, "overdue": 0} for _ in range(size)],
+        "checks": [dict.fromkeys(CHECK_KEYS, 0) for _ in range(size)],
+    }
+
+
 def _counts() -> dict:
     return {
         "levels": [0, 0, 0, 0],
@@ -62,6 +101,8 @@ def _empty(plant: str, size: int) -> dict:
         **_counts(),
         "complaints": 0,
         "byLine": [],
+        "history": _history(size),
+        "worsenedKpovs": Counter(),
         "repairs": {"trend": [0] * size, "kpovs": Counter()},
         "complaintRecords": {"trend": [0] * size, "kpovs": Counter()},
     }
@@ -76,6 +117,8 @@ def _add_line(
     today: dt.date,
 ) -> None:
     bounds = window_bounds(window)
+    history = row["history"]
+    ends = bucket_ends(list(index))
     line = {"dataset": batch.dataset, **_counts()}
 
     names: dict[str, str] = {}
@@ -87,21 +130,36 @@ def _add_line(
         if level is not None:
             line["levels"][level] += 1
         line["worsened"] += state.is_escalated_open
+        if state.is_escalated_open:
+            row["worsenedKpovs"][kpov.kpov_name or kpov.kpov_no or "未填 KPOV"] += 1
+        for i, past in enumerate(_levels_over_time(state, ends)):
+            if past is not None:
+                history["levels"][i][past] += 1
+                base = state.level_baseline
+                history["worsened"][i] += base is not None and past > base
 
     key_length = len(next(iter(index)))  # YYYY-MM 或 YYYY-MM-DD
 
-    def add_record(key: str, at: dt.datetime | None, kpov_no: str | None) -> None:
+    def bucket_of(at: dt.datetime | None) -> int | None:
         day = site_date(at)
-        bucket = index.get(day.isoformat()[:key_length]) if day and day <= today else None
+        return index.get(day.isoformat()[:key_length]) if day and day <= today else None
+
+    def add_record(key: str, at: dt.datetime | None, kpov_no: str | None) -> None:
+        bucket = bucket_of(at)
         if bucket is not None:
             row[key]["trend"][bucket] += 1
             row[key]["kpovs"][names.get(kpov_no) or kpov_no or "未填 KPOV"] += 1
 
     for r in session.scalars(select(FactRepair).where(FactRepair.batch_id == batch.id)):
         due = due_status(r.d8_planned_at, r.d8_done_at, today)
-        line["eightD"]["total"] += 1
-        line["eightD"]["done"] += r.d8_done_at is not None
-        line["eightD"]["overdue"] += bool(due and due["status"] == DUE_OVERDUE)
+        groups = [line["eightD"]]
+        bucket = bucket_of(r.tested_at)
+        if bucket is not None:
+            groups.append(history["eightD"][bucket])
+        for group in groups:
+            group["total"] += 1
+            group["done"] += r.d8_done_at is not None
+            group["overdue"] += bool(due and due["status"] == DUE_OVERDUE)
         add_record("repairs", r.tested_at, r.kpov_no)
 
     for at, kpov_no in session.execute(
@@ -112,8 +170,16 @@ def _add_line(
         add_record("complaintRecords", at, kpov_no)
         row["complaints"] += in_bounds(at, bounds)
 
-    totals = line_checks(session, batch, CHANGE_WINDOWS[window])["totals"]
-    line["checks"] = {key: totals[source] for key, source in CHECK_KEYS.items()}
+    checks = line_checks(session, batch, CHANGE_WINDOWS[window])
+    line["checks"] = {key: checks["totals"][source] for key, source in CHECK_KEYS.items()}
+    days = (today - bucket_start(next(iter(index)))).days + 1
+    if days > CHANGE_WINDOWS[window]:  # 期間為天時圖上仍畫 7 天
+        checks = line_checks(session, batch, days)
+    for day in checks["series"]:
+        bucket = index.get(day["date"][:key_length])
+        if bucket is not None:
+            for key in CHECK_KEYS:
+                history["checks"][bucket][key] += day[key]
 
     row["lines"] += 1
     row["byLine"].append(line)
@@ -122,6 +188,11 @@ def _add_line(
     for group in ("eightD", "checks"):
         for key, n in line[group].items():
             row[group][key] += n
+
+
+def _ranked(counts: Counter) -> list[dict]:
+    ordered = sorted(counts.items(), key=lambda x: (-x[1], x[0]))
+    return [{"name": name, "count": n} for name, n in ordered]
 
 
 def summary(session: Session, batches: list[ImportBatch], window: str) -> dict:
@@ -136,6 +207,6 @@ def summary(session: Session, batches: list[ImportBatch], window: str) -> dict:
     for row in rows.values():
         row["byLine"].sort(key=lambda x: x["dataset"])
         for key in ("repairs", "complaintRecords"):
-            ordered = sorted(row[key]["kpovs"].items(), key=lambda x: (-x[1], x[0]))
-            row[key]["kpovs"] = [{"name": name, "count": n} for name, n in ordered]
+            row[key]["kpovs"] = _ranked(row[key]["kpovs"])
+        row["worsenedKpovs"] = _ranked(row["worsenedKpovs"])
     return {"window": window, "buckets": buckets, "plants": list(rows.values())}

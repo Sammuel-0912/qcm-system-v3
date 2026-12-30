@@ -158,7 +158,7 @@ def test_photo_api_names_and_equipment_name(client):
     schema = body["multipart/form-data"]["schema"]
     schema = spec["components"]["schemas"][schema["$ref"].rsplit("/", 1)[1]]
     assert set(schema["properties"]) == {
-        "equipment_code", "equipment_name", "kpov_no", "check_content", "status", "note", "file"}
+        "equipment_code", "equipment_name", "kpov_no", "check_content", "status", "note", "product_model", "file"}
     assert set(schema["required"]) == {"equipment_code", "check_content", "file"}
 
     assert send(form).status_code == 201
@@ -337,6 +337,7 @@ def test_photo_inspection_dashboard(client):
         "點檢結果",
         "異常說明",
         "緊急措施",
+        "機種",
         "照片",
         "原圖連結",
     ]
@@ -347,9 +348,10 @@ def test_photo_inspection_dashboard(client):
     assert ws.cell(2, 2).value in ("白班", "夜班")
     assert [ws.cell(r, 8).value for r in (2, 3)] == ["正常", "異常"]
     assert ws.cell(2, 10).value == "更換治具後重新點檢"
-    assert len(ws._images) == 1 and ws.cell(2, 11).value is None
-    assert ws.cell(3, 11).value == "照片遺失"
-    assert ws.cell(2, 12).hyperlink.target == "https://qcm.example.com" + oldest["photoUrl"]
+    assert len(ws._images) == 1 and ws.cell(2, 12).value is None
+    assert ws._images[0].anchor._from.col == 11  # 照片欄
+    assert ws.cell(3, 12).value == "照片遺失"
+    assert ws.cell(2, 13).hyperlink.target == "https://qcm.example.com" + oldest["photoUrl"]
     # 篩選與列表相同；沒有符合的紀錄回 404；baseUrl 不是 http(s) 回 422
     assert (
         client.get(

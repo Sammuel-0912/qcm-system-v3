@@ -406,13 +406,10 @@ export function RecordDetailDrawer({
             {repair.record && <OriginBox kind="repair" id={repair.id} info={repair.record} onResolved={onResolved} />}
             {facts}
             <PhotoBox title="基本資料" photos={photosOf('basic')} />
-            {/* 系統新增的維修沒有短期、長期對策（v2.48）；之前填過的照樣顯示 */}
-            {(!repairSystem || repair.emergencyMeasure || repair.improvement || photosOf('short').length > 0 || photosOf('long').length > 0) && (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Measure title="緊急措施" text={repair.emergencyMeasure} at={repair.emergencyMeasureAt} tone="text-red-600" photos={photosOf('short')} />
-                <Measure title="長期措施（改善措施）" text={repair.improvement} at={repair.improvementAt} tone="text-slate-500" photos={photosOf('long')} />
-              </div>
-            )}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Measure title="緊急措施" text={repair.emergencyMeasure} at={repair.emergencyMeasureAt} tone="text-red-600" photos={photosOf('short')} />
+              <Measure title="長期措施（改善措施）" text={repair.improvement} at={repair.improvementAt} tone="text-slate-500" photos={photosOf('long')} />
+            </div>
             <PhotoBox title="改善對策" photos={photosOf('action')} />
             <EightDPanel
               data={repair.eightD}

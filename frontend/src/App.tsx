@@ -12,6 +12,8 @@ import UsersPage from './pages/UsersPage'
 import ImportHistoryPage from './pages/ImportHistoryPage'
 import LineSettingsPage from './pages/LineSettingsPage'
 import RiskPriorityPage from './pages/RiskPriorityPage'
+import CheckItemsPage from './pages/CheckItemsPage'
+import StopListPage from './pages/StopListPage'
 import Level3Page from './pages/Level3Page'
 import ImportCheckPage from './pages/ImportCheckPage'
 import RiskSettingsPage from './pages/RiskSettingsPage'
@@ -20,9 +22,9 @@ import AgentPage from './pages/AgentPage'
 import KpovMasterPage from './pages/KpovMasterPage'
 import KpovDictionaryPage from './pages/KpovDictionaryPage'
 import EquipKpivPage from './pages/EquipKpivPage'
-import EquipQcPage from './pages/EquipQcPage'
+import PlannedPage from './pages/PlannedPage'
 import ModulesPage from './pages/ModulesPage'
-import { canOpen, lockReason } from './modules'
+import { canOpen } from './modules'
 
 /**
  * 需要登入的頁面；切換資料集（線別）時以 key 重新掛載，各頁自然重抓資料。
@@ -41,9 +43,9 @@ function Protected({
   const location = useLocation()
   if (user === undefined) return <div className="p-10 text-center text-sm text-slate-500">載入中…</div>
   if (user === null) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
-  const { ok, mod } = canOpen(location.pathname, user.role)
+  const { ok, reason } = canOpen(location.pathname, user.role)
   if (!ok || (admin && !isAdmin) || (superOnly && !isSuper)) {
-    return <Navigate to="/home" replace state={{ denied: mod ? lockReason(mod) : '沒有這個頁面的權限' }} />
+    return <Navigate to="/home" replace state={{ denied: reason ?? '沒有這個頁面的權限' }} />
   }
   return <div key={dataset ?? 'none'}>{children}</div>
 }
@@ -75,12 +77,16 @@ export default function App() {
       <Route path="/admin/risk-compare" element={<Protected admin><RiskComparePage /></Protected>} />
       <Route path="/risk" element={<Protected><RiskPriorityPage /></Protected>} />
       <Route path="/level3" element={<Protected><Level3Page /></Protected>} />
-      <Route path="/level3/dashboard" element={<Protected><ArDashboardPage /></Protected>} />
+      <Route path="/stop-list" element={<Protected><StopListPage /></Protected>} />
+      <Route path="/level3/check-items" element={<Protected><CheckItemsPage /></Protected>} />
+      {/* 高風險點檢看板併成一個入口（v2.65），舊網址導過去 */}
+      <Route path="/level3/dashboard" element={<Navigate to="/ar/dashboard" replace />} />
+      <Route path="/dqa" element={<Protected><PlannedPage /></Protected>} />
+      <Route path="/vqa" element={<Protected><PlannedPage /></Protected>} />
       <Route path="/agent" element={<Protected><AgentPage /></Protected>} />
       <Route path="/import-check" element={<Protected><ImportCheckPage /></Protected>} />
       <Route path="/kpov-dictionary" element={<Protected><KpovDictionaryPage /></Protected>} />
       <Route path="/equip-levels/params" element={<Protected><EquipKpivPage /></Protected>} />
-      <Route path="/equip-levels/qc" element={<Protected><EquipQcPage /></Protected>} />
       <Route path="/quality" element={<Protected><QualityPage /></Protected>} />
       <Route path="/complaints" element={<Protected><ComplaintsPage /></Protected>} />
       <Route path="/process" element={<Protected><ProcessPage /></Protected>} />

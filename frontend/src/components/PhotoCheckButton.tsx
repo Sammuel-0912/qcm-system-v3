@@ -7,12 +7,16 @@ import { shrinkImage } from '../utils/image'
 type Props = {
   item: Pick<CheckMonitorRow, 'equipmentCode' | 'kpovNo' | 'checkContent'>
   onUploaded: () => void
+  /** 目前生產的機種，一起記到紀錄 */
+  model?: string
+  /** 還不能拍的原因（例：還沒選機種）；有值就停用按鈕 */
+  blocked?: string
   /** compact：表格內的小按鈕；預設為手機頁的大按鈕＋異常勾選 */
   compact?: boolean
 }
 
 /** 拍照點檢：選／拍一張照片，上傳成功即記一次點檢（預設正常，可回報異常） */
-export function PhotoCheckButton({ item, onUploaded, compact = false }: Props) {
+export function PhotoCheckButton({ item, onUploaded, model, blocked, compact = false }: Props) {
   const { canWrite } = useAuth()
   const inputRef = useRef<HTMLInputElement>(null)
   const [abnormal, setAbnormal] = useState(false)
@@ -36,6 +40,7 @@ export function PhotoCheckButton({ item, onUploaded, compact = false }: Props) {
         file: await shrinkImage(file),
         status: pending.current.status,
         note: pending.current.note,
+        model,
       })
       setMessage({ ok: true, text: pending.current.status === 'warn' ? '已上傳：異常' : '已上傳：正常' })
       setAbnormal(false)
@@ -73,22 +78,22 @@ export function PhotoCheckButton({ item, onUploaded, compact = false }: Props) {
         <span className="inline-flex gap-2">
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || Boolean(blocked)}
             onClick={() => pick('ok')}
             className="h-9 rounded-md border border-slate-300 px-3 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-            title="上傳照片，記為正常"
+            title={blocked ?? '上傳照片，記為正常'}
           >
             {busy ? '上傳中…' : '📷 拍照'}
           </button>
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || Boolean(blocked)}
             onClick={() => {
               const text = window.prompt('異常說明（可留空）')
               if (text !== null) pick('warn', text)
             }}
             className="h-9 rounded-md border border-red-200 px-3 text-sm text-red-700 hover:bg-red-50 disabled:opacity-40"
-            title="上傳照片，記為異常"
+            title={blocked ?? '上傳照片，記為異常'}
           >
             異常
           </button>

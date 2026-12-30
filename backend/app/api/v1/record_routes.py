@@ -13,8 +13,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from ...db import get_session
-from ...importer.excel import ImportReport
-from ...importer.level_events import rederive_batch_events
+from ...importer.level_events import rederive_and_record as _rederive
 from ...models import FactComplaint, FactRepair
 from ...services import eight_d_edit, measure_photos
 from ...services import record_create as R
@@ -23,18 +22,6 @@ from ...services.write_lock import write_scope
 from ..deps import Scope, current_scope
 
 router = APIRouter(prefix="/api/v1", tags=["records"])
-
-
-def _rederive(session: Session, batch, *, drop: FactRepair | None = None) -> None:
-    """重算整個批次的等級事件，並更新批次的筆數與等級事件摘要（同刪除維修，spec §26）。"""
-    report = ImportReport()
-    total = rederive_batch_events(session, batch, report, drop=drop)
-    counts = dict(batch.row_counts or {})
-    counts["levelEvents"] = total
-    batch.row_counts = counts
-    log = dict(batch.error_log or {})
-    log["levelEventSummary"] = report.as_dict()["levelEventSummary"]
-    batch.error_log = log
 
 
 def _bump(batch, key: str, delta: int) -> None:
