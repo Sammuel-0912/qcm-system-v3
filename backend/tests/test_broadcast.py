@@ -74,7 +74,7 @@ def test_broadcast_alerts_only_list_items_needing_attention(app_ctx):
     by_kind: dict[str, list] = {}
     for a in b["alerts"]:
         by_kind.setdefault(a["kind"], []).append(a)
-    assert set(by_kind) <= {"missed", "warn", "escalatedL3", "level3New"}
+    assert set(by_kind) <= {"block", "missed", "warn", "escalatedL3", "level3New"}
 
     warn = by_kind["warn"]
     assert [(a["equipmentCode"], a["text"], a["count"]) for a in warn] == [

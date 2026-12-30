@@ -32,25 +32,26 @@ from ...models import (
     CheckPhotoInspection,
     DimEquipment,
     FactChangeRecord,
-    FactCheckItem,
     FactComplaint,
     FactLevelEvent,
     FactRepair,
     ImportBatch,
     User,
 )
+from ...services.block import open_blocks
 from ...services.broadcast import line_broadcast
 from ...services.measure_rows import events_by_repair, pcn_row, repair_row
 from ...importer.mapping import REPAIR_EIGHT_D_PREFIX as M_REPAIR_PREFIX
 from ...services.eight_d import eight_d_out
 from ...services import eight_d_edit, measure_photos
 from ...services import record_create, record_export
-from ...services.site_settings import get_settings
+from ...services.site_settings import get_settings, join_models, line_models, picked_models
 from ...services.station_levels import event_levels, kpov_levels, station_order
 from ...services.tracking import complaint_summary, paginate, process_summary
 from ...services.check_monitor import (
     check_items,
     item_key,
+    key_aliases,
     monitor_rows,
     shift_of,
     shift_payload,
@@ -449,6 +450,7 @@ def get_check_monitor(
         row["kpiv"] = device_level(by_code.get(row["equipmentCode"], []))
     return {
         "items": rows,
+        "models": line_models(scope.dataset),
         "hasKpiv": bool(kpiv),
         "summary": summarize_rows(rows),
         "shift": shift_payload(settings=settings),
@@ -659,7 +661,7 @@ def get_station_risk(
     維修依測試時間、客訴依客訴日期落在區間內計數。Level 取「發生當時」：
     維修＝該筆的惡化事件後 Level；客訴＝改善前 Level。前端依 worstLevel 上卡片底色。
     客訴未填設備ID 者無法歸到任何站，另計 unmappedComplaints。不套用上方篩選：
-    地圖本身就是全線一覽。
+    地圖本身就是全線一覽。blocks 為還沒解除的停線數（spec §70），不受期間影響。
     """
     batch = scope.batch
     now = dt.datetime.now(dt.timezone.utc)
@@ -671,9 +673,10 @@ def get_station_risk(
         return since <= moment(value) <= now
 
     stations: dict[str, dict] = {}
+    empty = {"repairs": 0, "complaints": 0, "blocks": 0, "worstLevel": None}
 
     def record(code: str, kind: str, level: int | None) -> None:
-        entry = stations.setdefault(code, {"repairs": 0, "complaints": 0, "worstLevel": None})
+        entry = stations.setdefault(code, dict(empty))
         entry[kind] += 1
         if level is not None and (entry["worstLevel"] is None or level > entry["worstLevel"]):
             entry["worstLevel"] = level
@@ -696,6 +699,9 @@ def get_station_risk(
             record(code, "complaints", level_before)
         else:
             unmapped += 1
+
+    for block in open_blocks(session, batch.id):
+        stations.setdefault(block["equipmentCode"], dict(empty))["blocks"] += 1
 
     return {
         "window": window,
@@ -1337,19 +1343,30 @@ PHOTO_SUBDIR = "checks"
 @router.get("/check-items")
 def get_check_items(
     station: str | None = None,
+    model: str | None = None,
     scope: Scope = Depends(current_scope),
     session: Session = Depends(get_session),
 ):
-    """拍照點檢頁：站別清單，與指定站別的點檢項目＋本班進度。"""
+    """拍照點檢頁：站別清單，與指定站別的點檢項目＋本班進度。
+
+    model：目前生產的機種（或「全部」），只列適用的項目；不給就全部列出。models 為這條線可選的機種。
+    """
     batch = scope.batch
-    items = check_items(session, batch.id)
+    picked = set(picked_models(scope.dataset, model))
+    items = [
+        i
+        for i in check_items(session, batch.id)
+        if not model or not getattr(i, "models", None) or picked & set(i.models)
+    ]
     stations = sorted({i.station for i in items if i.station and i.equipment_code})
     selected = [i for i in items if i.station == station and i.equipment_code] if station else []
     return {
         "stations": stations,
+        "models": line_models(scope.dataset),
         "items": monitor_rows(
             session,
             selected,
+            model=model,
             dataset=scope.dataset,
             settings=(settings := get_settings(session, scope.dataset)),
         ),
@@ -1370,6 +1387,7 @@ class CheckInspectionForm(BaseModel):
     check_content: str = Field(description="點檢內容，須與點檢項目的文字相同")
     status: str = Field("ok", pattern="^(ok|warn)$", description="ok 正常、warn 異常")
     note: str | None = Field(None, description="異常說明")
+    product_model: str | None = Field(None, description="機種（選填）；須是這條線可選的機種，或「全部」")
     file: UploadFile = Field(description="點檢照片")
 
     @model_validator(mode="before")
@@ -1378,7 +1396,13 @@ class CheckInspectionForm(BaseModel):
         if not isinstance(data, dict):
             return data
         data = dict(data)
-        for name in ("equipment_code", "equipment_name", "kpov_no", "check_content"):
+        for name in (
+            "equipment_code",
+            "equipment_name",
+            "kpov_no",
+            "check_content",
+            "product_model",
+        ):
             head, *rest = name.split("_")
             old = data.pop(head + "".join(w.title() for w in rest), None)
             if old is not None and data.get(name) is None:
@@ -1396,16 +1420,25 @@ def create_check_inspection(
     batch = scope.batch
     equipment_code, kpov_no, file = form.equipment_code, form.kpov_no or None, form.file
     content = form.check_content.strip()
-    item = session.scalars(
-        select(FactCheckItem).where(
-            FactCheckItem.batch_id == batch.id,
-            FactCheckItem.equipment_code == equipment_code,
-            FactCheckItem.check_content == content,
-            (FactCheckItem.kpov_no == kpov_no) if kpov_no else FactCheckItem.kpov_no.is_(None),
-        )
-    ).first()
+    key = item_key(equipment_code, kpov_no, content)
+    item = next(
+        (
+            i
+            for i in check_items(session, batch.id, {equipment_code})
+            if item_key(i.equipment_code, i.kpov_no, i.check_content) == key
+        ),
+        None,
+    )
     if item is None:
         raise HTTPException(status_code=404, detail="找不到這個點檢項目，請重新整理後再試")
+    model = (form.product_model or "").strip() or None
+    picked = picked_models(scope.dataset, model)
+    if model and not (picked and set(picked) <= set(line_models(scope.dataset))):
+        raise HTTPException(status_code=422, detail="這條線沒有這個機種")
+    if getattr(item, "models", None):  # 限定機種的項目只記它適用的
+        picked = [m for m in picked if m in item.models]
+    if model and not picked:
+        raise HTTPException(status_code=422, detail=f"這個項目不適用機種 {model}")
 
     ext, data = read_photo(file)
     storage = get_storage()
@@ -1420,6 +1453,7 @@ def create_check_inspection(
             status=form.status,
             note=(form.note or "").strip() or None,
             photo_url=storage_url_for(key),
+            product_model=join_models(picked),
             dataset=scope.dataset,
         )
         session.add(record)
@@ -1469,10 +1503,8 @@ def _photo_records(
     if status:
         stmt = stmt.where(CheckPhotoInspection.status == status)
     records = session.scalars(stmt).all()
-    current = {
-        item_key(i.equipment_code, i.kpov_no, i.check_content)
-        for i in check_items(session, batch.id)
-    }
+    # 停用的項目與改過內容的項目，之前的紀錄都要留著
+    current = key_aliases(check_items(session, batch.id, include_inactive=True))
     records = [
         r for r in records if item_key(r.equipment_code, r.kpov_no, r.check_content) in current
     ]
@@ -1486,10 +1518,12 @@ def _photo_records(
 
 def _control_levels(session: Session, batch: ImportBatch) -> dict[tuple, str | None]:
     """目前點檢項目的 KPIV(x) 管控等級，以（設備, KPOV, 點檢內容）對應。"""
-    return {
+    items = check_items(session, batch.id, include_inactive=True)
+    levels = {
         item_key(i.equipment_code, i.kpov_no, i.check_content): i.kpiv_control_level
-        for i in check_items(session, batch.id)
+        for i in items
     }
+    return {known: levels[current] for known, current in key_aliases(items).items()}
 
 
 def _photo_out(
@@ -1502,6 +1536,7 @@ def _photo_out(
         "station": names.get(record.equipment_code, record.equipment_code),
         "kpovNo": record.kpov_no,
         "checkContent": record.check_content,
+        "productModel": record.product_model,
         "kpivControlLevel": levels.get(
             item_key(record.equipment_code, record.kpov_no, record.check_content)
         ),
@@ -1633,7 +1668,7 @@ def check_inspection_trend(
         select(CheckCountImport).where(CheckCountImport.dataset == scope.dataset)
     ).all()
     return check_trend(
-        check_items(session, scope.batch.id),
+        check_items(session, scope.batch.id, include_inactive=True),
         _photo_records(session, scope.batch),
         days,
         imported=imported,
@@ -1855,6 +1890,10 @@ def export_check_inspections(
         "原圖連結",
     ]
     widths = [12, 8, 20, 18, 13, 12, 36, 10, 24, 24, 35, 14]
+    with_model = bool(line_models(scope.dataset))  # 不分機種的線不多一欄
+    if with_model:
+        headers.insert(10, "機種")
+        widths.insert(10, 14)
     photo_col, link_col = headers.index("照片") + 1, headers.index("原圖連結") + 1
     if truncated:
         ws.append([f"僅匯出最新 {EXPORT_MAX_ROWS} 筆，請縮小時間範圍後再匯出其餘紀錄"])
@@ -1885,6 +1924,7 @@ def export_check_inspections(
                 "正常" if r.status == "ok" else "異常",
                 r.note,
                 r.emergency_measure,
+                *([r.product_model] if with_model else []),
                 None,
                 None,
             ]

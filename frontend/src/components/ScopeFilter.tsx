@@ -1,11 +1,18 @@
+import { useState } from 'react'
 import type { DatasetInfo } from '../api/client'
 import { PLANTS } from '../api/client'
+import { useBlank } from '../blank'
 import { ACTIVE_REGION, REGIONS } from '../regions'
 
 /** 總覽的範圍：[] = Delta（全公司）、[廠區]、[廠區, 產品廠]、[廠區, 產品廠, 線別] */
 export type ScopePath = string[]
 
 const LABELS = ['廠區', '產品廠', '線別'] as const
+
+/** 各線的機種：先手動列出；只有選單，還不會篩選數字 */
+const LINE_MODELS: Record<string, string[]> = {
+  'WJ1/DCS/PM1': ['3915102661', '3915102662'],
+}
 
 const parts = (d: DatasetInfo) => [d.plant, d.factory, d.line]
 
@@ -33,6 +40,12 @@ export function ScopeFilter({ datasets, path, canSeeAll, onChange }: Props) {
       ›
     </span>
   )
+  // 記下是哪條線選的機種，換線就回到「全部」
+  const line = path.join('/')
+  const { blank } = useBlank()
+  const models = (!blank && LINE_MODELS[line]) || []
+  const [picked, setPicked] = useState({ line: '', model: '' })
+  const model = picked.line === line ? picked.model : ''
   const live = new Set(datasets.map((d) => d.plant))
 
   const select = (i: number) => {
@@ -54,7 +67,7 @@ export function ScopeFilter({ datasets, path, canSeeAll, onChange }: Props) {
           value={chosen}
           disabled={disabled}
           onChange={(e) => onChange([...path.slice(0, i), ...(e.target.value ? [e.target.value] : [])])}
-          className={`h-10 w-full rounded-md border bg-white px-3 text-sm disabled:bg-slate-100 disabled:text-slate-500 sm:min-w-36 ${
+          className={`h-10 w-full rounded-md border bg-white px-3 text-sm disabled:bg-slate-100 disabled:text-slate-500 sm:w-32 ${
             chosen && !plantLocked ? 'border-[#0086DB] font-semibold text-slate-900 ring-1 ring-[#0086DB]' : 'border-slate-300 text-slate-700'
           }`}
         >
@@ -98,7 +111,7 @@ export function ScopeFilter({ datasets, path, canSeeAll, onChange }: Props) {
             <select
               value={ACTIVE_REGION}
               onChange={() => undefined}
-              className="h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-700 sm:min-w-28"
+              className="h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-700 sm:w-32"
             >
               {REGIONS.map(({ name }) => (
                 <option key={name} value={name} disabled={name !== ACTIVE_REGION}>
@@ -116,6 +129,25 @@ export function ScopeFilter({ datasets, path, canSeeAll, onChange }: Props) {
       {select(1)}
       {arrow}
       {select(2)}
+      {arrow}
+      <label className="min-w-0 flex-[1_1_44%] sm:flex-none">
+        <span className="mb-1 block text-xs font-medium text-slate-500">機種</span>
+        <select
+          value={model}
+          disabled={!models.length}
+          onChange={(e) => setPicked({ line, model: e.target.value })}
+          className={`h-10 w-full rounded-md border bg-white px-3 text-sm disabled:bg-slate-100 disabled:text-slate-500 sm:min-w-36 ${
+            model ? 'border-[#0086DB] font-semibold text-slate-900 ring-1 ring-[#0086DB]' : 'border-slate-300 text-slate-700'
+          }`}
+        >
+          <option value="">全部</option>
+          {models.map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
+        </select>
+      </label>
     </>
   )
 }

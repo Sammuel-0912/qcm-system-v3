@@ -1,23 +1,26 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import { api, type ChangeWindow, type OverviewAlert, type OverviewBroadcast } from '../api/client'
+import { NO_DATA, useBlank } from '../blank'
 import { LoadError } from './LoadError'
-import { LevelChange } from './LevelChip'
+import { LevelChange, LevelChip } from './LevelChip'
 
 // 點檢次數每分鐘更新一次（拍照點檢是在別的裝置上做的）
 const REFRESH_MS = 60_000
 // 跑馬燈速度（px／秒）：內容越多一圈越久，速度不變
 const SPEED = 60
 
-const KINDS: Record<OverviewAlert['kind'], { label: string; chip: string; order: number }> = {
+const KINDS: Record<Exclude<OverviewAlert['kind'], 'block'>, { label: string; chip: string; order: number }> = {
   escalatedL3: { label: '升到 Level 3', chip: 'bg-red-600 text-white', order: 0 },
   level3New: { label: '新增 Level 3', chip: 'bg-red-100 text-red-800 ring-1 ring-red-200', order: 1 },
   warn: { label: '點檢異常', chip: 'bg-amber-100 text-amber-800 ring-1 ring-amber-200', order: 2 },
   missed: { label: '漏點檢', chip: 'bg-violet-100 text-violet-800 ring-1 ring-violet-200', order: 3 },
 }
 
+const orderOf = (a: OverviewAlert) => KINDS[a.kind as keyof typeof KINDS].order
+
 function AlertItem({ alert, windowHint, showLine }: { alert: OverviewAlert; windowHint: string; showLine: boolean }) {
-  const kind = KINDS[alert.kind]
+  const kind = KINDS[alert.kind as keyof typeof KINDS]
   const scope = alert.kind === 'missed' || alert.kind === 'warn' ? alert.shift : windowHint
   return (
     <span className="inline-flex items-center gap-2 whitespace-nowrap text-sm text-slate-700">
@@ -84,6 +87,7 @@ function Marquee({ contentKey, children }: { contentKey: string; children: React
 /**
  * 總覽頁頂端的廣播（spec §16）：跟著總覽的範圍（v2.40：Delta／廠區／產品廠會合併多條線並標出線別），
  * Level 相關跟期間連動。
+ * v2.66 起分兩列：沒解除的 Block（1pcs 異常停線，不看期間）釘在上面，其他的在下面跑馬燈。
  * v2.7 起改為跑馬燈，只列需要關注的項目：升到 Level 3、新增 Level 3、當班點檢異常、當班漏點檢。
  */
 export function BroadcastBar({
@@ -101,6 +105,7 @@ export function BroadcastBar({
   showLine: boolean
   reloadKey: number
 }) {
+  const { blank } = useBlank()
   const [data, setData] = useState<OverviewBroadcast | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
@@ -132,11 +137,33 @@ export function BroadcastBar({
 
   if (error) return <LoadError message={`廣播：${error}`} onRetry={() => setRetry((k) => k + 1)} />
   if (!data) return null
-  const alerts = [...data.alerts].sort((a, b) => KINDS[a.kind].order - KINDS[b.kind].order)
+  const blocks = data.alerts.filter((a) => a.kind === 'block')
+  const alerts = data.alerts.filter((a) => a.kind !== 'block').sort((a, b) => orderOf(a) - orderOf(b))
   const contentKey = JSON.stringify(alerts) + windowHint
 
   return (
-    <section aria-label="廣播" className="flex items-center gap-3 overflow-hidden rounded-lg border border-slate-200 bg-white px-3 py-2.5">
+    <section aria-label="廣播" className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+      {/* Block 釘住不捲動，解除才消失；太多時在這一列裡上下捲 */}
+      {blocks.length > 0 && (
+        <div data-block-row className="flex items-start gap-3 border-b border-red-200 bg-red-50 px-3 py-2.5">
+          <div className="flex shrink-0 items-center gap-1.5 text-sm font-semibold text-red-700">
+            Block
+            <span className="rounded-full bg-red-700 px-1.5 text-xs tabular-nums text-white">{blocks.length}</span>
+          </div>
+          <ul className="max-h-32 min-w-0 flex-1 space-y-1.5 overflow-y-auto text-sm">
+            {blocks.map((b) => (
+              <li key={`${b.dataset}:${b.repairId}`} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                {showLine && <span className="font-mono text-xs text-slate-500">{b.dataset}</span>}
+                <span className="font-medium text-slate-800">{b.station}</span>
+                <span className="min-w-0 break-words text-slate-600">{b.text}</span>
+                <LevelChip level={b.level ?? null} />
+                <span className="font-semibold text-red-700">發生不良，請停線並維護短期對策</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="flex items-center gap-3 px-3 py-2.5">
       <div className="flex shrink-0 items-center gap-1.5 text-sm font-semibold text-slate-700">
         <svg viewBox="0 0 24 24" className="h-4 w-4 text-[#0086DB]" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
           <path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1Z" />
@@ -147,9 +174,11 @@ export function BroadcastBar({
           <span className="rounded-full bg-red-600 px-1.5 text-xs tabular-nums text-white">{alerts.length}</span>
         )}
       </div>
-      {alerts.length === 0 ? (
+      {blank ? (
+        <p className="text-sm text-slate-500">{NO_DATA}</p>
+      ) : alerts.length === 0 ? (
         <p className="min-w-0 truncate text-sm text-emerald-700">
-          目前沒有需要關注的項目（{data.shiftLabel}無漏點檢與異常、{windowHint}無新增 Level 3）
+          目前沒有{blocks.length > 0 ? '其他' : ''}需要關注的項目（{data.shiftLabel}無漏點檢與異常、{windowHint}無新增 Level 3）
         </p>
       ) : (
         <Marquee contentKey={contentKey}>
@@ -158,6 +187,7 @@ export function BroadcastBar({
           ))}
         </Marquee>
       )}
+      </div>
     </section>
   )
 }

@@ -28,11 +28,14 @@ const WINDOW_HINT: Record<ChangeWindow, string> = {
   year: '近 365 天',
 }
 
+// 維修與 Block 會在別的裝置上新增、解除，和廣播一樣每分鐘更新
+const REFRESH_MS = 60_000
+
 type Risk = Awaited<ReturnType<typeof api.stationRisk>>
 
 /**
  * 站別風險地圖：目前這條線每站一張卡片，底色＝該站現況的最高 Level（與象限圖同一套顏色），沒有 KPOV 時為白色；
- * 期間內的維修／客訴次數以標籤顯示。v2.40（spec §45）起只看現況、不能點，選到線別才顯示。
+ * 期間內的維修／客訴次數以標籤顯示；沒解除的 Block 不看期間（v2.66）。v2.40（spec §45）起只看現況、不能點，選到線別才顯示。
  */
 export function StationRiskMap({ window, scopeLabel, stations, reloadKey, stationsFailed }: Props) {
   const [risk, setRisk] = useState<Risk | null>(null)
@@ -42,22 +45,31 @@ export function StationRiskMap({ window, scopeLabel, stations, reloadKey, statio
   useEffect(() => {
     let alive = true
     setError(null)
-    api
-      .stationRisk(window)
-      .then((d) => alive && setRisk(d))
-      .catch((err) => {
-        if (!alive) return
-        setRisk(null)
-        setError(err instanceof Error ? err.message : '載入失敗')
-      })
+    const load = (silent: boolean) =>
+      api
+        .stationRisk(window)
+        .then((d) => {
+          if (!alive) return
+          setRisk(d)
+          setError(null)
+        })
+        .catch((err) => {
+          // 定時更新失敗時保留已顯示的內容
+          if (!alive || silent) return
+          setRisk(null)
+          setError(err instanceof Error ? err.message : '載入失敗')
+        })
+    void load(false)
+    const timer = setInterval(() => void load(true), REFRESH_MS)
     return () => {
       alive = false
+      clearInterval(timer)
     }
   }, [window, reloadKey, retry])
 
   const alerted = (stations ?? []).filter((s) => {
     const c = risk?.stations[s.equipmentCode]
-    return c && (c.repairs > 0 || c.complaints > 0)
+    return c && (c.blocks > 0 || c.repairs > 0 || c.complaints > 0)
   }).length
 
   return (
@@ -82,8 +94,8 @@ export function StationRiskMap({ window, scopeLabel, stations, reloadKey, statio
       {stations?.length === 0 && <p className="py-6 text-center text-sm text-slate-400">尚無 KPOV 資料</p>}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {stations?.map((station) => {
-          const counts = risk?.stations[station.equipmentCode] ?? { repairs: 0, complaints: 0, worstLevel: null }
-          const alert = counts.repairs > 0 || counts.complaints > 0
+          const counts = risk?.stations[station.equipmentCode] ?? { repairs: 0, complaints: 0, blocks: 0, worstLevel: null }
+          const alert = counts.blocks > 0 || counts.repairs > 0 || counts.complaints > 0
           const level = highestLevel(station.current)
           return (
             <div
@@ -108,6 +120,11 @@ export function StationRiskMap({ window, scopeLabel, stations, reloadKey, statio
                 {station.displayName}
               </span>
               <span className="mt-2 flex flex-wrap gap-1">
+                {counts.blocks > 0 && (
+                  <span className="rounded-full bg-red-700 px-2 py-0.5 text-[11px] font-semibold text-white">
+                    Block {counts.blocks}
+                  </span>
+                )}
                 {counts.repairs > 0 && (
                   <span className="rounded-full bg-white/80 px-2 py-0.5 text-[11px] font-semibold text-red-600 ring-1 ring-inset ring-red-200">
                     維修 {counts.repairs}

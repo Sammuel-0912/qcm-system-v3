@@ -4,6 +4,40 @@ import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { PLATFORM_NAME } from '../components/AppShell'
 
+// 管制圖的量測點：在上下限之間起伏，其中一點超出上限
+const POINTS = [
+  [0, 470], [80, 410], [160, 520], [240, 440], [320, 560], [400, 480], [480, 390], [560, 500], [640, 430], [720, 540],
+  [800, 460], [880, 580], [960, 490], [1040, 400], [1120, 530], [1200, 420], [1280, 340], [1360, 180], [1440, 390],
+]
+
+/** 登入頁背景：品管管制圖（上限、中心線、下限與量測點），純裝飾 */
+function ControlChartBackdrop() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
+      <defs>
+        <linearGradient id="login-bg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#0B3558" />
+          <stop offset="0.55" stopColor="#0A5C99" />
+          <stop offset="1" stopColor="#0086DB" />
+        </linearGradient>
+        <pattern id="login-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+          <path d="M40 0H0V40" fill="none" stroke="#fff" strokeOpacity="0.05" />
+        </pattern>
+      </defs>
+      <rect width="1440" height="900" fill="url(#login-bg)" />
+      <rect width="1440" height="900" fill="url(#login-grid)" />
+      <g stroke="#fff" fill="none">
+        <path d="M0 270H1440M0 690H1440" strokeOpacity="0.35" strokeDasharray="10 8" strokeWidth="1.5" />
+        <path d="M0 480H1440" strokeOpacity="0.25" strokeWidth="1.5" />
+        <polyline points={POINTS.map((p) => p.join()).join(' ')} strokeOpacity="0.55" strokeWidth="2.5" strokeLinejoin="round" />
+      </g>
+      {POINTS.map(([x, y]) => (
+        <circle key={x} cx={x} cy={y} r={y < 270 ? 8 : 5} fill={y < 270 ? '#FFC20E' : '#fff'} fillOpacity={y < 270 ? 1 : 0.8} />
+      ))}
+    </svg>
+  )
+}
+
 /** 登入頁（spec §15）：帳號密碼由管理者建立，忘記密碼請洽管理者重設。 */
 export default function LoginPage() {
   const { user, login } = useAuth()
@@ -30,8 +64,9 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-      <form onSubmit={submit} className="w-full max-w-sm rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
+    <div className="relative flex min-h-screen items-center justify-center bg-[#0A5C99] px-4">
+      <ControlChartBackdrop />
+      <form onSubmit={submit} className="relative w-full max-w-sm rounded-lg bg-white p-6 shadow-2xl">
         <h1 className="mb-1 text-lg font-semibold text-slate-800">{PLATFORM_NAME}</h1>
         <p className="mb-5 text-sm text-slate-500">請登入</p>
         <label className="mb-3 block">

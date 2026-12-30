@@ -9,18 +9,21 @@
   不存 eight_d_edit，也不能還原；Level 一律由偵測度算出。修改紀錄照樣留。
 - v2.57：維修的 x 管控等級、管理解判定、對策有效性判定、改善判定由 eight_d_rules 的
   公式算出，不能手填。v2.64 起 Excel 匯入的維修也一樣（儲存時才算）；客訴仍手填。
+- v2.66：維修的短期、長期對策（MEASURES）也由這裡修改，和 8D 用同一份修改與修改紀錄；
+  欄位沒有 d8_ 前綴，日期在 JSON 裡存成文字。改善生效日期會影響等級，改了就重算等級事件。
 """
 
 from __future__ import annotations
 
 import datetime as dt
+from contextlib import contextmanager
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..importer.mapping import EIGHT_D_FIELDS, EIGHT_D_INT_FIELDS, REPAIR_EIGHT_D_PREFIX
-from ..models import EightDEdit, EightDEditLog, FactComplaint, FactRepair
+from ..models import EightDEdit, EightDEditLog, FactComplaint, FactRepair, ImportBatch
 from . import site_time
 from .eight_d_rules import DERIVED, derive
 from .level import compute_level
@@ -35,6 +38,12 @@ DATE_FIELDS = ("planned_text", "done_text", "risk_done_text")
 QTY_FIELD = "product_qty"
 QTY_MAX = 999_999_999
 LOG_LIMIT = 20
+# 維修的短期對策（緊急措施）與長期對策（改善措施）
+MEASURE_DATES = {
+    "emergency_measure_at": "短期對策執行日期",
+    "improvement_effective_at": "改善生效日期",
+}
+MEASURES = ("emergency_measure", "emergency_measure_at", "improvement", "improvement_effective_at")
 
 
 class EightDInvalid(ValueError):
@@ -83,16 +92,54 @@ def _norm(field: str, value: Any) -> Any:
     return text or None
 
 
+def fields_of(kind: str) -> tuple[str, ...]:
+    return (*FIELDS, *MEASURES) if kind == "repair" else FIELDS
+
+
+def _day(value: dt.datetime) -> str:
+    return site_time.site_date(value).isoformat()
+
+
+def _measure_values(record) -> dict[str, Any]:
+    """短期、長期對策現在的值；只有日期的存成 YYYY-MM-DD，有時分的存 ISO。"""
+    out: dict[str, Any] = {}
+    for f in MEASURES:
+        value = getattr(record, f)
+        if f not in MEASURE_DATES:
+            out[f] = _norm(f, value)
+        elif value is None:
+            out[f] = None
+        else:
+            out[f] = _day(value) if site_time.is_date_only(value) else site_time.iso(value)
+    return out
+
+
+def _to_column(field: str, value: Any) -> Any:
+    if field in MEASURE_DATES and value is not None:
+        return site_time.store(dt.datetime.fromisoformat(value))
+    return value
+
+
+def measure_source(record) -> dict[str, Any]:
+    """在系統上改過對策的維修，Excel 原本的值（欄位型別）；沒改過的是空的。"""
+    source = record.eight_d_source or {}
+    return {f: _to_column(f, source[f]) for f in MEASURES if f in source}
+
+
 def current_values(kind: str, record) -> dict[str, Any]:
     p = prefix(kind)
-    return {f: _norm(f, getattr(record, p + f, None)) for f in FIELDS}
+    values = {f: _norm(f, getattr(record, p + f, None)) for f in FIELDS}
+    return values | _measure_values(record) if kind == "repair" else values
 
 
 def source_values(kind: str, record) -> dict[str, Any]:
     """Excel 原值。舊版匯入的紀錄沒有存原值，就以目前的值當原值（還沒被系統改過）。"""
     if record.eight_d_source is None:
         record.eight_d_source = current_values(kind, record)
-    return {f: _norm(f, record.eight_d_source.get(f)) for f in FIELDS}
+    if kind == "repair" and MEASURES[0] not in record.eight_d_source:
+        # 匯入時只存了 8D 的原值；對策第一次修改前，目前的值就是 Excel 的值
+        record.eight_d_source = {**record.eight_d_source, **_measure_values(record)}
+    return {f: _norm(f, record.eight_d_source.get(f)) for f in fields_of(kind)}
 
 
 def excel_source(values: dict[str, Any]) -> dict[str, Any] | None:
@@ -153,6 +200,46 @@ def validate(form: dict[str, Any], source: dict[str, Any] | None = None) -> dict
     return out
 
 
+def validate_measures(form: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
+    """表單有帶的短期、長期對策欄位；日期沒改的保留原本的時分。"""
+    from .record_create import _parse_time
+
+    out: dict[str, Any] = {}
+    errors: dict[str, str] = {}
+    for field in MEASURES:
+        if field not in form:
+            continue
+        text = _norm(field, form[field])
+        if field in MEASURE_DATES and text is not None:
+            old = current.get(field)
+            if old is not None and text == _day(_to_column(field, old)):
+                text = old
+            else:
+                value = _parse_time(text, MEASURE_DATES[field], field, errors, required=False)
+                if value is not None:
+                    text = _day(value) if site_time.is_date_only(value) else site_time.iso(value)
+        out[field] = text
+    if errors:
+        raise EightDInvalid(errors)
+    return out
+
+
+def _validate_all(kind: str, form: dict, source: dict, current: dict) -> dict[str, Any]:
+    values: dict[str, Any] = {}
+    errors: dict[str, str] = {}
+    checks = [lambda: validate(form, source)]
+    if kind == "repair":
+        checks.append(lambda: validate_measures(form, current))
+    for check in checks:
+        try:
+            values |= check()
+        except EightDInvalid as err:
+            errors |= err.errors
+    if errors:
+        raise EightDInvalid(errors)
+    return values
+
+
 def _same_as_source(field: str, raw: Any, source: dict[str, Any]) -> bool:
     original = source.get(field)
     if original is None:
@@ -192,10 +279,14 @@ def _get_edit(session: Session, dataset: str, kind: str, key: str) -> EightDEdit
     )
 
 
+def _shown(field: str, value: Any) -> Any:
+    return _day(_to_column(field, value)) if field in MEASURE_DATES and value else value
+
+
 def _log(session, dataset, kind, key, action, before, after, user) -> None:
     changes = [
-        {"field": f, "old": before.get(f), "new": after.get(f)}
-        for f in FIELDS
+        {"field": f, "old": _shown(f, before.get(f)), "new": _shown(f, after.get(f))}
+        for f in fields_of(kind)
         if before.get(f) != after.get(f)
     ]
     session.add(
@@ -218,7 +309,7 @@ def _is_system(record) -> bool:
 def write_system(session, dataset, kind, record, form, user) -> bool:
     """系統新增的紀錄：表單直接寫進紀錄，Level 一律由偵測度算出。由呼叫端 commit。"""
     before = current_values(kind, record)
-    values = validate(form, before)
+    values = _validate_all(kind, form, before, before)
     if kind == "repair":
         values = {f: v for f, v in values.items() if f not in DERIVED}
     after = {**before, **values}
@@ -247,19 +338,46 @@ def _write(kind: str, record, values: dict[str, Any]) -> None:
     done, all_done = _complaint_dates(values["done_text"])
     setattr(record, p + "planned_at", planned)
     setattr(record, p + "done_at", done if all_done else None)
+    if kind == "repair":
+        for field in MEASURES:
+            setattr(record, field, _to_column(field, values[field]))
+
+
+@contextmanager
+def _releveling(session: Session, kind: str, record):
+    """長期對策的內容或生效日期有變時重算等級事件（在 commit 之前）。"""
+    from ..importer.level_events import rederive_and_record, uses_import_time
+
+    if kind != "repair":
+        yield
+        return
+
+    def used():  # 等級事件用到的兩欄
+        return record.improvement, site_time.utc(record.improvement_effective_at)
+
+    before = used()
+    fallback = uses_import_time(session, record.batch_id)
+    yield
+    if used() != before:
+        session.flush()
+        batch = session.get(ImportBatch, record.batch_id)
+        rederive_and_record(session, batch, fallback=fallback)
 
 
 def save(session: Session, dataset: str, kind: str, record, form: dict, user: str | None) -> bool:
     """儲存整張表單；回傳是否有變動。只把與 Excel 原值不同的欄位存成修改。"""
     if _is_system(record):
-        changed = write_system(session, dataset, kind, record, form, user)
+        with _releveling(session, kind, record):
+            changed = write_system(session, dataset, kind, record, form, user)
         session.commit()
         return changed
     source = source_values(kind, record)
-    values = validate(form, source)
     before = current_values(kind, record)
+    values = _validate_all(kind, form, source, before)
     if kind == "repair":
         values = {f: v for f, v in values.items() if f not in DERIVED}
+    if kind == "repair":  # 表單沒帶對策欄位時維持原樣
+        values = {f: before[f] for f in MEASURES} | values
     edits = {f: v for f, v in values.items() if v != source.get(f)}
     after = final_values(source, edits)
     if kind == "repair":
@@ -280,7 +398,8 @@ def save(session: Session, dataset: str, kind: str, record, form: dict, user: st
         edit.updated_at = now
     elif edit is not None:
         session.delete(edit)
-    _write(kind, record, after)
+    with _releveling(session, kind, record):
+        _write(kind, record, after)
     _log(session, dataset, kind, key, "save", before, after, user)
     session.commit()
     return True
@@ -296,7 +415,8 @@ def revert(session: Session, dataset: str, kind: str, record, user: str | None) 
         return False
     before = current_values(kind, record)
     session.delete(edit)
-    apply(kind, record, {})
+    with _releveling(session, kind, record):
+        apply(kind, record, {})
     _log(session, dataset, kind, key, "revert", before, current_values(kind, record), user)
     session.commit()
     return True
@@ -357,6 +477,9 @@ def reapply_all(session: Session, batch, report) -> None:
             continue
         for record in session.scalars(select(model).where(model.batch_id == batch.id)):
             records[(kind, record_key(kind, record))] = record
+    from ..importer.level_events import rederive_batch_events, uses_import_time
+
+    fallback = uses_import_time(session, batch.id)
     applied = 0
     for edit in edits:
         record = records.get((edit.kind, edit.record_key))
@@ -374,3 +497,10 @@ def reapply_all(session: Session, batch, report) -> None:
         applied += 1
     report.row_counts["eightDEdits"] = applied
     session.flush()
+    if any({"improvement", "improvement_effective_at"} & set(e.fields) for e in edits):
+        # 等級事件是用 Excel 的改善時間推導的，改用系統上改過的重算一次
+        fresh = type(report)()
+        report.row_counts["levelEvents"] = rederive_batch_events(
+            session, batch, fresh, fallback=fallback
+        )
+        report.level_events = fresh.level_events

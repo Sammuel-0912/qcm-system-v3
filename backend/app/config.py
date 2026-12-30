@@ -23,7 +23,7 @@ def _normalize(url: str) -> str:
     """容錯處理雲端平台提供的連線字串。
 
     1. 去除前後空白與換行（從主控台輸入框複製貼上時很常帶入）。
-    2. 平台（如 Zeabur / Heroku）給的多半是 `postgresql://` 或 `postgres://`，
+    2. 平台給的多半是 `postgresql://` 或 `postgres://`，
        但 SQLAlchemy 需要明確指定 driver，否則會落到未安裝的 psycopg2。
        統一補成 `postgresql+psycopg://`（即 requirements 裡的 psycopg 3）。
     """

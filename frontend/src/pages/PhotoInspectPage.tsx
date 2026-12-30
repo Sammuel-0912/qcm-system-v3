@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
 import { api, type CheckMonitorRow, type CheckShift, type SlotState } from '../api/client'
+import { ALL_MODELS, CheckModelSelect, usableModel, useCheckModel } from '../components/CheckModelSelect'
+import { NO_DATA, useBlank } from '../blank'
 import { AppShell } from '../components/AppShell'
 import { LoadError } from '../components/LoadError'
-import { KpivLevelBadge } from '../components/KpivLevelBadge'
+import { CheckKindTag, KpivLevelBadge } from '../components/KpivLevelBadge'
 import { PhotoCheckButton } from '../components/PhotoCheckButton'
 
 const SLOT_CLASS: Record<SlotState, string> = {
@@ -27,8 +29,12 @@ function hhmm(value: string | null) {
  */
 export default function PhotoInspectPage() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const station = searchParams.get('station') ?? ''
+  const { blank } = useBlank()
+  const station = blank ? '' : (searchParams.get('station') ?? '')
   const [stations, setStations] = useState<string[]>([])
+  const [models, setModels] = useState<string[] | null>(null) // null＝還沒載入
+  const [savedModel, setModel] = useCheckModel()
+  const model = usableModel(models ?? [], savedModel)
   const [items, setItems] = useState<CheckMonitorRow[]>([])
   const [shift, setShift] = useState<CheckShift | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -38,17 +44,21 @@ export default function PhotoInspectPage() {
   // 上傳完成的回呼可能在換站之後才回來，一律查目前選的站
   const stationRef = useRef(station)
   stationRef.current = station
+  const modelRef = useRef(savedModel)
+  modelRef.current = savedModel
 
   const load = useCallback(async () => {
     const id = ++latest.current
     const wanted = stationRef.current
+    const wantedModel = modelRef.current
     try {
-      const body = await api.checkItems(wanted || undefined)
+      const body = await api.checkItems(wanted || undefined, wantedModel || undefined)
       if (id !== latest.current) return
+      setModels(body.models)
       setStations(body.stations)
       setItems(body.items)
       setShift(body.shift)
-      setLoadedFor(wanted)
+      setLoadedFor(`${wanted}|${wantedModel}`)
       setError(null)
     } catch (err) {
       if (id === latest.current) setError(err instanceof Error ? err.message : '載入失敗')
@@ -57,13 +67,20 @@ export default function PhotoInspectPage() {
 
   useEffect(() => {
     void load()
-  }, [load, station])
+  }, [load, station, savedModel])
 
-  const current = loadedFor === station
+  const needModel = Boolean(models?.length) && !model
+  const current = loadedFor === `${station}|${savedModel}` && !needModel
 
   return (
-    <AppShell title="拍照點檢">
+    <AppShell title="拍照管理">
       <main className="mx-auto max-w-lg space-y-4 px-4 py-5">
+        {models && models.length > 0 && (
+          <label className="block">
+            <span className="mb-1 block text-sm font-medium text-slate-700">機種</span>
+            <CheckModelSelect models={models} value={model} onChange={setModel} className="w-full px-3 py-2.5 text-base" />
+          </label>
+        )}
         <div>
           <label htmlFor="station" className="mb-1 block text-sm font-medium text-slate-700">
             站別
@@ -81,7 +98,7 @@ export default function PhotoInspectPage() {
               </option>
             ))}
           </select>
-          {shift && (
+          {shift && !blank && (
             <p className="mt-1.5 text-xs text-slate-500">
               {shift.label}
               {shift.ended && '（已結束）'}・依各項點檢頻率拍照（開線/班：每班一次；巡檢：依標示間隔），上傳成功即算完成
@@ -91,14 +108,22 @@ export default function PhotoInspectPage() {
 
         {error && <LoadError message={error} onRetry={() => void load()} />}
 
+        {blank && <p className="py-8 text-center text-sm text-slate-500">{NO_DATA}</p>}
+        {station && needModel && !error && (
+          <p className="py-8 text-center text-sm text-slate-600">請先選目前生產的機種，再逐項拍照</p>
+        )}
         {station && current && items.length === 0 && !error && (
-          <p className="py-8 text-center text-sm text-slate-400">此站別沒有高風險點檢項目</p>
+          <p className="py-8 text-center text-sm text-slate-400">{model ? '此站別沒有這個機種要點檢的項目' : '此站別沒有高風險點檢項目'}</p>
         )}
 
         <ul className="space-y-3">
           {(current ? items : []).map((item) => (
             <li key={item.id} className="rounded-lg border border-slate-200 bg-white p-4">
-              <p className="text-base text-slate-900">{item.checkContent}</p>
+              <CheckKindTag kind={item.kind} />
+              {model === ALL_MODELS && item.models.length > 0 && (
+                <span className="ml-2 text-sm text-slate-600">只限機種 {item.models.join('、')}</span>
+              )}
+              <p className="mt-1 text-base text-slate-900">{item.checkContent}</p>
               {item.kpivControlLevel && <KpivLevelBadge value={item.kpivControlLevel} />}
               <p className="mt-0.5 text-xs text-slate-500">
                 {item.kpovName} <span className="font-mono">{item.kpovNo}</span> ・{' '}
@@ -107,7 +132,7 @@ export default function PhotoInspectPage() {
 
               <div className="mt-3 flex items-center gap-2">
                 {item.dueThisShift === false ? (
-                  <span className="text-xs text-slate-400">本班免點檢（每日一次，只在第一班點檢）</span>
+                  <span className="text-xs text-slate-400">本班免點檢（{item.skipReason}）</span>
                 ) : (
                   <>
                     <div className="flex gap-0.5" role="img" aria-label={`本班完成 ${item.progress}%`}>
@@ -132,7 +157,7 @@ export default function PhotoInspectPage() {
               </div>
 
               <div className="mt-3 border-t border-slate-100 pt-3">
-                <PhotoCheckButton item={item} onUploaded={() => void load()} />
+                <PhotoCheckButton item={item} model={model || undefined} onUploaded={() => void load()} />
               </div>
             </li>
           ))}

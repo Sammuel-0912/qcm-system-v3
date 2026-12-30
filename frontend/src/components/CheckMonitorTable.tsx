@@ -2,9 +2,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { api, type CheckMonitorResponse, type CheckMonitorRow, type CheckSlot, type SlotState } from '../api/client'
-import { KpivLevelBadge } from './KpivLevelBadge'
+import { ALL_MODELS, CheckModelSelect, usableModel, useCheckModel } from './CheckModelSelect'
+import { CheckKindTag, KpivLevelBadge } from './KpivLevelBadge'
 import { PhotoCheckButton } from './PhotoCheckButton'
 import { LoadError } from './LoadError'
+import { useAuth } from '../auth/AuthContext'
+import { NO_DATA, useBlank } from '../blank'
 import { formatLocalDateTime } from '../utils/datetime'
 
 // 點檢時段隨時間變化，每分鐘重抓
@@ -53,7 +56,7 @@ function compare(a: CheckMonitorRow, b: CheckMonitorRow) {
 
 function Progress({ row }: { row: CheckMonitorRow }) {
   if (row.dueThisShift === false) {
-    return <span className="text-sm text-slate-600">本班免點檢（每日一次，只在第一班點檢）</span>
+    return <span className="text-sm text-slate-600">本班免點檢（{row.skipReason}）</span>
   }
   return (
     <div className="flex items-center gap-2">
@@ -84,8 +87,19 @@ function Progress({ row }: { row: CheckMonitorRow }) {
 
 /** Level 3 項目點檢監控（v2.53，spec §58）：目前線別本班每個點檢項目的執行狀況，可直接拍照點檢 */
 export function CheckMonitorTable({ scopeLabel, reloadKey, onChanged }: Props) {
+  const { canWrite } = useAuth()
+  const { blank, base } = useBlank()
   const [data, setData] = useState<CheckMonitorResponse | null>(null)
   const [failed, setFailed] = useState(false)
+  const [savedModel, setModel] = useCheckModel()
+  const models = data?.models ?? []
+  const model = usableModel(models, savedModel)
+  const blocked = (row: CheckMonitorRow) =>
+    models.length > 0 && !model
+      ? '請先在上方選目前生產的機種'
+      : model !== ALL_MODELS && row.models.length > 0 && !row.models.includes(model)
+        ? `這一項只適用機種 ${row.models.join('、')}`
+        : undefined
 
   const load = useCallback(
     () =>
@@ -112,6 +126,7 @@ export function CheckMonitorTable({ scopeLabel, reloadKey, onChanged }: Props) {
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 className="text-base font-semibold text-slate-900">Level 3 項目點檢監控</h2>
         <span className={muted}>{scopeLabel}</span>
+        {canWrite && <CheckModelSelect models={models} value={model} onChange={setModel} className="h-9 px-2 text-sm" />}
         {data && data.summary.total > 0 && (
           <span className="flex flex-wrap items-center gap-2 text-sm sm:ml-auto">
             <span className="text-slate-600">
@@ -134,7 +149,7 @@ export function CheckMonitorTable({ scopeLabel, reloadKey, onChanged }: Props) {
       {!data && failed ? (
         <LoadError message="載入失敗" onRetry={() => void load()} />
       ) : rows.length === 0 ? (
-        <p className="py-10 text-center text-slate-500">{data ? '這條線沒有 Level 3 點檢項目' : '載入中…'}</p>
+        <p className="py-10 text-center text-slate-500">{blank ? NO_DATA : data ? '這條線沒有 Level 3 點檢項目' : '載入中…'}</p>
       ) : (
         <div className="max-h-[34rem] overflow-auto" tabIndex={0} role="region" aria-label="點檢項目清單">
           <table className="w-full min-w-[60rem] table-fixed text-left text-base">
@@ -162,6 +177,9 @@ export function CheckMonitorTable({ scopeLabel, reloadKey, onChanged }: Props) {
                   <td>
                     <span className="block text-slate-900">{row.kpovName ?? '—'}</span>
                     <span className="font-mono text-sm text-slate-500">{row.kpovNo}</span>
+                    <span className="mt-1 block">
+                      <CheckKindTag kind={row.kind} />
+                    </span>
                   </td>
                   <td className="text-slate-900">
                     {row.checkContent}
@@ -171,7 +189,10 @@ export function CheckMonitorTable({ scopeLabel, reloadKey, onChanged }: Props) {
                       </span>
                     )}
                   </td>
-                  <td className="text-slate-700">{row.frequency ?? `${row.intervalHours}h/次`}</td>
+                  <td className="text-slate-700">
+                    {row.frequency ?? `${row.intervalHours}h/次`}
+                    {row.models.length > 0 && <span className="block text-sm text-slate-500">機種 {row.models.join('、')}</span>}
+                  </td>
                   <td>
                     <Progress row={row} />
                     <span className={`mt-1 block tabular-nums ${muted}`}>
@@ -195,6 +216,8 @@ export function CheckMonitorTable({ scopeLabel, reloadKey, onChanged }: Props) {
                       <div className="mt-2">
                         <PhotoCheckButton
                           item={row}
+                          model={model || undefined}
+                          blocked={blocked(row)}
                           onUploaded={() => {
                             void load()
                             onChanged()
@@ -221,8 +244,8 @@ export function CheckMonitorTable({ scopeLabel, reloadKey, onChanged }: Props) {
       </ul>
       <p className={`mt-2 ${muted}`}>
         依點檢頻率切格：每班一次（開線/班）每班 1 格，每 2 小時（巡檢 2h/次）每 2 小時一格，每日一次只在當天第一班 1 格；同一時段點檢多次只算一次。結果來自{' '}
-        <Link to="/ar/photo" className="underline hover:text-slate-900">
-          拍照點檢
+        <Link to={`${base}/ar/photo`} className="underline hover:text-slate-900">
+          拍照管理
         </Link>
         ，每分鐘自動更新。
       </p>

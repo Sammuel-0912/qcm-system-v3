@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import FactLevelEvent, ImportBatch
+from .block import open_blocks
 from .check_monitor import (
     SLOT_MISSED,
     SLOT_OK,
@@ -31,7 +32,7 @@ def line_broadcast(
     - inspection：當班（白班／夜班）的點檢次數：已點檢／應點檢、其中異常
     - escalations：期間內等級提升的站別（ESCALATED 事件，依不良發生時間）
     - alerts：跑馬燈只列需要關注的項目（v2.7）：當班漏點檢、當班點檢異常、期間內升到 Level 3、
-    期間內新增的 Level 3
+    期間內新增的 Level 3；v2.66 起加上沒解除的停線（block）
     """
     now = now or dt.datetime.now(dt.timezone.utc)
     since, _ = window_bounds(window)
@@ -73,7 +74,20 @@ def line_broadcast(
             }
         )
 
-    alerts = []
+    # 沒解除的停線（v2.66，spec §70）：不受期間影響，短期對策填好才消失
+    alerts = [
+        {
+            "kind": "block",
+            "station": b["station"],
+            "equipmentCode": b["equipmentCode"],
+            "kpovNo": b["kpovNo"],
+            "text": b["kpovName"],
+            "level": b["level"],
+            "repairId": b["repairId"],
+            "serialNo": b["serialNo"],
+        }
+        for b in open_blocks(session, batch.id, states)
+    ]
     for row in rows:
         for kind, state in (("missed", SLOT_MISSED), ("warn", SLOT_WARN)):
             count = sum(1 for slot in row["slots"] if slot["state"] == state)

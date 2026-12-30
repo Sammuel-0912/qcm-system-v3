@@ -1,6 +1,9 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
+/** 欄位名稱：淺藍底，與 8D 表格的表頭同色 */
+export const FIELD_LABEL = 'mb-1 block rounded bg-[#DCEFFB] px-2 py-1 text-sm font-medium text-slate-800'
+
 /** 全螢幕表單裡的一段：深藍底粗體標題列＋內容 */
 export function Card({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
   return (

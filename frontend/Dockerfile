@@ -13,7 +13,7 @@ COPY nginx.conf.template /etc/nginx/nginx.conf.template
 COPY security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY docker-entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
-ENV PORT=80 API_URL=http://api.zeabur.internal:8000
+ENV PORT=80 API_URL=http://api:8000
 EXPOSE 80
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD wget -q -O /dev/null "http://127.0.0.1:${PORT}/" || exit 1

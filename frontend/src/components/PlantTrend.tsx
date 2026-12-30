@@ -4,11 +4,11 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 const COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647']
 
 /** YYYY-MM → 4月；YYYY-MM-DD → 4/5 */
-function shortLabel(bucket: string) {
+export function shortLabel(bucket: string) {
   const [, month, day] = bucket.split('-').map(Number)
   return day ? `${month}/${day}` : `${month}月`
 }
-function fullLabel(bucket: string) {
+export function fullLabel(bucket: string) {
   const [year, month, day] = bucket.split('-').map(Number)
   return `${year} 年 ${month} 月${day ? ` ${day} 日` : ''}`
 }
@@ -18,11 +18,13 @@ type Props = {
   series: { plant: string; trend: number[] }[]
   selected: string | null
   onToggle: (plant: string) => void
+  /** 圖例的數字：件數用加總，狀態（例：惡化中的項數）用最後一點 */
+  legend?: 'sum' | 'last'
 }
 
 /** 八個廠區隨時間的件數（v2.52，spec §57）：點圖例或折線選廠區，其他線變淡 */
-export function PlantTrend({ buckets, series, selected, onToggle }: Props) {
-  const lines = series.map((s, i) => ({ ...s, color: COLORS[i], total: s.trend.reduce((a, b) => a + b, 0) }))
+export function PlantTrend({ buckets, series, selected, onToggle, legend = 'sum' }: Props) {
+  const lines = series.map((s, i) => ({ ...s, color: COLORS[i], total: legend === 'last' ? (s.trend[s.trend.length - 1] ?? 0) : s.trend.reduce((a, b) => a + b, 0) }))
   const data = buckets.map((bucket, i) => ({ bucket, ...Object.fromEntries(lines.map((l) => [l.plant, l.trend[i]])) }))
   // 後畫的在上面：數字大的壓過 0 的線，選到的廠最上面
   const ordered = [...lines].sort((a, b) => Number(a.plant === selected) - Number(b.plant === selected) || a.total - b.total)

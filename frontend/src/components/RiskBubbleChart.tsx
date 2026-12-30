@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import type { OverviewBubble } from '../api/client'
-import { LEVEL_COLORS } from '../constants'
-
-/** 泡泡邊框一律淺綠色；選取中的加粗 */
-const BUBBLE_STROKE = '#86DCA4'
+import { NO_DATA, useBlank } from '../blank'
+import { LEVEL_STROKES } from '../constants'
 
 const HEIGHT = 336
 const M = { left: 46, right: 14, top: 12, bottom: 40 }
@@ -97,14 +95,18 @@ function place(page: OverviewBubble[], width: number, max: number, domain: Domai
 }
 
 type Props = {
-  /** 已依風險分數由高到低排序 */
+  /** 後端已排序：Block 在前，再依風險分數由高到低 */
   items: OverviewBubble[]
   /** 範圍不只一條線時，說明要寫是哪一條線 */
   showLine: boolean
 }
 
-/** 惡化中＋Level 3 的 KPOV 氣泡圖（v2.44，spec §49）：X＝小y、Y＝大Y 偵測度，與象限圖同軸。 */
+/**
+ * Block＋惡化中＋Level 3 的 KPOV 氣泡圖（spec §49、§71）：X＝小y、Y＝大Y 偵測度，與象限圖同軸。
+ * 白底，邊框顏色＝現況 Level；Level 文字在下方說明與圖例。
+ */
 export function RiskBubbleChart({ items, showLine }: Props) {
+  const { blank } = useBlank()
   const box = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [page, setPage] = useState(0)
@@ -143,13 +145,13 @@ export function RiskBubbleChart({ items, showLine }: Props) {
   return (
     <div>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-        <h2 className="text-base font-semibold text-slate-900">惡化中＋Level 3 氣泡圖</h2>
+        <h2 className="text-base font-semibold text-slate-900">Block＋惡化中＋Level 3 氣泡圖</h2>
         <div className="flex gap-3 text-xs text-slate-700">
           {levels.map((level) => (
             <span key={level} className="flex items-center gap-1.5">
               <span
-                className="h-3 w-3 rounded-full border"
-                style={{ backgroundColor: LEVEL_COLORS[level], borderColor: BUBBLE_STROKE }}
+                className="h-3 w-3 rounded-full border-2 bg-white"
+                style={{ borderColor: LEVEL_STROKES[level] }}
               />
               Level {level}
             </span>
@@ -159,7 +161,7 @@ export function RiskBubbleChart({ items, showLine }: Props) {
 
       <div ref={box} className="mt-1.5" style={{ height: HEIGHT }}>
         {width > 0 && (
-          <svg width={width} height={HEIGHT} role="group" aria-label="惡化中與 Level 3 的 KPOV 氣泡圖" className="block">
+          <svg width={width} height={HEIGHT} role="group" aria-label="Block、惡化中與 Level 3 的 KPOV 氣泡圖" className="block">
             <g fontSize="12" fill="#475569">
               {TICKS[domain.y].map((v) => (
                 <g key={v}>
@@ -212,9 +214,8 @@ export function RiskBubbleChart({ items, showLine }: Props) {
                   cx={b.x}
                   cy={b.y}
                   r={b.r}
-                  fill={LEVEL_COLORS[b.level]}
-                  fillOpacity={0.88}
-                  stroke={BUBBLE_STROKE}
+                  fill="#fff"
+                  stroke={LEVEL_STROKES[b.level]}
                   strokeWidth={shown?.key === b.key ? 5 : 3}
                 />
                 <BubbleLabel bubble={b} />
@@ -230,6 +231,7 @@ export function RiskBubbleChart({ items, showLine }: Props) {
             <b>
               Level {shown.level} {shown.kpovName}（{shown.kpovNo ?? '無編號'}）
             </b>
+            {shown.blocked && <span className="ml-1 font-semibold text-red-700">Block 未解除</span>}
             {worsening(shown) && (
               <span className="ml-1 font-semibold text-red-700">
                 惡化中 Level {shown.levelBaseline}→{shown.level}
@@ -240,14 +242,14 @@ export function RiskBubbleChart({ items, showLine }: Props) {
             {shown.equipmentCode && `（${shown.equipmentCode}）`}
           </>
         ) : items.length ? (
-          '滑過或點泡泡，看 KPOV 編號和站別。↑ 表示惡化中。'
+          '滑過或點泡泡，看 KPOV 編號、Level 和站別。邊框顏色是現況 Level，↑ 表示惡化中。'
         ) : (
-          '這個範圍沒有惡化中或 Level 3 的 KPOV。'
+          blank ? NO_DATA : '這個範圍沒有 Block、惡化中或 Level 3 的 KPOV。'
         )}
       </div>
 
       <div className="mt-2 flex items-center justify-end gap-2 text-xs text-slate-500">
-        <span>共 {items.length} 項，依風險分數排序</span>
+        <span>共 {items.length} 項，Block 在前，再依風險分數排序</span>
         <PageButton label="上一頁" disabled={current === 0} onClick={() => go(current - 1)}>
           ‹
         </PageButton>
@@ -264,15 +266,17 @@ export function RiskBubbleChart({ items, showLine }: Props) {
 
 function BubbleLabel({ bubble: b }: { bubble: Placed }) {
   const lines = wrapName(b.kpovName)
-  const top = b.y - (lines.length - 1) * 7 - 3
+  const up = worsening(b)
+  const top = b.y - (lines.length - 1) * 7 + (up ? 11 : 4)
   return (
     <g textAnchor="middle" fontSize="12" fill="#111827">
-      <text x={b.x} y={top} fontWeight="700">
-        Level {b.level}
-        {worsening(b) && <tspan fill="#B91C1C"> ↑</tspan>}
-      </text>
+      {up && (
+        <text x={b.x} y={top - 15} fontWeight="700" fill="#B91C1C">
+          ↑
+        </text>
+      )}
       {lines.map((text, i) => (
-        <text key={i} x={b.x} y={top + 15 + i * 14}>
+        <text key={i} x={b.x} y={top + i * 14}>
           {text}
         </text>
       ))}

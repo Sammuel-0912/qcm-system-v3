@@ -13,7 +13,7 @@ RUN pip install -r requirements.txt
 COPY app ./app
 
 # 後端以非 root 的 app 使用者執行。容器仍以 root 啟動，由 entrypoint 先把資料目錄
-# （照片等上傳檔，Zeabur／compose 的 volume 掛在這裡）交給 app，再降權——
+# （照片等上傳檔，compose 的 volume 掛在這裡）交給 app，再降權——
 # 平台掛上的 volume 多半屬於 root，直接 USER app 會寫不進去。
 RUN useradd --system --uid 10001 --home-dir /app app \
     && mkdir -p /app/data \

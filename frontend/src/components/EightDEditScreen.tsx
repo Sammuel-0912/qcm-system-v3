@@ -12,17 +12,21 @@ import {
 } from '../api/client'
 import { formatLocalDateTime, recordDate } from '../utils/datetime'
 import { finishPairs } from './actionPairs'
+import { BLOCK_NOTE } from './blockNote'
 import { computeLevel, deriveVerdicts, toForm } from './EightDForm'
 import { CauseFields, CountermeasureTable, InspectionTable, type EightDCell } from './EightDTables'
-import { Card, FullScreenForm, scrollToFirstError } from './FullScreenForm'
+import { Card, FIELD_LABEL, FullScreenForm, scrollToFirstError } from './FullScreenForm'
 import { LoadError } from './LoadError'
 import { MeasurePhotos } from './MeasurePhotos'
 
 type MeasureText = { text: string | null; at: string | null }
 
+const INPUT =
+  'w-full rounded-md border px-2 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0086DB]/30'
+
 /**
  * 編輯已存在紀錄的 8D（v2.42 改全螢幕，欄位與新增紀錄相同）。
- * 有改的欄位標黃，沒改就不能按儲存；短期、長期對策的文字是紀錄本身的欄位，這裡只看、可加照片。
+ * 有改的欄位標黃，沒改就不能按儲存。維修的短期、長期對策在這裡改（v2.66）；客訴的只看、可加照片。
  * 照片選了就上傳，不必按儲存。
  */
 export function EightDEditScreen({
@@ -50,7 +54,20 @@ export function EightDEditScreen({
   /** changed：8D 或照片有變動，明細要重新載入 */
   onClose: (changed: boolean) => void
 }) {
-  const initial = useMemo(() => toForm(data), [data])
+  const auto = kind === 'repair'
+  const initial = useMemo<Form>(
+    () =>
+      kind === 'repair'
+        ? {
+            ...toForm(data),
+            emergency_measure: shortTerm.text ?? '',
+            emergency_measure_at: recordDate(shortTerm.at) ?? '',
+            improvement: longTerm.text ?? '',
+            improvement_effective_at: recordDate(longTerm.at) ?? '',
+          }
+        : toForm(data),
+    [kind, data, shortTerm.text, shortTerm.at, longTerm.text, longTerm.at],
+  )
   const [form, setForm] = useState<Form>(initial)
   const [methods, setMethods] = useState<RecordFormOptions['methods']>([])
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -73,7 +90,6 @@ export function EightDEditScreen({
       .catch((err) => setMethodsError(`偵測方式選項載入失敗：${err instanceof Error ? err.message : '請重試'}`))
   }, [methodsRetry])
 
-  const auto = kind === 'repair'
   // 分數沒動就顯示原本的 Level（Excel 填的可能和算出來的不同）；維修的 Excel 沒有 Level 時補算
   const level = (s: 'before' | 'after') => {
     const small = `small_y_score_${s}`
@@ -170,9 +186,32 @@ export function EightDEditScreen({
       onRemove={(id) => void removePhoto(slot, Number(id))}
     />
   )
-  // 系統新增的維修沒有短期、長期對策（v2.48）；之前填過的照樣顯示
-  const showMeasure = (slot: MeasurePhotoSlot, { text }: MeasureText) =>
-    kind !== 'repair' || !system || Boolean(text) || initialPhotos.some((p) => p.slot === slot)
+  const input = (name: string, label: string, type: 'long' | 'date') => {
+    const props = {
+      id: `ed-${name}`,
+      value: form[name],
+      onChange: (e: { target: { value: string } }) => cell.set({ [name]: e.target.value }),
+      className: `${INPUT} ${errors[name] ? 'border-red-400 bg-red-50' : form[name] !== initial[name] ? 'border-amber-400 bg-amber-50' : 'border-slate-300 bg-white'}`,
+    }
+    return (
+      <div data-invalid={!!errors[name]} className="min-w-0">
+        <label htmlFor={props.id} className={FIELD_LABEL}>
+          {label}
+        </label>
+        {type === 'long' ? <textarea rows={3} {...props} /> : <input type="date" {...props} />}
+        {errors[name] && <p className="mt-0.5 text-xs text-red-600">{errors[name]}</p>}
+      </div>
+    )
+  }
+  const measureEdit = (title: string, slot: MeasurePhotoSlot, name: string, at: string, atLabel: string, note: string) => (
+    <Card title={title} note={note}>
+      <div className="grid gap-3 p-4 md:grid-cols-[minmax(0,1fr)_12rem]">
+        {input(name, '對策內容', 'long')}
+        {input(at, atLabel, 'date')}
+        <div className="md:col-span-2">{photoArea(title, slot)}</div>
+      </div>
+    </Card>
+  )
   const measure = (title: string, slot: MeasurePhotoSlot, { text, at }: MeasureText, atLabel: string, note: string) => (
     <Card title={title} note={note}>
       <div className="space-y-3 p-4">
@@ -205,8 +244,12 @@ export function EightDEditScreen({
       <Card title="原因分析">
         <CauseFields cell={cell} />
       </Card>
-      {showMeasure('short', shortTerm) && measure('短期對策', 'short', shortTerm, '執行日期', '即緊急措施；照片選了就會上傳')}
-      {showMeasure('long', longTerm) && measure('長期對策', 'long', longTerm, '改善生效日期', '即改善措施；照片選了就會上傳')}
+      {auto
+        ? measureEdit('短期對策', 'short', 'emergency_measure', 'emergency_measure_at', '執行日期', BLOCK_NOTE)
+        : measure('短期對策', 'short', shortTerm, '執行日期', '即緊急措施；照片選了就會上傳')}
+      {auto
+        ? measureEdit('長期對策', 'long', 'improvement', 'improvement_effective_at', '改善生效日期', '即改善措施；改了生效日期會重算等級')
+        : measure('長期對策', 'long', longTerm, '改善生效日期', '即改善措施；照片選了就會上傳')}
       <Card title={`${kind === 'repair' ? '製程' : '客訴'}分析--品質管控力現狀盤查`}>
         <InspectionTable side="before" cell={cell} level={level('before')} />
       </Card>

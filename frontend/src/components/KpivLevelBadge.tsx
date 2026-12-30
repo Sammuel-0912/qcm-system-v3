@@ -28,3 +28,16 @@ export function KpivLevelBadge({ value }: { value: string }) {
     </span>
   )
 }
+
+/** 點檢項目是哪一塊設定的（Level 3＋設備參數等級設定 → 點檢項目設定） */
+export function CheckKindTag({ kind }: { kind: 'level3' | 'param' }) {
+  return (
+    <span
+      className={`inline-flex rounded px-1.5 py-0.5 text-[13px] ring-1 ring-inset ${
+        kind === 'level3' ? 'bg-sky-50 text-sky-800 ring-sky-200' : 'bg-slate-100 text-slate-700 ring-slate-300'
+      }`}
+    >
+      {kind === 'level3' ? 'Level 3' : '設備參數'}
+    </span>
+  )
+}

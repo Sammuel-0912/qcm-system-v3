@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { api, type Level3Item, type Level3List, type Level3Photo } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
+import { NO_DATA, useBlank } from '../blank'
 import { AppShell } from '../components/AppShell'
+import { LEVEL3_TITLE, Level3Tabs } from '../components/Level3Tabs'
 import { LoadError } from '../components/LoadError'
 import { KpivDeviceTag, KpivParamList } from '../components/KpivParamLevel'
 import { LevelChange } from '../components/LevelChip'
@@ -154,6 +156,7 @@ function PhotoCell({ item, dataset, onChanged, onFailed, onOpen }: PhotoCellProp
 
 /** Level 3 管理（v2.33，spec §38）：這條線現況為 Level 3 的 KPOV，每項可放一張不良圖片。 */
 export default function Level3Page() {
+  const { blank } = useBlank()
   const [data, setData] = useState<Level3List | null>(null)
   // 各列分開記錯誤（'' 為清單載入）：一列上傳成功，不會清掉另一列的錯誤訊息
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -194,7 +197,7 @@ export default function Level3Page() {
 
   return (
     <AppShell
-      title="Level 3 管理"
+      title={LEVEL3_TITLE}
       actions={
         items.length > 0 ? (
           <a
@@ -207,6 +210,7 @@ export default function Level3Page() {
       }
     >
       <main className="mx-auto max-w-7xl space-y-4 px-4 py-6 sm:px-6">
+        <Level3Tabs />
         {messages.map(([key, text]) =>
           key === '' ? (
             <LoadError key={key} message={text} onRetry={() => load()} />
@@ -220,7 +224,7 @@ export default function Level3Page() {
           messages.length === 0 && <div className="py-12 text-center text-sm text-slate-500">載入中…</div>
         ) : items.length === 0 ? (
           <div className="rounded-lg border border-slate-200 bg-white py-12 text-center text-sm text-slate-600">
-            這條線目前沒有 Level 3 項目
+            {blank ? NO_DATA : '這條線目前沒有 Level 3 項目'}
           </div>
         ) : (
           <section className="rounded-lg border border-slate-200 bg-white">

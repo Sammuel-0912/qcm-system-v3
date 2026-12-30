@@ -1,0 +1,92 @@
+[
+  {
+    "station": "鎖PWB",
+    "processUnit": "鎖螺絲",
+    "kpovName": "IGBT crack",
+    "kpovNo": "K00026",
+    "level": 3,
+    "reason": "IGBT 的陶瓷基板對製程耐受性差,\n目視檢查及功能測試無法100%攔截",
+    "photo": "01.webp"
+  },
+  {
+    "station": "軟銅排1",
+    "processUnit": "鎖螺絲",
+    "kpovName": "IGBT crack",
+    "kpovNo": "K00026",
+    "level": 3,
+    "reason": "IGBT 的陶瓷基板對製程耐受性差,\n目視檢查及功能測試無法100%攔截",
+    "photo": "02.webp"
+  },
+  {
+    "station": "固定絕緣片/PWB板",
+    "processUnit": "組立",
+    "kpovName": "裝錯/組錯/接錯",
+    "kpovNo": "K00048",
+    "level": 3,
+    "reason": "線材連接 AC 輸入電壓, 功能測試無法100%攔截",
+    "photo": "03.webp"
+  },
+  {
+    "station": "固定絕緣片/PWB板",
+    "processUnit": "組立",
+    "kpovName": "多裝(如絕緣片)",
+    "kpovNo": "K00053",
+    "level": 3,
+    "reason": "絕緣片重疊, 高壓測試無法100%攔截",
+    "photo": "04.webp"
+  },
+  {
+    "station": "鎖螺柱",
+    "processUnit": "鎖螺絲",
+    "kpovName": "松动/脱落",
+    "kpovNo": "K00020",
+    "level": 3,
+    "reason": "螺母鍍層出現過批量性異常, 功能測試無法100%攔截",
+    "photo": "05.webp"
+  },
+  {
+    "station": "鎖軟銅排2",
+    "processUnit": "鎖螺絲",
+    "kpovName": "松动/脱落",
+    "kpovNo": "K00020",
+    "level": 3,
+    "reason": "螺母鍍層出現過批量性異常, 功能測試無法100%攔截",
+    "photo": "06.webp"
+  },
+  {
+    "station": "散熱膏塗布",
+    "processUnit": "散熱膏塗佈",
+    "kpovName": "漏塗覆",
+    "kpovNo": "K00288",
+    "level": 0,
+    "reason": "在導入自動線前, 曾出過客訴",
+    "photo": "07.webp"
+  },
+  {
+    "station": "鎖後蓋",
+    "processUnit": "組立",
+    "kpovName": "漏组/漏裝/漏接綫",
+    "kpovNo": "K00049",
+    "level": 2,
+    "reason": "漏絕緣片, 高壓測試無法100%攔截",
+    "photo": "08.webp"
+  },
+  {
+    "station": "鎖PWB",
+    "processUnit": "鎖螺絲",
+    "kpovName": "浮鎖",
+    "kpovNo": "K00004",
+    "level": 1,
+    "reason": "接地不良, 高壓測試無法100%攔截",
+    "photo": "09.webp"
+  },
+  {
+    "station": "鎖電感",
+    "processUnit": "鎖螺絲",
+    "kpovName": "浮鎖",
+    "kpovNo": "K00004",
+    "level": 1,
+    "reason": "接觸性不良,功能測試無法100%攔截，歷史客訴1pcs",
+    "photo": "10.webp"
+  }
+]

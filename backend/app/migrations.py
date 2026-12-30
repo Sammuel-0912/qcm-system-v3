@@ -229,6 +229,8 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("fact_complaint", "risk_done_text", "TEXT"),
     # 拍照點檢 API 的設備名稱（v2.47）
     ("check_photo_inspection", "equipment_name", "TEXT"),
+    # 拍照點檢時選的機種
+    ("check_photo_inspection", "product_model", "TEXT"),
 )
 
 

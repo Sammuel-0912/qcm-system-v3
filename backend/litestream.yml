@@ -1,5 +1,5 @@
 # Litestream：把 SQLite 持續備份到 S3 相容儲存（Cloudflare R2），容器重開時再還原。
-# 只在 QCM_LITESTREAM=1 時由 docker-entrypoint.sh 啟用（Cloudflare 部署）；VM／Zeabur 不用。
+# 只在 QCM_LITESTREAM=1 時由 docker-entrypoint.sh 啟用（Cloudflare 部署）；VM 不用。
 # 連線資訊與照片儲存共用同一組 QCM_S3_* 環境變數（同一個 R2 bucket，資料庫放在 db/ 底下）。
 dbs:
   - path: /app/data/qcm.db
