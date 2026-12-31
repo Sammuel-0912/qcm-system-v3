@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from ..db import get_session
 from ..models import User
 from ..services import auth as A
-from .deps import current_user, require_admin, visible_batches
+from .deps import current_module, current_user, require_admin, visible_batches
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1")
@@ -43,7 +43,7 @@ def user_out(u: User) -> dict:
 
 def _dataset_out(b) -> dict:
     return {
-        "key": b.dataset,
+        "key": A.base_key(b.dataset),
         "plant": b.plant,
         "factory": b.factory,
         "line": b.line_code,
@@ -99,7 +99,8 @@ def logout(response: Response):
 def me(user: User = Depends(current_user), session: Session = Depends(get_session)):
     return {
         **user_out(user),
-        "datasets": [_dataset_out(b) for b in visible_batches(session, user)],
+        "datasets": [_dataset_out(b) for b in visible_batches(session, user, A.MQA)],
+        "dqaDatasets": [_dataset_out(b) for b in visible_batches(session, user, A.DQA)],
     }
 
 
@@ -139,9 +140,13 @@ def change_password(
 
 
 @router.get("/datasets")
-def list_datasets(user: User = Depends(current_user), session: Session = Depends(get_session)):
+def list_datasets(
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+    module: str = Depends(current_module),
+):
     """使用者看得到的資料集（每條線一筆生效批次）。"""
-    return [_dataset_out(b) for b in visible_batches(session, user)]
+    return [_dataset_out(b) for b in visible_batches(session, user, module)]
 
 
 # --------------------------------------------------------------------------- 使用者管理

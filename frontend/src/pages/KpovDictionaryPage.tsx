@@ -3,7 +3,6 @@ import { Link, useSearchParams } from 'react-router-dom'
 
 import { api, type KpovMasterInfo, type KpovMasterItem, type KpovMasterSearch } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
-import { NO_DATA, useBlank } from '../blank'
 import { AppShell } from '../components/AppShell'
 import { LoadError } from '../components/LoadError'
 import { LevelChange, LevelChip } from '../components/LevelChip'
@@ -94,7 +93,6 @@ function Detail({ item, dataset }: { item: KpovMasterItem; dataset: string | nul
  */
 export default function KpovDictionaryPage() {
   const { isSuper } = useAuth()
-  const { blank } = useBlank()
   const [params, setParams] = useSearchParams()
   const q = (params.get('q') ?? '').slice(0, 100)
   const category = params.get('category') ?? ''
@@ -186,7 +184,7 @@ export default function KpovDictionaryPage() {
       <main className="mx-auto max-w-7xl space-y-4 px-4 py-6 sm:px-6">
         {error && <LoadError message={error} onRetry={() => setRetry((k) => k + 1)} />}
 
-        {info && info.version === null && !blank ? (
+        {info && info.version === null ? (
           <div className="rounded-lg border border-slate-200 bg-white py-12 text-center text-sm text-slate-600">
             還沒有匯入 KPOV 總表。
             {isSuper ? (
@@ -341,7 +339,7 @@ export default function KpovDictionaryPage() {
                   {(!data || data.items.length === 0) && (
                     <tr>
                       <td colSpan={COLUMNS.length} className="py-10 text-center text-slate-400">
-                        {loading ? '載入中…' : searchError ? '—' : blank ? NO_DATA : '找不到符合的 KPOV，試試減少關鍵字或清除條件'}
+                        {loading ? '載入中…' : searchError ? '—' : '找不到符合的 KPOV，試試減少關鍵字或清除條件'}
                       </td>
                     </tr>
                   )}

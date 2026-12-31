@@ -40,7 +40,7 @@ function LockIcon() {
 function Kpi({ mod, kpis }: { mod: ModuleDef; kpis: ModuleKpis | null }) {
   if (!kpis) return null
   const show: Partial<Record<ModuleDef['id'], [string, string | number | null, string]>> = {
-    dqa: ['Level 3 項目', null, '項'],
+    dqa: ['Level 3 項目', kpis.dqaLevel3, '項'],
     mqa: ['Level 3 項目', kpis.level3, '項'],
   }
   const item = show[mod.id]

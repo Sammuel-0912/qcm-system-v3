@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from ..services.auth import base_key
+
 _NOISE = re.compile(r"_x000D_|\r|\n")
 
 
@@ -299,7 +301,7 @@ _LINE_RULES: dict[str, LineRules] = {
 
 def line_rules(dataset: str | None) -> LineRules:
     """該資料集（一條線）專屬的匯入修正規則；沒有專屬規則的線一律不修正。"""
-    return _LINE_RULES.get((dataset or "").upper(), _NO_LINE_RULES)
+    return _LINE_RULES.get(base_key(dataset).upper(), _NO_LINE_RULES)
 
 
 # PCN / ECN：「切入前」「切入後」兩組同名欄位，依出現順序分配 before / after

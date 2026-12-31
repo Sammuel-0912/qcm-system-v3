@@ -6,6 +6,8 @@
 - `current_scope`：本次請求要看的資料集（一條線）與其生效批次。
   前端以 header `X-QCM-Dataset: WJ1-DCS-PM1` 指定；未指定時用使用者可看的第一個資料集。
   非 super_admin 指定別廠的資料集回 403；該資料集還沒有資料回 404。
+- `current_module`：DQA 的頁面另帶 `X-QCM-Module: dqa`，讀寫的都是 DQA 自己的資料（spec §87）；
+  沒帶就是 MQA。
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from ..services import auth as A
 from ..services.query import active_datasets
 
 DATASET_HEADER = "X-QCM-Dataset"
+MODULE_HEADER = "X-QCM-Module"
 READ_METHODS = ("GET", "HEAD", "OPTIONS")
 # 管理層仍可送出的非讀取請求：登出、改自己的密碼、線上人數心跳，以及只檢查不寫入的 Excel 填寫檢查
 MANAGER_WRITE_ALLOWED = (
@@ -65,12 +68,25 @@ def require_super(user: User = Depends(current_user)) -> User:
     return user
 
 
-def visible_batches(session: Session, user: User) -> list[ImportBatch]:
-    """使用者看得到的各資料集生效批次。"""
+def current_module(
+    x_qcm_module: str | None = Header(None, alias=MODULE_HEADER),
+    module: str | None = Query(None, include_in_schema=False),
+) -> str:
+    # 直接下載的網址帶不了 header，改用 ?module=（同 ?dataset=）
+    name = (x_qcm_module or module or A.MQA).strip().lower()
+    if name not in A.MODULES:
+        raise HTTPException(status_code=422, detail="模塊只能是 mqa 或 dqa")
+    return name
+
+
+def visible_batches(session: Session, user: User, module: str) -> list[ImportBatch]:
+    """使用者在這個模塊看得到的各資料集生效批次。"""
     return [
         b
         for b in active_datasets(session)
-        if b.plant and A.can_view_plant(user.role, user.plant, b.plant)
+        if b.plant
+        and A.module_of(b.dataset) == module
+        and A.can_view_plant(user.role, user.plant, b.plant)
     ]
 
 
@@ -80,23 +96,30 @@ class Scope:
     dataset: str
     batch: ImportBatch
 
+    @property
+    def label(self) -> str:
+        """給人看的資料集名稱（不含模塊後綴）。"""
+        return A.base_key(self.dataset)
+
 
 def current_scope(
     user: User = Depends(current_user),
     session: Session = Depends(get_session),
     x_qcm_dataset: str | None = Header(None, alias=DATASET_HEADER),
     dataset: str | None = Query(None, include_in_schema=False),
+    module: str = Depends(current_module),
 ) -> Scope:
     # 一般 API 用 header；瀏覽器直接下載（<a href> 匯出 Excel）帶不了 header，改用 ?dataset=，
     # 權限檢查相同
-    batches = visible_batches(session, user)
-    wanted = (x_qcm_dataset or dataset or "").strip().upper()
-    if wanted:
+    batches = visible_batches(session, user, module)
+    label = A.base_key((x_qcm_dataset or dataset or "").strip().upper())
+    if label:
+        wanted = A.module_key(label, module)
         if not A.can_view_plant(user.role, user.plant, A.dataset_plant(wanted)):
             raise HTTPException(status_code=403, detail=f"沒有 {A.dataset_plant(wanted)} 的權限")
         batch = next((b for b in batches if b.dataset == wanted), None)
         if batch is None:
-            raise HTTPException(status_code=404, detail=f"{wanted} 尚無資料，請管理者匯入 Excel")
+            raise HTTPException(status_code=404, detail=f"{label} 尚無資料，請管理者匯入 Excel")
         return Scope(user, wanted, batch)
     if not batches:
         raise HTTPException(status_code=404, detail="尚無資料，請管理者匯入 Excel")

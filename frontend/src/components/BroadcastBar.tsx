@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import { api, type ChangeWindow, type OverviewAlert, type OverviewBroadcast } from '../api/client'
-import { NO_DATA, useBlank } from '../blank'
 import { LoadError } from './LoadError'
 import { LevelChange, LevelChip } from './LevelChip'
 
@@ -105,7 +104,6 @@ export function BroadcastBar({
   showLine: boolean
   reloadKey: number
 }) {
-  const { blank } = useBlank()
   const [data, setData] = useState<OverviewBroadcast | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
@@ -181,9 +179,7 @@ export function BroadcastBar({
           <span className="rounded-full bg-red-600 px-1.5 text-xs tabular-nums text-white">{alerts.length}</span>
         )}
       </div>
-      {blank ? (
-        <p className="text-sm text-slate-500">{NO_DATA}</p>
-      ) : alerts.length === 0 ? (
+      {alerts.length === 0 ? (
         <p className="min-w-0 truncate text-sm text-emerald-700">
           目前沒有{blocks.length > 0 ? '其他' : ''}需要關注的項目（{data.shiftLabel}無漏點檢與異常、{windowHint}無新增 Level 3）
         </p>

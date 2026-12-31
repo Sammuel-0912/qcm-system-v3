@@ -1,5 +1,3 @@
-import { BLANK_HINT, isBlank } from '../blank'
-import { blankData, isShared } from './blank'
 import { DATASET_HEADER, apiFetch, withDataset } from './session'
 
 const BASE = '/api/v1'
@@ -8,6 +6,7 @@ export type BatchInfo = { id: number; filename: string; importedAt: string | nul
 
 /** 匯入歷程的一筆（一次數據庫 Excel 匯入） */
 export type ImportHistoryRow = BatchInfo & {
+  module: 'mqa' | 'dqa'
   dataset: string | null
   plant: string | null
   factory: string | null
@@ -858,6 +857,8 @@ export type ModuleKpis = {
   level3: number
   /** 設備參數 4、5 級的台數；還沒匯入盤查表時為 null */
   highGradeDevices: number | null
+  /** DQA 的 Level 3 項數；DQA 還沒匯入過時為 null */
+  dqaLevel3: number | null
 }
 
 export type AuthUser = {
@@ -1176,8 +1177,6 @@ export type GridSearchResult = {
 
 /** fetch 本身失敗（斷網、伺服器連不上）時換成中文訊息；AbortError 等其他錯誤照原樣丟出 */
 async function request(input: string, init?: RequestInit): Promise<Response> {
-  // 空白模式（DQA）不讀也不寫後端的資料，按鈕漏停用時也擋得住
-  if (isBlank() && !isShared(input.slice(BASE.length))) throw new ApiError(BLANK_HINT)
   try {
     return await apiFetch(input, init)
   } catch (err) {
@@ -1215,8 +1214,6 @@ async function send<T>(method: string, path: string, body: unknown, fallback: st
 }
 
 async function get<T>(path: string, params: Record<string, string | string[] | undefined> = {}): Promise<T> {
-  const blank = isBlank() ? blankData(path, params) : undefined
-  if (blank !== undefined) return blank as T
   const search = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) {
     // 陣列＝多選，以重複的參數送出（?station=A&station=B）
@@ -1551,7 +1548,7 @@ export const api = {
   async logout() {
     await request(`${BASE}/auth/logout`, { method: 'POST' })
   },
-  me: () => get<AuthUser & { datasets: DatasetInfo[] }>('/auth/me'),
+  me: () => get<AuthUser & { datasets: DatasetInfo[]; dqaDatasets: DatasetInfo[] }>('/auth/me'),
   changePassword: (oldPassword: string, newPassword: string) =>
     send<{ ok: boolean }>('POST', '/auth/password', { oldPassword, newPassword }, '修改密碼失敗'),
   users: () => get<AuthUser[]>('/users'),

@@ -3,7 +3,6 @@ import { useSearchParams } from 'react-router-dom'
 
 import { api, type CheckMonitorRow, type CheckShift, type SlotState } from '../api/client'
 import { ALL_MODELS, CheckModelSelect, usableModel, useCheckModel } from '../components/CheckModelSelect'
-import { NO_DATA, useBlank } from '../blank'
 import { AppShell } from '../components/AppShell'
 import { LoadError } from '../components/LoadError'
 import { CheckKindTag, KpivLevelBadge } from '../components/KpivLevelBadge'
@@ -29,8 +28,7 @@ function hhmm(value: string | null) {
  */
 export default function PhotoInspectPage() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const { blank } = useBlank()
-  const station = blank ? '' : (searchParams.get('station') ?? '')
+  const station = searchParams.get('station') ?? ''
   const [stations, setStations] = useState<string[]>([])
   const [models, setModels] = useState<string[] | null>(null) // null＝還沒載入
   const [savedModel, setModel] = useCheckModel()
@@ -98,7 +96,7 @@ export default function PhotoInspectPage() {
               </option>
             ))}
           </select>
-          {shift && !blank && (
+          {shift && (
             <p className="mt-1.5 text-xs text-slate-500">
               {shift.label}
               {shift.ended && '（已結束）'}・依各項點檢頻率拍照（開線/班：每班一次；巡檢：依標示間隔），上傳成功即算完成
@@ -108,7 +106,6 @@ export default function PhotoInspectPage() {
 
         {error && <LoadError message={error} onRetry={() => void load()} />}
 
-        {blank && <p className="py-8 text-center text-sm text-slate-500">{NO_DATA}</p>}
         {station && needModel && !error && (
           <p className="py-8 text-center text-sm text-slate-600">請先選目前生產的機種，再逐項拍照</p>
         )}

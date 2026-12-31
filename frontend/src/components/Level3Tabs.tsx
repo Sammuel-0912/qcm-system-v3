@@ -1,6 +1,6 @@
 import { NavLink } from 'react-router-dom'
 
-import { useBlank } from '../blank'
+import { useDqa } from '../dqa'
 
 export const LEVEL3_TITLE = '高風險項參數設定'
 const TABS = [
@@ -11,7 +11,7 @@ const TABS = [
 
 /** Level 3 管理與設備參數等級設定在選單是同一項，用分頁切換（v2.65，spec §69） */
 export function Level3Tabs() {
-  const { base } = useBlank()
+  const { base } = useDqa()
   return (
     <nav aria-label="分頁" className="flex overflow-x-auto overflow-y-hidden border-b border-slate-300">
       {TABS.map((t) => (

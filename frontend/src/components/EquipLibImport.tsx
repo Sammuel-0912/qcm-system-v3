@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react'
 
 import { api, type EquipLibVersion } from '../api/client'
-import { useBlank } from '../blank'
 import { formatLocalDateTime } from '../utils/datetime'
 
 type Props = {
@@ -17,7 +16,6 @@ type Props = {
 
 /** 設備參數等級庫的資料來源：目前版本、匯入警告、上傳新檔（整份取代）與版本紀錄（v2.36，spec §41） */
 export function EquipLibImport({ kind, fileLabel, plant, canImport, version, history, onImported }: Props) {
-  const { off } = useBlank()
   const inputRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -79,7 +77,6 @@ export function EquipLibImport({ kind, fileLabel, plant, canImport, version, his
               <button
                 type="button"
                 disabled={busy}
-                {...off}
                 onClick={() => inputRef.current?.click()}
                 className="min-h-9 rounded-md bg-sky-600 px-3 font-medium text-white hover:bg-sky-700 disabled:opacity-50"
               >

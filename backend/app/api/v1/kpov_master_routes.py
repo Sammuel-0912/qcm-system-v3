@@ -31,7 +31,14 @@ from ...services.check_monitor import utc
 from ...services.lifecycle import build_states
 from ...services.write_lock import write_lock
 from ...services.zh_fold import fold, fold_keep_space
-from ..deps import DATASET_HEADER, Scope, current_scope, current_user, require_super
+from ..deps import (
+    DATASET_HEADER,
+    Scope,
+    current_module,
+    current_scope,
+    current_user,
+    require_super,
+)
 
 router = APIRouter(
     prefix="/api/v1/kpov-master", tags=["KPOV 字典"], dependencies=[Depends(current_user)]
@@ -167,10 +174,11 @@ def _optional_scope(
     user: User = Depends(current_user),
     session: Session = Depends(get_session),
     x_qcm_dataset: str | None = Header(None, alias=DATASET_HEADER),
+    module: str = Depends(current_module),
 ) -> Scope | None:
     """字典不綁線別：這條線還沒有資料時照樣能查，只是沒有使用狀況。別廠仍回 403。"""
     try:
-        return current_scope(user, session, x_qcm_dataset, None)
+        return current_scope(user, session, x_qcm_dataset, None, module)
     except HTTPException as exc:
         if exc.status_code == 404:
             return None
@@ -223,7 +231,7 @@ def search_master(
     version = active_version(session)
     out = {
         "version": {"id": version.id, "label": version.label} if version else None,
-        "dataset": scope.dataset if scope else None,
+        "dataset": scope.label if scope else None,
         "total": 0,
         "page": page,
         "pageSize": page_size,

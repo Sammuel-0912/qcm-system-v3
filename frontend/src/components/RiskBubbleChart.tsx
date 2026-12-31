@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import type { OverviewBubble } from '../api/client'
-import { NO_DATA, useBlank } from '../blank'
 import { LEVEL_STROKES } from '../constants'
 
 const HEIGHT = 336
@@ -106,7 +105,6 @@ type Props = {
  * 白底，邊框顏色＝現況 Level；Level 文字在下方說明與圖例。
  */
 export function RiskBubbleChart({ items, showLine }: Props) {
-  const { blank } = useBlank()
   const box = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [page, setPage] = useState(0)
@@ -244,7 +242,7 @@ export function RiskBubbleChart({ items, showLine }: Props) {
         ) : items.length ? (
           '滑過或點泡泡，看 KPOV 編號、Level 和站別。邊框顏色是現況 Level，↑ 表示惡化中。'
         ) : (
-          blank ? NO_DATA : '這個範圍沒有待處理的製程維修。'
+          '這個範圍沒有待處理的製程維修。'
         )}
       </div>
 

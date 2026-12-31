@@ -1,5 +1,5 @@
 import type { Role } from './api/client'
-import { DQA_BASE } from './blank'
+import { DQA_BASE } from './dqa'
 
 /**
  * 六大模塊（v2.65，spec §69）；模塊頁機制見 spec §44：登入後先到模塊頁選模塊，左側選單只列目前模塊的頁面。
@@ -72,7 +72,7 @@ function dqaPage(to: string, changes: Partial<ModulePage> = {}): ModulePage {
   return { ...page, group: undefined, to: DQA_BASE + to, also: page.also?.map((x) => DQA_BASE + x), ...changes }
 }
 
-/** DQA 的選單（v2.81，spec §85），目前是空白畫面（v2.75，spec §79） */
+/** DQA 的選單（v2.81，spec §85）；資料和 MQA 分開（v2.83，spec §87） */
 const DQA_PAGES: ModulePage[] = [
   dqaPage('/quality'),
   dqaPage('/process', { label: NEW_MODEL_RISK, group: NEW_MODEL_RISK, groupHead: true }),
@@ -87,7 +87,7 @@ export const MODULES: ModuleDef[] = [
     code: 'DQA',
     name: '設計品質風險管理',
     hint: 'Design Quality',
-    desc: '設計品質風險管理（尚無資料）',
+    desc: '新機種 KPOV 品控力等級、製程風險與 1pcs 停線清單管理',
     icon: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4zM14 6l4 4',
     pages: DQA_PAGES,
   },

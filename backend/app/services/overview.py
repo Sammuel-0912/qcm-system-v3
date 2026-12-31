@@ -28,7 +28,7 @@ from ..models import (
     ImportBatch,
 )
 from . import risk
-from .auth import PLANTS
+from .auth import PLANTS, base_key
 from .block import contained, open_blocks
 from .check_monitor import check_items, item_key, key_aliases
 from .check_trend import check_trend
@@ -136,9 +136,9 @@ def summary(session: Session, batches: list[ImportBatch], parts: list[str], wind
             bubbles.append(
                 {
                     "key": "|".join(
-                        [batch.dataset, item["attribute"] or "", item["station"], item["key"]]
+                        [base_key(batch.dataset), item["attribute"] or "", item["station"], item["key"]]
                     ),
-                    "dataset": batch.dataset,
+                    "dataset": base_key(batch.dataset),
                     "kpovNo": item["kpovNo"],
                     "kpovName": item["kpovName"],
                     "station": item["station"],
@@ -175,7 +175,7 @@ def summary(session: Session, batches: list[ImportBatch], parts: list[str], wind
         "level": LEVELS[len(parts)],
         "window": window,
         "since": bounds[0].isoformat(),
-        "lines": [b.dataset for b in batches],
+        "lines": [base_key(b.dataset) for b in batches],
         "levels": levels,
         "unrated": unrated,
         "repairs": repairs,

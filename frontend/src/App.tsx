@@ -8,7 +8,7 @@ import ProcessPage from './pages/ProcessPage'
 import ArDashboardPage from './pages/ArDashboardPage'
 import PhotoInspectPage from './pages/PhotoInspectPage'
 import { useAuth } from './auth/AuthContext'
-import { isBlank } from './blank'
+import { isDqa } from './dqa'
 import LoginPage from './pages/LoginPage'
 import UsersPage from './pages/UsersPage'
 import ImportHistoryPage from './pages/ImportHistoryPage'
@@ -50,7 +50,7 @@ function Protected({
     return <Navigate to="/home" replace state={{ denied: reason ?? '沒有這個頁面的權限' }} />
   }
   // DQA 與 MQA 是同一批頁面元件，key 要分開，切換時才不會留著另一邊的內容
-  return <div key={`${isBlank(location.pathname)}:${dataset}`}>{children}</div>
+  return <div key={`${isDqa(location.pathname)}:${dataset}`}>{children}</div>
 }
 
 /** 瀏覽器分頁標題依登入者的廠別（v2.25）：目前選的線所屬的廠與產品廠，例「CNE WJ2 DCS 品控力風險智控平台」 */
@@ -84,7 +84,7 @@ export default function App() {
       <Route path="/level3/check-items" element={<Protected><CheckItemsPage /></Protected>} />
       {/* 高風險點檢看板併成一個入口（v2.65），舊網址導過去 */}
       <Route path="/level3/dashboard" element={<Navigate to="/ar/dashboard" replace />} />
-      {/* DQA：同 MQA 的頁面，空白模式（v2.75，spec §79） */}
+      {/* DQA：同 MQA 的頁面，資料分開（v2.83，spec §87） */}
       <Route path="/dqa" element={<Navigate to="/dqa/quality" replace />} />
       <Route path="/dqa/quality" element={<Protected><QualityPage /></Protected>} />
       <Route path="/dqa/process" element={<Protected><ProcessPage /></Protected>} />

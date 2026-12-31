@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 
 import { api, type CheckItemIn, type CheckItemKind, type CheckItemSetting, type CheckItemSettings } from '../api/client'
-import { NO_DATA, useBlank } from '../blank'
 import { AppShell } from '../components/AppShell'
 import { KpivLevelBadge } from '../components/KpivLevelBadge'
 import { LEVEL3_TITLE, Level3Tabs } from '../components/Level3Tabs'
@@ -135,7 +134,6 @@ function Block({
   onToggle: (item: CheckItemSetting) => void
 }) {
   const { title, note, name } = BLOCKS[kind]
-  const { blank, off: locked } = useBlank()
   const all = data.items.filter((i) => i.kind === kind)
   const rows = [...all.filter((i) => i.active), ...all.filter((i) => !i.active)]
   const off = all.filter((i) => !i.active).length
@@ -150,13 +148,13 @@ function Block({
         </span>
         <span className="text-sm text-slate-500">{note}</span>
         {data.editable && (
-          <button type="button" className={`${primary} ml-auto`} {...locked} onClick={onAdd}>
+          <button type="button" className={`${primary} ml-auto`} onClick={onAdd}>
             新增項目
           </button>
         )}
       </div>
       {rows.length === 0 ? (
-        <p className="py-10 text-center text-sm text-slate-500">{blank ? NO_DATA : `這條線還沒有${title}項目`}</p>
+        <p className="py-10 text-center text-sm text-slate-500">這條線還沒有{title}項目</p>
       ) : (
         <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label={`${title}清單`}>
           <table className="w-full min-w-[60rem] text-left text-sm">

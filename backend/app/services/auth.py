@@ -117,6 +117,27 @@ _FILENAME = re.compile(
 )
 FILENAME_EXAMPLE = "WJ1-DCS-PM1-數據庫-1026.xlsx"
 
+# DQA 與 MQA 用同格式、同檔名的 Excel，資料要完全分開（v2.83，spec §87）：DQA 的資料集代號
+# 後面加 @DQA（檔名解析只收英數，不會和線別撞名），以代號存取的資料就自然分成兩份。
+# 代號只在後端使用，回給前端的一律用 base_key 去掉。
+MQA, DQA = "mqa", "dqa"
+MODULES = (MQA, DQA)
+_DQA_SUFFIX = "@DQA"
+
+
+def module_key(key: str, module: str) -> str:
+    """WJ1-DCS-PM1 → 該模塊存資料用的代號；廠別代號（WJ1）也適用。"""
+    return base_key(key) + (_DQA_SUFFIX if module == DQA else "")
+
+
+def module_of(key: str | None) -> str:
+    return DQA if (key or "").endswith(_DQA_SUFFIX) else MQA
+
+
+def base_key(key: str | None) -> str:
+    """去掉模塊後綴，顯示與產線專屬規則用。"""
+    return (key or "").removesuffix(_DQA_SUFFIX)
+
 
 @dataclass(frozen=True)
 class DatasetName:
@@ -124,10 +145,11 @@ class DatasetName:
     factory: str
     line: str
     date: str
+    module: str = MQA
 
     @property
     def key(self) -> str:
-        return f"{self.plant}-{self.factory}-{self.line}"
+        return module_key(f"{self.plant}-{self.factory}-{self.line}", self.module)
 
 
 def parse_dataset_filename(filename: str) -> DatasetName:
@@ -145,7 +167,7 @@ def parse_dataset_filename(filename: str) -> DatasetName:
 
 
 def dataset_plant(key: str) -> str:
-    return key.split("-", 1)[0]
+    return base_key(key).split("-", 1)[0]
 
 
 # --------------------------------------------------------------------------- 權限

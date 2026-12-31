@@ -49,7 +49,7 @@ def get_priority(scope: Scope = Depends(current_scope), session: Session = Depen
     result = _priority(session, scope, w, now)
     snapshot = R.ensure_snapshot(session, scope.dataset, scope.batch.id, w, result, now)
     return {
-        "dataset": scope.dataset,
+        "dataset": scope.label,
         "generatedAt": now.isoformat(),
         "weights": w,
         "maxScore": R.max_score(w),
@@ -129,7 +129,7 @@ def preview_weights(
         R.collect_items(session, batch_id, scope.dataset, proposed, now), proposed
     )
     return {
-        "dataset": scope.dataset,
+        "dataset": scope.label,
         "maxScore": R.max_score(proposed),
         "before": before["counts"],
         "after": after["counts"],

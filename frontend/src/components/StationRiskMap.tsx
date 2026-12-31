@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 
 import { api, type ChangeWindow, type StationKpovLevels, type StationLevelCounts } from '../api/client'
 import { LEVEL_COLORS } from '../constants'
+import { useDqa } from '../dqa'
 import { LoadError } from './LoadError'
 
 type Props = {
@@ -38,6 +39,7 @@ type Risk = Awaited<ReturnType<typeof api.stationRisk>>
  * 期間內的維修／客訴次數以標籤顯示；沒解除的 Block 不看期間（v2.66）。v2.40（spec §45）起只看現況、不能點，選到線別才顯示。
  */
 export function StationRiskMap({ window, scopeLabel, stations, reloadKey, stationsFailed }: Props) {
+  const { dqa } = useDqa()
   const [risk, setRisk] = useState<Risk | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
@@ -79,11 +81,15 @@ export function StationRiskMap({ window, scopeLabel, stations, reloadKey, statio
         <span className="text-sm text-slate-500">
           {scopeLabel}・底色依現況 Level・{WINDOW_HINT[window]}・{risk && stations ? `${alerted} / ${stations.length} 站有預警` : error || stationsFailed ? '載入失敗' : '載入中…'}
         </span>
-        {risk && risk.unmappedComplaints > 0 && (
-          <Link to="/complaints" className="text-xs text-amber-700 underline underline-offset-2">
-            另有 {risk.unmappedComplaints} 筆客訴未對應站別
-          </Link>
-        )}
+        {risk && risk.unmappedComplaints > 0 &&
+          // 客訴頁只有 MQA 的資料，DQA 不連過去
+          (dqa ? (
+            <span className="text-xs text-amber-700">另有 {risk.unmappedComplaints} 筆客訴未對應站別</span>
+          ) : (
+            <Link to="/complaints" className="text-xs text-amber-700 underline underline-offset-2">
+              另有 {risk.unmappedComplaints} 筆客訴未對應站別
+            </Link>
+          ))}
       </div>
 
       {error && (

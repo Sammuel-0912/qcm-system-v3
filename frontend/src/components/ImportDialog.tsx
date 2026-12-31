@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { api } from '../api/client'
+import { useDqa } from '../dqa'
 
 /** onClose 帶回剛匯入的資料集（例 WJ1-DCS-PM1）；沒有成功匯入時為 undefined */
 type Props = { onClose: (importedDataset?: string) => void }
@@ -44,6 +45,7 @@ export function ImportDialog({ onClose }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [report, setReport] = useState<Report | null>(null)
   const [imported, setImported] = useState<string | undefined>(undefined)
+  const { dqa } = useDqa()
   const close = () => onClose(imported)
 
   async function handleFile(file: File) {
@@ -65,7 +67,7 @@ export function ImportDialog({ onClose }: Props) {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-lg bg-white p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-slate-900">匯入資料</h2>
+          <h2 className="text-lg font-semibold text-slate-900">匯入資料{dqa && '（DQA）'}</h2>
           <button onClick={close} className="text-slate-400 hover:text-slate-700" aria-label="關閉">
             ✕
           </button>
@@ -75,6 +77,7 @@ export function ImportDialog({ onClose }: Props) {
           <>
             <p className="mb-2 text-sm text-slate-600">
               上傳各廠共用模板的 Excel 檔。匯入為單一交易，失敗不會留下半套資料；同一條線只保留最新一次匯入。
+              {dqa && '這裡匯入的只屬於 DQA，不會改到 MQA 的資料。'}
             </p>
             <p className="mb-4 rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600">
               檔名格式：<code className="rounded bg-white px-1">廠-產品廠-線別-數據庫-月日.xlsx</code>
