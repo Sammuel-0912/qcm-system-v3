@@ -6,8 +6,8 @@
 - openRepairs：Block 未解除的維修筆數（畫面的「製程件數」）；openComplaints：短期對策還沒下完的客訴筆數
   （畫面的「客訴筆數」）。兩個都不隨期間改變（v2.68，spec §72）。
 - repairs／complaints：期間內的維修（測試時間）與客訴（客訴日期）筆數，含未填設備ID 的。
-- bubbles：惡化中（現況比基準嚴重）、現況 Level 3（v2.44）與 Block 未解除（v2.67）的 KPOV；
-  只因維修失效而變差、短期對策已填完的不列（v2.69）。
+- bubbles：製程維修進來、短期對策還沒填完的 KPOV（v2.79，spec §83）：維修觸發的 Block，
+  以及被維修拉高等級的。單純 Level 3、點檢觸發的 Block、變更與客訴造成的都不列。
   附風險優先分數（risk.score_item）與期間內件數。
 - checks：Level 3 點檢，與點檢看板同一套（check_trend）。異常率＝異常 ÷ 已點檢次數，
   漏檢率＝漏檢格數 ÷ 已到時間的點檢格數；沒有分母時為 None。

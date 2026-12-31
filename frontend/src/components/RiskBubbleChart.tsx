@@ -102,7 +102,7 @@ type Props = {
 }
 
 /**
- * Block＋惡化中＋Level 3 的 KPOV 氣泡圖（spec §49、§71）：X＝小y、Y＝大Y 偵測度，與象限圖同軸。
+ * 製程維修進來、短期對策還沒填完的 KPOV 氣泡圖（spec §49、§71、§83）：X＝小y、Y＝大Y 偵測度，與象限圖同軸。
  * 白底，邊框顏色＝現況 Level；Level 文字在下方說明與圖例。
  */
 export function RiskBubbleChart({ items, showLine }: Props) {
@@ -145,7 +145,7 @@ export function RiskBubbleChart({ items, showLine }: Props) {
   return (
     <div>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-        <h2 className="text-base font-semibold text-slate-900">Block＋惡化中＋Level 3 氣泡圖</h2>
+        <h2 className="text-base font-semibold text-slate-900">製程維修待處理氣泡圖</h2>
         <div className="flex gap-3 text-xs text-slate-700">
           {levels.map((level) => (
             <span key={level} className="flex items-center gap-1.5">
@@ -161,7 +161,7 @@ export function RiskBubbleChart({ items, showLine }: Props) {
 
       <div ref={box} className="mt-1.5" style={{ height: HEIGHT }}>
         {width > 0 && (
-          <svg width={width} height={HEIGHT} role="group" aria-label="Block、惡化中與 Level 3 的 KPOV 氣泡圖" className="block">
+          <svg width={width} height={HEIGHT} role="group" aria-label="製程維修待處理的 KPOV 氣泡圖" className="block">
             <g fontSize="12" fill="#475569">
               {TICKS[domain.y].map((v) => (
                 <g key={v}>
@@ -244,7 +244,7 @@ export function RiskBubbleChart({ items, showLine }: Props) {
         ) : items.length ? (
           '滑過或點泡泡，看 KPOV 編號、Level 和站別。邊框顏色是現況 Level，↑ 表示惡化中。'
         ) : (
-          blank ? NO_DATA : '這個範圍沒有 Block、惡化中或 Level 3 的 KPOV。'
+          blank ? NO_DATA : '這個範圍沒有待處理的製程維修。'
         )}
       </div>
 

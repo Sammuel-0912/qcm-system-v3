@@ -53,13 +53,20 @@ function NavLinkItem({ item, active, small }: { item: ModulePage; active: boolea
 }
 
 /** 有子分頁的項目：上層方塊下用箭頭線連到各子分頁 */
-function NavGroup({ name, items, active }: { name: string; items: ModulePage[]; active?: ModulePage }) {
+function NavGroup({ name, items: all, active }: { name: string; items: ModulePage[]; active?: ModulePage }) {
+  // 上層本身就是一頁時（groupHead）點了開那一頁，否則開第一個子分頁
+  const head = all.find((p) => p.groupHead)
+  const items = all.filter((p) => p !== head)
   return (
     <>
-      <Link to={items[0].to} className={`${BOX} bg-[#0086DB] px-3 py-2.5 text-base hover:bg-[#0070B8]`}>
-        <NavIcon d={GROUP_ICONS[name]} />
-        {name}
-      </Link>
+      {head ? (
+        <NavLinkItem item={head} active={head === active} />
+      ) : (
+        <Link to={items[0].to} className={`${BOX} bg-[#0086DB] px-3 py-2.5 text-base hover:bg-[#0070B8]`}>
+          <NavIcon d={GROUP_ICONS[name]} />
+          {name}
+        </Link>
+      )}
       <ul className="relative ml-5 pt-1">
         <span aria-hidden className="absolute -left-[5px] top-0 z-10 h-2.5 w-2.5 rounded-full bg-[#FFC000]" />
         {items.map((item, i) => (
@@ -123,7 +130,7 @@ function SideNav() {
             </span>
           </div>
           <ul className="space-y-4">
-            {current.planned && <li className="px-1 text-sm text-slate-500">功能規劃中</li>}
+            {current.planned && !pages.length && <li className="px-1 text-sm text-slate-500">功能規劃中</li>}
             {groupPages(pages).map((items) => (
               <li key={items[0].to}>
                 {items[0].group ? (

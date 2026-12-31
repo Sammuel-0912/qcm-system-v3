@@ -250,18 +250,10 @@ def check_items(
     return unique
 
 
-def monitor_rows(
-    session: Session,
-    items: list[FactCheckItem],
-    now: dt.datetime | None = None,
-    dataset: str | None = None,
-    settings: SiteSettings | None = None,
-    model: str | None = None,
-) -> list[dict]:
-    """dataset 給定時只採計該資料集（一條線）的拍照點檢：不同廠可能有相同的設備代碼。
-    model：拍照頁選的機種（或「全部」），視為本班正在生產。
-    """
-    now = utc(now or dt.datetime.now(dt.timezone.utc))
+def check_history(
+    session: Session, items: list, dataset: str | None = None
+) -> dict[tuple, list[Record]]:
+    """每個點檢項目的紀錄（AR＋拍照），新到舊；鍵為目前項目的 item_key。"""
     aliases = key_aliases(items)
     codes = {key[0] for key in aliases if key[0]}
     history: dict[tuple, list[Record]] = {}
@@ -279,11 +271,26 @@ def monitor_rows(
                 )
             ),
         ]
-        records.sort(key=lambda r: utc(r.inspected_at), reverse=True)
+        records.sort(key=lambda r: (utc(r.inspected_at), r.id), reverse=True)
         for record in records:
             key = item_key(record.equipment_code, record.kpov_no, record.check_content)
             history.setdefault(aliases.get(key, key), []).append(record)
+    return history
 
+
+def monitor_rows(
+    session: Session,
+    items: list[FactCheckItem],
+    now: dt.datetime | None = None,
+    dataset: str | None = None,
+    settings: SiteSettings | None = None,
+    model: str | None = None,
+) -> list[dict]:
+    """dataset 給定時只採計該資料集（一條線）的拍照點檢：不同廠可能有相同的設備代碼。
+    model：拍照頁選的機種（或「全部」），視為本班正在生產。
+    """
+    now = utc(now or dt.datetime.now(dt.timezone.utc))
+    history = check_history(session, items, dataset)
     shift = current_shift(now, settings)
     models = set(picked_models(dataset, model)) if model else _models_in(session, dataset, shift, now)
     rows = []

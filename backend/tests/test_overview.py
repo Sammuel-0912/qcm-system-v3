@@ -210,7 +210,7 @@ def test_due_overdue_open_excludes_done_late():
 
 
 def test_focus_items_include_any_worsening(monkeypatch):
-    """Level 0→1、1→2 的惡化也要進氣泡圖；沒有惡化的 Level 2 不進。"""
+    """維修造成的 Level 0→1、1→2 惡化也要進氣泡圖；沒有惡化的 Level 2、3 不進（v2.79）。"""
     from types import SimpleNamespace as NS
 
     from app.services import risk
@@ -218,7 +218,9 @@ def test_focus_items_include_any_worsening(monkeypatch):
     def state(before, after):
         return NS(level_baseline=before, level_current=after, small_y_current=3, big_y_current=7,
                   is_escalated_open=after is not None and before is not None and after > before,
-                  events=[], last_event=None,
+                  events=[NS(event_type="DEGRADE", repair_id=1, transition="x", level_before=before,
+                             effective_at=dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc))],
+                  last_event=None,
                   kpov=NS(kpov_no=f"K{before}{after}", kpov_name="x", equipment_code="E1",
                           station="s", attribute1=None))
 
@@ -231,9 +233,9 @@ def test_focus_items_include_any_worsening(monkeypatch):
     empty = NS(scalars=lambda *a: NS(all=lambda: []))
     w = {p["key"]: p["default"] for p in risk.PARAMS}
     got = risk.collect_items(empty, 1, "d", w, focus=True)
-    assert [i["kpovNo"] for i in got] == ["K01", "K12", "K33", "K03"]
+    assert [i["kpovNo"] for i in got] == ["K01", "K12", "K03"]
     points = [risk.score_item(i["factors"], w)[1]["level"] for i in got]
-    assert points == [0, w["level2"], w["level3"], w["level3"]]
+    assert points == [0, w["level2"], w["level3"]]
     assert [i["kpovNo"] for i in risk.collect_items(empty, 1, "d", w)] == [
         "K12", "K22", "K32", "K33", "K03"]
 
@@ -274,16 +276,12 @@ def test_overview_rollup_matches_each_line(app_ctx, pm1_template_everywhere):
     quad = su.get("/api/v1/quadrant", params={"view": "current"}, headers=H).json()["scope"]
     assert pm1["levels"] == [quad[f"level{i}"] for i in range(4)]
     assert pm1["unrated"] == quad["unrated"]
-    # 氣泡＝Level 3 全部＋惡化中（現況比基準嚴重），與 KPOV 明細一致；key 不重複，依分數由高到低
+    # 氣泡＝製程維修未解除的 Block＋被維修拉高等級的（v2.79）；key 不重複，依分數由高到低
     for b in cne["bubbles"]:
-        assert b["level"] == 3 or b["level"] > b["levelBaseline"] or b["blocked"]
-    assert sum(b["level"] == 3 for b in pm1["bubbles"]) == pm1["levels"][3]
+        assert b["blocked"] or b["level"] > b["levelBaseline"]
     kpovs = [k for lv in range(4) for k in su.get(
         "/api/v1/kpov", params={"view": "current", "level": lv, "pageSize": 500}, headers=H).json()["items"]]
     assert len(kpovs) == sum(pm1["levels"])
-    assert len(pm1["bubbles"]) == sum(
-        k["levelCurrent"] == 3 or k["escalatedOpen"] for k in kpovs) + sum(
-        b["blocked"] and b["level"] != 3 and b["level"] <= b["levelBaseline"] for b in pm1["bubbles"])
     assert len({b["key"] for b in cne["bubbles"]}) == len(cne["bubbles"])
     order = [(b["blocked"], b["score"]) for b in cne["bubbles"]]
     assert order == sorted(order, reverse=True)
@@ -400,7 +398,8 @@ def test_plant_board_matches_pages(app_ctx, pm1_template_everywhere, monkeypatch
             row, page = rows[plant], _get(su, plant, window)
             assert row["lines"] == len(datasets)
             assert row["levels"] == page["levels"]
-            assert row["worsened"] == sum(
+            # 氣泡圖只放維修造成的（v2.79），變更、客訴造成的惡化只算在這裡
+            assert row["worsened"] >= sum(
                 b["levelBaseline"] is not None and b["level"] > b["levelBaseline"]
                 for b in page["bubbles"]
             )

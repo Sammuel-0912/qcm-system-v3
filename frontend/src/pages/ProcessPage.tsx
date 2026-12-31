@@ -13,6 +13,7 @@ import { RecordCreateForm } from '../components/RecordCreateForm'
 import { RecordDetailDrawer, type RecordTarget } from '../components/RecordDetailDrawer'
 import { OriginTags, SourceBanner } from '../components/RecordSource'
 import { TrackingPies } from '../components/TrackingPies'
+import { NEW_MODEL_RISK } from '../modules'
 import { recordDate, recordTime } from '../utils/datetime'
 
 // 測試時間是實際時刻（UTC 儲存），要轉本地時間；不可直接截字串（spec REQ-CHK-07）
@@ -64,7 +65,7 @@ export default function ProcessPage() {
 
   return (
     <AppShell
-      title="製程風險管理"
+      title={blank ? NEW_MODEL_RISK : '製程風險管理'}
       actions={
         <>
           {!error && data && data.total > 0 && (

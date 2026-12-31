@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import openpyxl
 import pytest
 
-from app.services.risk import _needs_focus
+from app.services.risk import _worse_by_open_repair
 from tests.test_eight_d_edit import H, V1213, _all, _levels, _post
 from tests.test_rbac import ADMIN, V1019, app_ctx, needs_data  # noqa: F401  (app_ctx 為 fixture)
 from tests.test_record_create import YESTERDAY
@@ -274,20 +274,19 @@ def _bubbles(su) -> list[dict]:
 
 @needs_1213
 def test_bubble_follows_block(app_ctx):
-    """v2.67：Block 的 KPOV 一定在氣泡圖且排最前面；解除後只留 Level 3／惡化中的。"""
+    """v2.79：氣泡圖只有製程維修觸發的 Block；沒有維修的 Level 3 不列，解除就消失。"""
     su = app_ctx(ADMIN)
     _post(su, V1213.read_bytes())
-    start = {b["key"] for b in _bubbles(su)}
+    assert _bubbles(su) == [] and _overview(su)["levels"][3] > 0
     ids = {}
     for level in (0, 1, 2, 3):
         kpov = _clean_kpov(su, level)
         ids[level] = (_create(su, kpov, f"BUB{level}"), kpov["kpovNo"], kpov["equipmentCode"])
     bubbles = _bubbles(su)
-    assert [b["blocked"] for b in bubbles] == [True, True] + [False] * (len(bubbles) - 2)
-    assert {(b["kpovNo"], b["equipmentCode"], b["level"]) for b in bubbles[:2]} == {
+    assert [b["blocked"] for b in bubbles] == [True, True]
+    assert {(b["kpovNo"], b["equipmentCode"], b["level"]) for b in bubbles} == {
         (*ids[1][1:], 1), (*ids[3][1:], 3),
     }
-    assert len(bubbles) == len(start) + 1  # Level 3 原本就在，多的是 Level 1 那顆
     # 製程件數（v2.68）：Level 1／3 進來 +1，短期對策下完 -1，不看期間
     assert {_overview(su, w)["openRepairs"] for w in ("day", "week", "month", "year")} == {2}
     for left, level in ((1, 1), (0, 3)):
@@ -297,8 +296,7 @@ def test_bubble_follows_block(app_ctx):
             su, ids[level][0], emergency_measure="全檢", emergency_measure_at=YESTERDAY
         ).status_code == 200
         assert _overview(su)["openRepairs"] == left
-    after = _bubbles(su)
-    assert {b["key"] for b in after} == start and not any(b["blocked"] for b in after)
+    assert _bubbles(su) == []
 
 
 @needs_1213
@@ -349,7 +347,7 @@ def test_bubble_leaves_once_contained(app_ctx):
         assert shown()  # 只填內容還不算
         done = {"emergency_measure": "全檢", "emergency_measure_at": YESTERDAY}
         assert _save(su, rid, **done).status_code == 200
-        assert shown() == (level == 3)  # 原本就是 Level 3 的留著
+        assert not shown()  # 原本就是 Level 3 的也消失（v2.79）
         assert _levels(su)[target] == after  # 等級不受短期對策影響
         assert _save(su, rid, emergency_measure="").status_code == 200
         assert shown()
@@ -357,29 +355,31 @@ def test_bubble_leaves_once_contained(app_ctx):
     assert {b["key"] for b in _bubbles(su)} == start
 
 
-def test_needs_focus_rules():
-    """只有「短期對策已填完的維修失效」可以往回看；PCN 變差、更早還沒處理的失效都留著。"""
+def test_worse_by_open_repair_rules():
+    """只看短期對策還沒填完的維修失效；PCN 變差、已填完的、已改善回來的都不算。"""
     now = dt.datetime(2026, 3, 1, tzinfo=dt.timezone.utc)
 
-    def event(day, before, after, kind="DEGRADE", repair_id=None):
+    def event(day, before, after, kind="DEGRADE", repair_id=None, month=1):
         return SimpleNamespace(
-            effective_at=dt.datetime(2026, 1, day, tzinfo=dt.timezone.utc),
+            effective_at=dt.datetime(2026, month, day, tzinfo=dt.timezone.utc),
             event_type=kind, repair_id=repair_id, level_before=before, level_after=after,
         )
 
-    def focus(base, *events, done=(1,)):
-        current = events[-1].level_after
-        return _needs_focus(
+    def shown(base, *events, done=(1,)):
+        current = events[-1].level_after if events else base
+        return _worse_by_open_repair(
             SimpleNamespace(
                 level_baseline=base, level_current=current,
                 is_escalated_open=current > base, events=list(events),
             ), now, set(done),
         )
 
-    assert not focus(1, event(1, 1, 3, repair_id=1))
-    assert focus(1, event(1, 1, 3, repair_id=1), done=())
-    assert focus(3, event(1, 3, 3, repair_id=1))
-    assert focus(1, event(1, 1, 2, kind="PCN"))
-    assert focus(1, event(1, 1, 2, kind="PCN"), event(2, 2, 3, repair_id=1))
-    assert focus(1, event(1, 1, 3, repair_id=2), event(2, 3, 3, repair_id=1))
-    assert not focus(1, event(1, 1, 3, repair_id=2), event(2, 3, 3, repair_id=1), done=(1, 2))
+    assert not shown(3)  # 單純 Level 3
+    assert shown(0, event(1, 0, 2, repair_id=2))
+    assert not shown(1, event(1, 1, 3, repair_id=1))  # 短期對策已填完
+    assert not shown(1, event(1, 1, 2, kind="PCN"))
+    assert not shown(1, event(1, 1, 3))  # 客訴的失效沒有維修 id
+    assert shown(1, event(1, 1, 2, repair_id=2), event(2, 2, 3, kind="PCN"))
+    assert shown(1, event(1, 1, 3, repair_id=2), event(2, 3, 3, repair_id=1))
+    assert not shown(1, event(1, 1, 3, repair_id=2), event(2, 3, 1, kind="IMPROVE"))
+    assert not shown(1, event(1, 1, 3, repair_id=2, month=4))  # 還沒發生

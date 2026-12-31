@@ -87,16 +87,16 @@ export default function App() {
       {/* DQA：同 MQA 的頁面，空白模式（v2.75，spec §79） */}
       <Route path="/dqa" element={<Navigate to="/dqa/quality" replace />} />
       <Route path="/dqa/quality" element={<Protected><QualityPage /></Protected>} />
-      <Route path="/dqa/kpov-dictionary" element={<Protected><KpovDictionaryPage /></Protected>} />
-      <Route path="/dqa/admin/settings" element={<Protected admin><LineSettingsPage /></Protected>} />
       <Route path="/dqa/process" element={<Protected><ProcessPage /></Protected>} />
-      <Route path="/dqa/ar/dashboard" element={<Protected><ArDashboardPage /></Protected>} />
-      <Route path="/dqa/ar/photo" element={<Protected><PhotoInspectPage /></Protected>} />
+      <Route path="/dqa/issue-log" element={<Protected><PlannedPage /></Protected>} />
       <Route path="/dqa/level3" element={<Protected><Level3Page /></Protected>} />
       <Route path="/dqa/equip-levels/params" element={<Protected><EquipKpivPage /></Protected>} />
       <Route path="/dqa/level3/check-items" element={<Protected><CheckItemsPage /></Protected>} />
       <Route path="/dqa/stop-list" element={<Protected><StopListPage /></Protected>} />
-      <Route path="/vqa" element={<Protected><PlannedPage /></Protected>} />
+      <Route path="/vqa" element={<Navigate to="/vqa/supplier-spu" replace />} />
+      <Route path="/vqa/supplier-spu" element={<Protected><PlannedPage /></Protected>} />
+      <Route path="/vqa/material-spu" element={<Protected><PlannedPage /></Protected>} />
+      <Route path="/vqa/high-risk" element={<Protected><PlannedPage /></Protected>} />
       <Route path="/agent" element={<Protected><AgentPage /></Protected>} />
       <Route path="/import-check" element={<Protected><ImportCheckPage /></Protected>} />
       <Route path="/kpov-dictionary" element={<Protected><KpovDictionaryPage /></Protected>} />
