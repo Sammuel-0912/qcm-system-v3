@@ -51,12 +51,12 @@ export const GROUP_ICONS: Record<string, string> = {
 
 const MQA_PAGES: ModulePage[] = [
   { to: '/quality', label: '總覽', icon: 'M3 3h7v8H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 15h7v6H3z' },
+  { to: '/process', label: '製程風險管理', icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5' },
   { to: '/kpov-dictionary', label: 'KPOV 字典', icon: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z' },
   { to: '/admin/settings', label: '產線設定', icon: 'M2 21h20M3 21V10l6 4v-4l6 4V3h5v18M8 17.5h.01M12 17.5h.01M16 17.5h.01', adminOnly: true },
-  { to: '/process', label: '製程風險管理', icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5' },
   { to: '/ar/dashboard', label: '高風險點檢看板', icon: 'M3 3v18h18M7 14l4-4 3 3 6-7', group: HIGH_RISK_GROUP },
   { to: '/ar/photo', label: '拍照管理', icon: 'M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2zM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0z', group: HIGH_RISK_GROUP, writeOnly: true },
-  { to: '/level3', label: 'Level 3＋設備參數等級設定', icon: 'M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01', group: HIGH_RISK_GROUP, also: ['/equip-levels/params', '/level3/check-items'] },
+  { to: '/level3', label: '高風險項參數設定', icon: 'M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01', group: HIGH_RISK_GROUP, also: ['/equip-levels/params', '/level3/check-items'] },
   { to: '/stop-list', label: '1pcs停線清單', icon: 'M7.9 2h8.2L22 7.9v8.2L16.1 22H7.9L2 16.1V7.9zM12 7v6M12 16.5h.01', group: HIGH_RISK_GROUP },
   // v2.65 從選單拿掉，頁面保留（風險權重設定頁有連結）
   { to: '/risk', label: '本週優先處理清單', icon: 'M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7', hidden: true },
@@ -109,6 +109,7 @@ export const MODULES: ModuleDef[] = [
     icon: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM12 7v3.5M12 13.5h.01',
     pages: [
       { to: '/complaints', label: '客訴案件管理', icon: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM12 7v3.5M12 13.5h.01' },
+      { to: '/complaint-maintenance', label: '客訴案件維護', icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h5M14 2v6h6v3M8 13h4M8 17h2M19.5 13.5a1.8 1.8 0 0 1 2.5 2.5L16.5 21.5l-3 .5.5-3z' },
     ],
   },
   {

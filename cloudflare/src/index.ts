@@ -21,6 +21,8 @@ export interface Env {
   QCM_ADMIN_PASSWORD?: string
   /** 一次性：設為 1 時容器啟動會把 QCM_ADMIN_USERNAME 的密碼重設為 QCM_ADMIN_PASSWORD；用完要刪除 */
   QCM_ADMIN_RESET?: string
+  /** 一次性：清除代號（例 2026-12-30-a），啟動時清掉 WJ1～WJ8 的產線資料、保留帳號；同一代號只執行一次 */
+  QCM_PURGE_LINES?: string
   // AI 風險助理（試用，spec §35）：只在 --env agent 的測試環境設定；正式環境不設，功能維持關閉
   /** 機密：Gemini API 金鑰（wrangler secret put QCM_AGENT_GEMINI_API_KEY --env agent） */
   QCM_AGENT_GEMINI_API_KEY?: string
@@ -53,6 +55,7 @@ export class Backend extends Container<Env> {
       ...(env.QCM_ADMIN_USERNAME ? { QCM_ADMIN_USERNAME: env.QCM_ADMIN_USERNAME } : {}),
       ...(env.QCM_ADMIN_PASSWORD ? { QCM_ADMIN_PASSWORD: env.QCM_ADMIN_PASSWORD } : {}),
       ...(env.QCM_ADMIN_RESET ? { QCM_ADMIN_RESET: env.QCM_ADMIN_RESET } : {}),
+      ...(env.QCM_PURGE_LINES ? { QCM_PURGE_LINES: env.QCM_PURGE_LINES } : {}),
       ...(env.QCM_AGENT_GEMINI_API_KEY ? { QCM_AGENT_GEMINI_API_KEY: env.QCM_AGENT_GEMINI_API_KEY } : {}),
       ...(env.QCM_AGENT_MODEL ? { QCM_AGENT_MODEL: env.QCM_AGENT_MODEL } : {}),
       ...(env.QCM_AGENT_DAILY_LIMIT ? { QCM_AGENT_DAILY_LIMIT: env.QCM_AGENT_DAILY_LIMIT } : {}),

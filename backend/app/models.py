@@ -791,7 +791,7 @@ class DatasetSetting(Base):
 
 
 class DatasetCheckItem(Base):
-    """高風險項目點檢的項目設定：每條線各自一份，在「Level 3＋設備參數等級設定」頁維護。
+    """高風險項目點檢的項目設定：每條線各自一份，在「高風險項參數設定」頁維護。
 
     不掛 batch_id：第一次匯入時由 Excel 帶入，之後以系統為準，重新匯入只補系統沒有的項目
     （services/check_settings.py）。
@@ -1176,3 +1176,14 @@ class EightDEditLog(Base):
     changes: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     user_name: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class PurgeLog(Base):
+    """一次性清除產線資料（QCM_PURGE_LINES）已完成的代號；有紀錄的代號不會再執行。"""
+
+    __tablename__ = "purge_log"
+
+    purge_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    done_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: dt.datetime.now(dt.timezone.utc)
+    )

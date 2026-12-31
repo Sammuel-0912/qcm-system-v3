@@ -29,7 +29,7 @@ export function KpivLevelBadge({ value }: { value: string }) {
   )
 }
 
-/** 點檢項目是哪一塊設定的（Level 3＋設備參數等級設定 → 點檢項目設定） */
+/** 點檢項目是哪一塊設定的（高風險項參數設定 → 點檢項目設定） */
 export function CheckKindTag({ kind }: { kind: 'level3' | 'param' }) {
   return (
     <span

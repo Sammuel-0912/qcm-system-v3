@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from ..models import StopListItem
 from .photos import drop_photo
+from .purge import purged
 from .storage import get_storage, url_for
 
 log = logging.getLogger(__name__)
@@ -44,6 +45,8 @@ def store_photo(data: bytes, ext: str) -> str:
 
 def seed_stop_list(session: Session) -> None:
     """帶入初始清單。刪除只做註記，所以整份刪光後重新啟動也不會再帶回來。"""
+    if purged(session):  # 清除過產線資料，不可又帶回來
+        return
     for path in sorted(SEED_DIR.glob("*.json")):
         dataset = path.stem
         if session.scalar(select(StopListItem.id).where(StopListItem.dataset == dataset).limit(1)):
