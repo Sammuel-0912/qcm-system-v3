@@ -89,7 +89,7 @@ def _out(session: Session, scope: Scope) -> dict:
                 }
             )
     return {
-        "dataset": scope.dataset,
+        "dataset": scope.label,
         "editable": _editable(scope),
         "shifts": _shift_names(settings),
         "models": line_models(scope.dataset),

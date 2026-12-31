@@ -24,7 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import FactComplaint, FactRepair, ImportBatch
-from .auth import PLANTS
+from .auth import PLANTS, base_key
 from .due import DUE_OVERDUE, due_status, site_date, site_today
 from .lifecycle import KpovState, build_states
 from .overview import line_checks
@@ -119,7 +119,7 @@ def _add_line(
     bounds = window_bounds(window)
     history = row["history"]
     ends = bucket_ends(list(index))
-    line = {"dataset": batch.dataset, **_counts()}
+    line = {"dataset": base_key(batch.dataset), **_counts()}
 
     names: dict[str, str] = {}
     for state in build_states(session, batch.id):

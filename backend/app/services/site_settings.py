@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from ..config import CHECK_MISSED_FROM, CHECK_OFF_WEEKDAYS, CHECK_SHIFTS
 from ..importer.mapping import PM1_DATASET
 from ..models import DatasetSetting, DatasetShiftVersion
+from .auth import base_key
 
 # 匯出報表用的班別名稱（使用者慣稱白班）；首頁仍顯示「日班」
 DEFAULT_EXPORT_NAMES = {"日班": "白班"}
@@ -112,7 +113,7 @@ class SiteSettings:
 
 
 def line_models(dataset: str | None) -> list[str]:
-    return list(_LINE_MODELS.get((dataset or "").upper(), ()))
+    return list(_LINE_MODELS.get(base_key(dataset).upper(), ()))
 
 
 ALL_MODELS = "全部"  # 拍照點檢的機種選單：這條線的機種同時生產
@@ -141,7 +142,7 @@ def station_code(settings: SiteSettings, name: str | None) -> str | None:
 
 
 def default_settings(dataset: str | None = None) -> SiteSettings:
-    pm1 = (dataset or "").upper() == PM1_DATASET
+    pm1 = base_key(dataset).upper() == PM1_DATASET
     return SiteSettings(
         dataset=dataset,
         check_from=CHECK_MISSED_FROM,

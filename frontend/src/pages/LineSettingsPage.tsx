@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react'
 
 import { api, type LineSettings, type ShiftDef, type StationRef } from '../api/client'
-import { getDataset } from '../api/session'
-import { NO_DATA, useBlank } from '../blank'
 import { AppShell } from '../components/AppShell'
 import { LoadError } from '../components/LoadError'
 import { formatLocalDateTime } from '../utils/datetime'
@@ -34,7 +32,6 @@ const secondary = 'rounded-md border border-slate-300 px-3 py-1.5 text-sm text-s
  * 所有管理者看得到這頁；只有可匯入這個廠的管理者能修改。
  */
 export default function LineSettingsPage() {
-  const { blank, off } = useBlank()
   const [data, setData] = useState<LineSettings | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -103,7 +100,7 @@ export default function LineSettingsPage() {
     <AppShell title="產線設定">
       <main className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-6">
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-          <h2 className="text-lg font-semibold text-slate-800">{blank ? getDataset() : (data?.dataset ?? '…')}</h2>
+          <h2 className="text-lg font-semibold text-slate-800">{data?.dataset ?? '…'}</h2>
           {data && <span className="text-sm text-slate-500">目前班別：{data.currentShift}</span>}
           {data?.updatedAt && (
             <span className="text-xs text-slate-400">
@@ -124,7 +121,7 @@ export default function LineSettingsPage() {
         {!data && !loadError && <p className="py-10 text-center text-sm text-slate-400">載入中…</p>}
 
         {data && (
-          <fieldset {...off} className="min-w-0 space-y-5">
+          <fieldset className="min-w-0 space-y-5">
             {/* ── 班別 ── */}
             <section className={card}>
               <h3 className="text-base font-semibold text-slate-800">班別</h3>
@@ -138,7 +135,7 @@ export default function LineSettingsPage() {
               <ol className="mt-4 space-y-1.5 text-sm">
                 <li className="flex flex-wrap gap-x-3 text-slate-500">
                   <span className="w-28 shrink-0">系統預設</span>
-                  <span>{blank ? NO_DATA : shiftText(data.defaultShifts)}</span>
+                  <span>{shiftText(data.defaultShifts)}</span>
                 </li>
                 {data.shiftVersions.map((v) => (
                   <li key={v.effectiveFrom} className="flex flex-wrap items-center gap-x-3">
@@ -269,7 +266,7 @@ export default function LineSettingsPage() {
                 站別清單來自這條線的 KPOV 庫。現場名稱留白就顯示 KPOV 庫的站名；順序影響總覽的站別風險地圖。
               </p>
               {stations.length === 0 ? (
-                <p className="py-6 text-center text-sm text-slate-400">{blank ? NO_DATA : '這條線的 KPOV 庫還沒有站別'}</p>
+                <p className="py-6 text-center text-sm text-slate-400">這條線的 KPOV 庫還沒有站別</p>
               ) : (
                 <div className="mt-3 overflow-x-auto">
                   <table className="w-full min-w-[600px] text-left text-sm">

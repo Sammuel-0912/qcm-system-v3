@@ -40,7 +40,7 @@ def _settings_out(session: Session, scope: Scope) -> dict:
     now = dt.datetime.now(dt.timezone.utc)
     today = now.astimezone(SITE_TZ).date()
     return {
-        "dataset": scope.dataset,
+        "dataset": scope.label,
         "editable": _editable(scope),
         "stored": settings.stored,
         "updatedBy": settings.updated_by,

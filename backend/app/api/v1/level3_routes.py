@@ -123,7 +123,7 @@ def _items(session: Session, scope: Scope) -> list[dict]:
 def list_level3(scope: Scope = Depends(current_scope), session: Session = Depends(get_session)):
     items = _items(session, scope)
     return {
-        "dataset": scope.dataset,
+        "dataset": scope.label,
         "total": len(items),
         "withPhoto": sum(1 for i in items if i["photo"]),
         # false＝這條線還沒有匯入盤查資料，和「盤查表沒有這一站」不同
@@ -305,7 +305,7 @@ def export_level3(scope: Scope = Depends(current_scope), session: Session = Depe
     buffer = io.BytesIO()
     wb.save(buffer)
     buffer.seek(0)
-    filename = f"Level3管理_{scope.dataset}_{dt.datetime.now(site):%Y%m%d_%H%M%S}.xlsx"
+    filename = f"Level3管理_{scope.label}_{dt.datetime.now(site):%Y%m%d_%H%M%S}.xlsx"
     return StreamingResponse(
         buffer,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

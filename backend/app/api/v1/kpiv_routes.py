@@ -19,4 +19,4 @@ def get_kpiv_params(
     scope: Scope = Depends(current_scope), session: Session = Depends(get_session)
 ):
     """Level 3 點檢項目所用設備的參數管理等級，以及整條線的盤查表。等級高的排前面。"""
-    return {"dataset": scope.dataset, **kpiv_overview(session, scope.batch.id, scope.dataset)}
+    return {"dataset": scope.label, **kpiv_overview(session, scope.batch.id, scope.dataset)}

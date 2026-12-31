@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import FactLevelEvent, ImportBatch
+from .auth import base_key
 from .block import check_blocks, open_blocks
 from .check_monitor import (
     SLOT_MISSED,
@@ -184,7 +185,7 @@ def merged_broadcast(session: Session, batches: list[ImportBatch], window: str) 
         data = line_broadcast(session, batch, window, now)
         shift = data["inspection"]["shift"]
         labels.add(shift["label"])
-        alerts += [{**a, "dataset": batch.dataset, "shift": shift["name"]} for a in data["alerts"]]
+        alerts += [{**a, "dataset": base_key(batch.dataset), "shift": shift["name"]} for a in data["alerts"]]
     # 各線班別不同時不寫死某一班
     return {
         "window": window,

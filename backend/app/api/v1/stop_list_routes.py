@@ -40,7 +40,7 @@ def _out(session: Session, scope: Scope) -> dict:
         if s.kpov.kpov_no
     }
     return {
-        "dataset": scope.dataset,
+        "dataset": scope.label,
         "line": scope.batch.line_code,
         "editable": _editable(scope),
         # 輸入時的建議選項；系統沒有的站別、KPOV 也可以自己填

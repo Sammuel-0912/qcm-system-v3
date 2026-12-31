@@ -9,6 +9,8 @@ import { formatLocalDateTime } from '../utils/datetime'
 // 列表上直接顯示的筆數；其餘在展開後列出
 const MAIN_COUNTS = ['kpov', 'repairs', 'complaints'] as const
 const LABELS = COUNT_LABELS
+// DQA 與 MQA 可能是同一條線，要標出是哪一邊的
+const nameOf = (r: ImportHistoryRow) => (r.dataset && r.module === 'dqa' ? `DQA ${r.dataset}` : r.dataset)
 
 /**
  * 匯入歷程（v2.16）：每次匯入數據庫 Excel 留一筆紀錄——時間、檔名、廠／線別、匯入者、是否生效中、各類筆數與匯入警告。
@@ -32,8 +34,8 @@ export default function ImportHistoryPage() {
 
   useEffect(load, [load])
 
-  const datasets = [...new Set((rows ?? []).map((r) => r.dataset).filter((d): d is string => Boolean(d)))].sort()
-  const shown = (rows ?? []).filter((r) => !dataset || r.dataset === dataset)
+  const datasets = [...new Set((rows ?? []).map(nameOf).filter((d): d is string => Boolean(d)))].sort()
+  const shown = (rows ?? []).filter((r) => !dataset || nameOf(r) === dataset)
 
   return (
     <AppShell title="匯入歷程">
@@ -77,7 +79,7 @@ export default function ImportHistoryPage() {
                     <tr className="border-b border-slate-100 align-top">
                       <td className="whitespace-nowrap px-3 py-2 tabular-nums">{r.importedAt ? formatLocalDateTime(r.importedAt).slice(0, 16) : '—'}</td>
                       <td className="min-w-[17rem] max-w-sm break-all px-3 py-2 text-xs">{r.filename}</td>
-                      <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">{r.dataset ?? '—'}</td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">{nameOf(r) ?? '—'}</td>
                       <td className="whitespace-nowrap px-3 py-2 text-xs">{r.importedBy ?? '—'}</td>
                       <td className="whitespace-nowrap px-3 py-2">
                         {r.status !== 'success' ? (

@@ -1,12 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import { api, ApiError, type AuthUser, type DatasetInfo } from '../api/client'
-import { getDataset, setDataset, UNAUTHORIZED_EVENT } from '../api/session'
+import { currentModule, getDataset, setDataset, UNAUTHORIZED_EVENT, type DataModule } from '../api/session'
 import { LoadError } from '../components/LoadError'
+import { useDqa } from '../dqa'
 
 type AuthState = {
   /** undefined＝載入中；null＝未登入 */
   user: AuthUser | null | undefined
+  /** 目前模塊的資料集；DQA 與 MQA 各自一份（v2.83，spec §87） */
   datasets: DatasetInfo[]
   /** 目前選的資料集（一條線），例 WJ1-DCS-PM1；尚無資料時為 null */
   dataset: string | null
@@ -33,27 +35,34 @@ function pickDataset(datasets: DatasetInfo[], preferred: string | null): string 
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null | undefined>(undefined)
-  const [datasets, setDatasets] = useState<DatasetInfo[]>([])
-  const [dataset, setCurrent] = useState<string | null>(getDataset())
+  const module: DataModule = useDqa().dqa ? 'dqa' : 'mqa'
+  const [lists, setLists] = useState<Record<DataModule, DatasetInfo[]>>({ mqa: [], dqa: [] })
+  const [current, setCurrent] = useState<Record<DataModule, string | null>>(() => ({
+    mqa: getDataset('mqa'),
+    dqa: getDataset('dqa'),
+  }))
+  const datasets = lists[module]
+  const dataset = current[module]
   // 查詢登入狀態失敗（不是 401／403）時的訊息
   const [loadError, setLoadError] = useState<string | null>(null)
   const [retrying, setRetrying] = useState(false)
 
-  const apply = useCallback((list: DatasetInfo[], preferred: string | null) => {
-    const key = pickDataset(list, preferred)
-    setDatasets(list)
-    setDataset(key)
-    setCurrent(key)
-  }, [])
-
   const loadMe = useCallback(
     async (selectKey?: string) => {
-      const { datasets: list, ...rest } = await api.me()
+      const importedTo = currentModule()
+      const { datasets: mqa, dqaDatasets: dqa, ...rest } = await api.me()
+      // 剛匯入的線（selectKey）屬於目前這個模塊，另一邊維持原本選的
+      const pick = (name: DataModule, list: DatasetInfo[]) => {
+        const key = pickDataset(list, (name === importedTo ? selectKey : undefined) ?? getDataset(name))
+        setDataset(key, name)
+        return key
+      }
       setUser(rest)
       setLoadError(null)
-      apply(list, selectKey ?? getDataset())
+      setLists({ mqa, dqa })
+      setCurrent({ mqa: pick('mqa', mqa), dqa: pick('dqa', dqa) })
     },
-    [apply],
+    [],
   )
 
   // 只有 401／403 代表登入失效；伺服器錯誤或斷網時保留已載入的使用者
@@ -99,13 +108,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     await api.logout().catch(() => undefined)
     setUser(null)
-    setDatasets([])
+    setLists({ mqa: [], dqa: [] })
   }, [])
 
   const selectDataset = useCallback((key: string) => {
-    setDataset(key)
-    setCurrent(key)
-  }, [])
+    setDataset(key, module)
+    setCurrent((c) => ({ ...c, [module]: key }))
+  }, [module])
 
   const value = useMemo<AuthState>(
     () => ({

@@ -8,6 +8,7 @@ import os
 import shutil
 import tempfile
 import uuid
+from dataclasses import replace
 from pathlib import Path
 from typing import Annotated
 
@@ -22,8 +23,21 @@ from ...services.photos import drop_photo, photo_bytes, read_photo, thumbnail
 from ...services.storage import get_storage
 from ...services.storage import url_for as storage_url_for
 from ...db import get_session
-from ..deps import Scope, current_scope, current_user, require_admin, require_super
-from ...services.auth import can_import, can_view_plant, parse_dataset_filename
+from ..deps import (
+    Scope,
+    current_module,
+    current_scope,
+    current_user,
+    require_admin,
+    require_super,
+)
+from ...services.auth import (
+    base_key,
+    can_import,
+    can_view_plant,
+    module_of,
+    parse_dataset_filename,
+)
 from ...importer.excel import ImportError_, ImportReport, import_workbook, open_workbook
 from ...importer.precheck import precheck_workbook
 from ...importer.level_events import rederive_batch_events
@@ -99,7 +113,7 @@ def _batch_info(batch: ImportBatch) -> dict:
         "id": batch.id,
         "filename": batch.filename,
         "importedAt": _iso_utc(batch.imported_at),
-        "dataset": batch.dataset,
+        "dataset": base_key(batch.dataset),
         "plant": batch.plant,
         "factory": batch.factory,
         "line": batch.line_code,
@@ -929,7 +943,7 @@ def _export_records(kind: str, rows: list[dict], f: ListFilters, scope: Scope, s
     }
     buffer = record_export.build(kind, [(r, records[r["id"]]) for r in listed])
     now = dt.datetime.now(record_export.SITE)
-    filename = f"{record_export.TITLES[kind]}_{scope.dataset}_{now:%Y%m%d_%H%M%S}.xlsx"
+    filename = f"{record_export.TITLES[kind]}_{scope.label}_{now:%Y%m%d_%H%M%S}.xlsx"
     return StreamingResponse(
         buffer,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -1225,6 +1239,7 @@ def do_import(
     file: UploadFile = File(...),
     actor: User = Depends(require_admin),
     session: Session = Depends(get_session),
+    module: str = Depends(current_module),
 ):
     # 刻意用 def 而非 async def：內部的檔案寫入、openpyxl 解析與 DB 寫入全是同步且
     # 耗時的工作。宣告成 async def 會讓它直接跑在 event loop 上，匯入期間整個程序
@@ -1233,7 +1248,7 @@ def do_import(
         raise HTTPException(status_code=400, detail="請上傳 .xlsx 檔案")
     # 檔名決定資料集（廠-產品廠-線別），廠管理者只能匯入自己廠的檔案（spec §15）
     try:
-        dataset = parse_dataset_filename(file.filename)
+        dataset = replace(parse_dataset_filename(file.filename), module=module)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if not can_import(actor.role, actor.plant, dataset.plant):
@@ -1307,6 +1322,7 @@ def import_history(actor: User = Depends(current_user), session: Session = Depen
         out.append(
             {
                 **_batch_info(b),
+                "module": module_of(b.dataset),
                 "status": b.status,
                 "isActive": b.is_active,
                 "rowCounts": b.row_counts,
@@ -1705,7 +1721,7 @@ def _count_import_summary(session: Session, dataset: str) -> dict:
     out = sorted(files.values(), key=lambda f: f["importedAt"], reverse=True)
     for f in out:
         f.update({k: f[k].isoformat() for k in ("from", "to", "importedAt")})
-    return {"dataset": dataset, "total": len(rows), "files": out}
+    return {"dataset": base_key(dataset), "total": len(rows), "files": out}
 
 
 @router.get("/check-inspections/count-import")
@@ -1806,7 +1822,7 @@ def import_check_counts(
             st["okCount" if row.status == "ok" else "warnCount"] += 1
         session.commit()
     return {
-        "dataset": scope.dataset,
+        "dataset": scope.label,
         "source": source,
         "added": added["ok"] + added["warn"],
         "addedOk": added["ok"],

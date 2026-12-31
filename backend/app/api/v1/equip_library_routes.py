@@ -18,7 +18,7 @@ from ...db import get_session
 from ...importer.equip_library import parse_kpiv, parse_qc, save
 from ...importer.excel import ImportError_
 from ...services import equip_library as E
-from ...services.auth import can_import, dataset_plant
+from ...services.auth import can_import, dataset_plant, module_key, module_of
 from ...services.write_lock import write_lock
 from ..deps import Scope, current_scope, current_user
 
@@ -33,12 +33,17 @@ def _plant(scope: Scope) -> str:
     return dataset_plant(scope.dataset)
 
 
+def _library(scope: Scope) -> str:
+    """盤查表存放的代號：一廠一份，DQA 與 MQA 各自一份（spec §87）。"""
+    return module_key(_plant(scope), module_of(scope.dataset))
+
+
 def _meta(session: Session, scope: Scope, kind: str) -> dict:
     plant = _plant(scope)
     return {
         "plant": plant,
         "canImport": can_import(scope.user.role, scope.user.plant, plant),
-        "history": E.versions(session, kind, plant),
+        "history": E.versions(session, kind, _library(scope)),
     }
 
 
@@ -51,7 +56,7 @@ def get_kpiv(
     scope: Scope = Depends(current_scope),
     session: Session = Depends(get_session),
 ) -> dict:
-    view = E.kpiv_view(session, _plant(scope), product_factory or None, spu or None, line or None, grade)
+    view = E.kpiv_view(session, _library(scope), product_factory or None, spu or None, line or None, grade)
     return {**_meta(session, scope, "kpiv"), **view}
 
 
@@ -65,7 +70,7 @@ def get_qc(
     scope: Scope = Depends(current_scope),
     session: Session = Depends(get_session),
 ) -> dict:
-    view = E.qc_view(session, _plant(scope), line or None, unit or None, device or None, level, result)
+    view = E.qc_view(session, _library(scope), line or None, unit or None, device or None, level, result)
     return {**_meta(session, scope, "qc"), **view}
 
 
@@ -86,8 +91,9 @@ def _import(kind: str, file: UploadFile, scope: Scope, session: Session) -> dict
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+    parsed.plant = _library(scope)
     imported_by = scope.user.display_name or scope.user.username
-    with write_lock(session, f"equip:{kind}:{plant}"):  # 同時上傳也只留一個生效版本
+    with write_lock(session, f"equip:{kind}:{parsed.plant}"):  # 同時上傳也只留一個生效版本
         version = save(session, parsed, name, imported_by)
     return {"version": E.version_out(version), "sheet": parsed.sheet}
 

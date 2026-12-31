@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import EquipLibVersion, ImportBatch
+from .auth import MQA, module_of
 from .equip_library import kpiv_view
 from .lifecycle import build_states
 
@@ -27,7 +28,11 @@ def high_grade_devices(session: Session, plants: list[str] | None) -> int | None
     )
     if plants is not None:
         query = query.where(EquipLibVersion.plant.in_(plants))
-    found = [kpiv_view(session, p)["stats"] for p in session.scalars(query.distinct())]
+    found = [
+        kpiv_view(session, p)["stats"]
+        for p in session.scalars(query.distinct())
+        if module_of(p) == MQA
+    ]
     if not found:
         return None
     return sum(stats["grades"][g] for stats in found for g in HIGH_GRADES)
@@ -36,10 +41,13 @@ def high_grade_devices(session: Session, plants: list[str] | None) -> int | None
 def summary(
     session: Session,
     batches: list[ImportBatch],
+    dqa_batches: list[ImportBatch],
     plants: list[str] | None,
 ) -> dict:
     return {
         "lines": len(batches),
         "level3": sum(_level3(session, b) for b in batches),
+        # 還沒匯入過是 None，和匯入後沒有 Level 3 的 0 分開
+        "dqaLevel3": sum(_level3(session, b) for b in dqa_batches) if dqa_batches else None,
         "highGradeDevices": high_grade_devices(session, plants),
     }

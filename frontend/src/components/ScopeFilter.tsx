@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import type { DatasetInfo } from '../api/client'
 import { PLANTS } from '../api/client'
-import { useBlank } from '../blank'
 import { ACTIVE_REGION, REGIONS } from '../regions'
 
 /** 總覽的範圍：[] = Delta（全公司）、[廠區]、[廠區, 產品廠]、[廠區, 產品廠, 線別] */
@@ -42,8 +41,7 @@ export function ScopeFilter({ datasets, path, canSeeAll, onChange }: Props) {
   )
   // 記下是哪條線選的機種，換線就回到「全部」
   const line = path.join('/')
-  const { blank } = useBlank()
-  const models = (!blank && LINE_MODELS[line]) || []
+  const models = LINE_MODELS[line] ?? []
   const [picked, setPicked] = useState({ line: '', model: '' })
   const model = picked.line === line ? picked.model : ''
   const live = new Set(datasets.map((d) => d.plant))

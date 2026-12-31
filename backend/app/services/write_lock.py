@@ -73,7 +73,7 @@ def write_scope(session: Session, scope) -> Iterator[None]:
     with write_lock(session, scope.dataset):
         batch = next((b for b in active_datasets(session) if b.dataset == scope.dataset), None)
         if batch is None:
-            raise HTTPException(status_code=404, detail=f"{scope.dataset} 尚無資料，請重新整理")
+            raise HTTPException(status_code=404, detail=f"{scope.label} 尚無資料，請重新整理")
         scope.batch = batch
         yield
 
