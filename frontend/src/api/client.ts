@@ -506,7 +506,7 @@ export type CheckMonitorRow = {
 
 export type CheckItemKind = 'level3' | 'param'
 
-/** 點檢項目設定（Level 3＋設備參數等級設定 → 點檢項目設定） */
+/** 點檢項目設定（高風險項參數設定 → 點檢項目設定） */
 export type CheckItemSetting = {
   id: number
   kind: CheckItemKind

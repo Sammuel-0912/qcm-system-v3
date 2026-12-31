@@ -32,6 +32,7 @@ from .db_errors import install as install_db_errors
 from .models import CheckPhotoInspection, Level3Photo, MeasurePhoto, StopListItem, User
 from .security_headers import SecurityHeadersMiddleware
 from .services.check_settings import seed_missing
+from .services.purge import purge_lines
 from .services.stop_list import seed_stop_list
 from .services.auth import ROLE_SUPER, can_view_plant, dataset_plant
 from .services.storage import content_type_for, get_storage, url_for, valid_key
@@ -103,6 +104,7 @@ def _startup() -> None:
     init_db()
     with SessionLocal() as session:
         ensure_bootstrap_admin(session)
+        purge_lines(session)  # 要在下面的自動帶入之前
         seed_missing(session)
         seed_stop_list(session)
 

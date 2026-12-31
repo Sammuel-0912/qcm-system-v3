@@ -61,6 +61,7 @@ function Kpi({ mod, kpis }: { mod: ModuleDef; kpis: ModuleKpis | null }) {
  * v2.41（spec §46）：深藍橫幅＋產線圖，卡片放關鍵數字。
  * v2.43（spec §48）：頁首改 Delta 樣式並加地區。
  * v2.65（spec §69）：改為 DQA、MQA、VQA、SQA、系統管理、AI 助理六大模塊。
+ * v2.76（spec §80）：卡片高度固定回 208px，兩排同高。
  */
 export default function ModulesPage() {
   const { user } = useAuth()
@@ -135,7 +136,7 @@ export default function ModulesPage() {
                   onClick={open}
                   aria-disabled={!!locked}
                   title={locked ?? m.desc}
-                  className={`flex h-full min-h-52 w-full flex-col gap-4 rounded-xl border-2 p-6 text-left transition ${
+                  className={`flex h-full min-h-52 w-full flex-col gap-2 rounded-xl border-2 px-6 py-5 text-left transition ${
                     locked
                       ? 'cursor-not-allowed border-[#9fd0f4] bg-[#CDE7FB]'
                       : 'border-[#5bb8f2] bg-[#0086DB] shadow-sm hover:-translate-y-0.5 hover:bg-[#0078C6] hover:shadow-lg'
@@ -153,9 +154,9 @@ export default function ModulesPage() {
                       </span>
                     )}
                   </div>
-                  <span className={`text-[28px] font-bold leading-tight ${locked ? 'text-slate-600' : 'text-white'}`}>
+                  <span className={`text-[28px] font-bold leading-none ${locked ? 'text-slate-600' : 'text-white'}`}>
                     {m.code && <span className="block">{m.code}</span>}
-                    <span className={m.code ? 'block text-xl' : ''}>{m.name}</span>
+                    <span className={m.code ? 'mt-1 block text-xl leading-tight' : ''}>{m.name}</span>
                   </span>
                   {!locked && <Kpi mod={m} kpis={kpis} />}
                 </button>

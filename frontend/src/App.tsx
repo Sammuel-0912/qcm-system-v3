@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 
 import QualityPage from './pages/QualityPage'
 import ComplaintsPage from './pages/ComplaintsPage'
+import ComplaintMaintenancePage from './pages/ComplaintMaintenancePage'
 import ProcessPage from './pages/ProcessPage'
 import ArDashboardPage from './pages/ArDashboardPage'
 import PhotoInspectPage from './pages/PhotoInspectPage'
@@ -102,6 +103,7 @@ export default function App() {
       <Route path="/equip-levels/params" element={<Protected><EquipKpivPage /></Protected>} />
       <Route path="/quality" element={<Protected><QualityPage /></Protected>} />
       <Route path="/complaints" element={<Protected><ComplaintsPage /></Protected>} />
+      <Route path="/complaint-maintenance" element={<Protected><ComplaintMaintenancePage /></Protected>} />
       <Route path="/process" element={<Protected><ProcessPage /></Protected>} />
 
       <Route path="/ar/dashboard" element={<Protected><ArDashboardPage /></Protected>} />

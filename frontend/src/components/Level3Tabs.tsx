@@ -2,7 +2,7 @@ import { NavLink } from 'react-router-dom'
 
 import { useBlank } from '../blank'
 
-export const LEVEL3_TITLE = 'Level 3＋設備參數等級設定'
+export const LEVEL3_TITLE = '高風險項參數設定'
 const TABS = [
   { to: '/level3', label: 'Level 3 管理' },
   { to: '/equip-levels/params', label: '設備參數等級設定' },

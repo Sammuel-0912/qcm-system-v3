@@ -24,12 +24,14 @@ test('六大模塊與 MQA 選單（v2.65）', () => {
   assert.deepEqual(m.MODULES.map((x) => x.code ?? x.name), ['DQA', 'MQA', 'VQA', 'SQA', '系統管理', 'AI 助理'])
   const menu = (role: (typeof roles)[number]) =>
     m.pagesFor(m.MODULES[1], role).filter((p) => !p.hidden).map((p) => p.label)
-  const all = ['總覽', 'KPOV 字典', '產線設定', '製程風險管理', '高風險點檢看板', '拍照管理', 'Level 3＋設備參數等級設定', '1pcs停線清單']
+  const all = ['總覽', '製程風險管理', 'KPOV 字典', '產線設定', '高風險點檢看板', '拍照管理', '高風險項參數設定', '1pcs停線清單']
   assert.deepEqual(menu('plant_admin'), all)
   assert.deepEqual(menu('user'), all.filter((x) => x !== '產線設定'))
   assert.deepEqual(menu('manager'), all.filter((x) => x !== '產線設定' && x !== '拍照管理'))
   assert.equal(m.moduleOf('/complaints')?.id, 'sqa')
   assert.equal(m.moduleOf('/equip-levels/qc'), null)
+  assert.deepEqual(m.MODULES[3].pages.map((p) => p.label), ['客訴案件管理', '客訴案件維護'])
+  assert.deepEqual(open('/complaint-maintenance'), [...roles])
 })
 
 test('DQA 選單與權限同 MQA，網址都在 /dqa/ 底下（v2.75）', () => {
