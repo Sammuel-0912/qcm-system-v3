@@ -38,7 +38,7 @@ from ...models import (
     ImportBatch,
     User,
 )
-from ...services.block import open_blocks
+from ...services.block import check_blocks, open_blocks
 from ...services.broadcast import line_broadcast
 from ...services.measure_rows import events_by_repair, pcn_row, repair_row
 from ...importer.mapping import REPAIR_EIGHT_D_PREFIX as M_REPAIR_PREFIX
@@ -661,7 +661,7 @@ def get_station_risk(
     維修依測試時間、客訴依客訴日期落在區間內計數。Level 取「發生當時」：
     維修＝該筆的惡化事件後 Level；客訴＝改善前 Level。前端依 worstLevel 上卡片底色。
     客訴未填設備ID 者無法歸到任何站，另計 unmappedComplaints。不套用上方篩選：
-    地圖本身就是全線一覽。blocks 為還沒解除的停線數（spec §70），不受期間影響。
+    地圖本身就是全線一覽。blocks 為還沒解除的停線數（spec §70、§82），不受期間影響。
     """
     batch = scope.batch
     now = dt.datetime.now(dt.timezone.utc)
@@ -700,7 +700,7 @@ def get_station_risk(
         else:
             unmapped += 1
 
-    for block in open_blocks(session, batch.id):
+    for block in [*open_blocks(session, batch.id), *check_blocks(session, batch)]:
         stations.setdefault(block["equipmentCode"], dict(empty))["blocks"] += 1
 
     return {

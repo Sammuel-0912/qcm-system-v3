@@ -60,7 +60,7 @@ function Kpi({ mod, kpis }: { mod: ModuleDef; kpis: ModuleKpis | null }) {
  * 只有一個模塊可用時直接進去。
  * v2.41（spec §46）：深藍橫幅＋產線圖，卡片放關鍵數字。
  * v2.43（spec §48）：頁首改 Delta 樣式並加地區。
- * v2.65（spec §69）：改為 DQA、MQA、VQA、SQA、系統管理、AI 助理六大模塊。
+ * v2.65（spec §69）：改為 DQA、MQA、SQA、VQA、系統管理、AI 助理六大模塊。
  * v2.76（spec §80）：卡片高度固定回 208px，兩排同高。
  */
 export default function ModulesPage() {

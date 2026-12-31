@@ -21,7 +21,7 @@ test('角色 × 網址', () => {
 })
 
 test('六大模塊與 MQA 選單（v2.65）', () => {
-  assert.deepEqual(m.MODULES.map((x) => x.code ?? x.name), ['DQA', 'MQA', 'VQA', 'SQA', '系統管理', 'AI 助理'])
+  assert.deepEqual(m.MODULES.map((x) => x.code ?? x.name), ['DQA', 'MQA', 'SQA', 'VQA', '系統管理', 'AI 助理'])
   const menu = (role: (typeof roles)[number]) =>
     m.pagesFor(m.MODULES[1], role).filter((p) => !p.hidden).map((p) => p.label)
   const all = ['總覽', '製程風險管理', 'KPOV 字典', '產線設定', '高風險點檢看板', '拍照管理', '高風險項參數設定', '1pcs停線清單']
@@ -30,23 +30,33 @@ test('六大模塊與 MQA 選單（v2.65）', () => {
   assert.deepEqual(menu('manager'), all.filter((x) => x !== '產線設定' && x !== '拍照管理'))
   assert.equal(m.moduleOf('/complaints')?.id, 'sqa')
   assert.equal(m.moduleOf('/equip-levels/qc'), null)
-  assert.deepEqual(m.MODULES[3].pages.map((p) => p.label), ['客訴案件管理', '客訴案件維護'])
+  assert.deepEqual(m.MODULES.find((x) => x.id === 'sqa')!.pages.map((p) => p.label), ['客訴案件管理', '客訴案件維護'])
   assert.deepEqual(open('/complaint-maintenance'), [...roles])
 })
 
-test('DQA 選單與權限同 MQA，網址都在 /dqa/ 底下（v2.75）', () => {
-  const [dqa, mqa] = m.MODULES
+test('DQA 選單（v2.81），網址都在 /dqa/ 底下', () => {
+  const [dqa] = m.MODULES
   for (const role of roles) {
-    const shown = m.pagesFor(mqa, role).filter((p) => !p.hidden)
-    assert.deepEqual(
-      m.pagesFor(dqa, role).map((p) => [p.label, p.to, p.also]),
-      shown.map((p) => [p.label, `/dqa${p.to}`, p.also?.map((to) => `/dqa${to}`)]),
-    )
+    assert.deepEqual(m.pagesFor(dqa, role).map((p) => p.label), [
+      '總覽', '新機種製程風險管理', '高風險項參數設定', 'Issue log', '1pcs停線清單',
+    ])
     assert.equal(m.accessOf('dqa', role), m.accessOf('mqa', role))
   }
+  assert.ok(dqa.pages.every((p) => p.to.startsWith('/dqa/')))
+  assert.deepEqual(dqa.pages.filter((p) => p.group).map((p) => [p.to, !!p.groupHead]), [
+    ['/dqa/process', true], ['/dqa/level3', false], ['/dqa/issue-log', false],
+  ])
   assert.equal(m.moduleOf('/dqa/level3/check-items')?.id, 'dqa')
-  assert.deepEqual(open('/dqa/admin/settings'), ['super_admin', 'plant_admin'])
-  assert.deepEqual(open('/dqa/ar/photo'), ['super_admin', 'plant_admin', 'user'])
+  assert.equal(m.moduleOf('/dqa/ar/photo'), null)
+})
+
+test('VQA 選單（v2.82）', () => {
+  const vqa = m.MODULES.find((x) => x.id === 'vqa')!
+  for (const role of roles) {
+    assert.deepEqual(m.pagesFor(vqa, role).map((p) => p.label), [
+      '關鍵供應商SPU全製程管理', '關鍵材料SPU管理', 'KPOV/KPIV 高風險項管理',
+    ])
+  }
 })
 
 test('App.tsx 的每個頁面都歸在某個模塊（否則任何角色都打得開）', () => {

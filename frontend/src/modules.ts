@@ -16,6 +16,8 @@ export type ModulePage = {
   icon: string
   /** 子分頁所屬的上層名稱；同名且相鄰的頁面在選單收在一起 */
   group?: string
+  /** 這一頁就是該組的上層項目，不列在子分頁；要放在同組第一個 */
+  groupHead?: boolean
   /** 只有最高權限管理者看得到 */
   superOnly?: boolean
   /** 廠管理者以上才看得到 */
@@ -62,12 +64,22 @@ const MQA_PAGES: ModulePage[] = [
   { to: '/risk', label: '本週優先處理清單', icon: 'M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7', hidden: true },
 ]
 
-/** DQA 的選單同 MQA，目前是空白畫面（v2.75，spec §79） */
-const DQA_PAGES: ModulePage[] = MQA_PAGES.filter((p) => !p.hidden).map((p) => ({
-  ...p,
-  to: DQA_BASE + p.to,
-  also: p.also?.map((to) => DQA_BASE + to),
-}))
+export const NEW_MODEL_RISK = '新機種製程風險管理'
+
+/** 沿用 MQA 的頁面，網址加 /dqa */
+function dqaPage(to: string, changes: Partial<ModulePage> = {}): ModulePage {
+  const page = MQA_PAGES.find((p) => p.to === to)!
+  return { ...page, group: undefined, to: DQA_BASE + to, also: page.also?.map((x) => DQA_BASE + x), ...changes }
+}
+
+/** DQA 的選單（v2.81，spec §85），目前是空白畫面（v2.75，spec §79） */
+const DQA_PAGES: ModulePage[] = [
+  dqaPage('/quality'),
+  dqaPage('/process', { label: NEW_MODEL_RISK, group: NEW_MODEL_RISK, groupHead: true }),
+  dqaPage('/level3', { group: NEW_MODEL_RISK }),
+  { to: `${DQA_BASE}/issue-log`, label: 'Issue log', icon: 'M9 11l2 2 4-4M8 3h8v3H8zM16 4.5h2a2 2 0 0 1 2 2V20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6.5a2 2 0 0 1 2-2h2M8 17h8', group: NEW_MODEL_RISK },
+  dqaPage('/stop-list'),
+]
 
 export const MODULES: ModuleDef[] = [
   {
@@ -89,18 +101,6 @@ export const MODULES: ModuleDef[] = [
     pages: MQA_PAGES,
   },
   {
-    id: 'vqa',
-    code: 'VQA',
-    name: '供應商品質風險管理',
-    hint: 'Vendor Quality',
-    desc: '供應商品質風險管理（規劃中）',
-    icon: 'M1 4h14v12H1zM15 9h4l4 4v3h-8zM5.5 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18.5 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
-    pages: [
-      { to: '/vqa', label: '供應商品質風險管理', icon: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 6v6l4 2', hidden: true },
-    ],
-    planned: true,
-  },
-  {
     id: 'sqa',
     code: 'SQA',
     name: '客戶品質管理',
@@ -111,6 +111,20 @@ export const MODULES: ModuleDef[] = [
       { to: '/complaints', label: '客訴案件管理', icon: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM12 7v3.5M12 13.5h.01' },
       { to: '/complaint-maintenance', label: '客訴案件維護', icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h5M14 2v6h6v3M8 13h4M8 17h2M19.5 13.5a1.8 1.8 0 0 1 2.5 2.5L16.5 21.5l-3 .5.5-3z' },
     ],
+  },
+  {
+    id: 'vqa',
+    code: 'VQA',
+    name: '供應商品質風險管理',
+    hint: 'Vendor Quality',
+    desc: '供應商品質風險管理（規劃中）',
+    icon: 'M1 4h14v12H1zM15 9h4l4 4v3h-8zM5.5 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18.5 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+    pages: [
+      { to: '/vqa/supplier-spu', label: '關鍵供應商SPU全製程管理', icon: 'M2 21h20M3 21V10l6 4v-4l6 4V3h5v18M8 17.5h.01M12 17.5h.01M16 17.5h.01' },
+      { to: '/vqa/material-spu', label: '關鍵材料SPU管理', icon: 'M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8' },
+      { to: '/vqa/high-risk', label: 'KPOV/KPIV 高風險項管理', icon: 'M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01' },
+    ],
+    planned: true,
   },
   {
     id: 'admin',

@@ -196,20 +196,15 @@ def _escalation(state: KpovState, now: dt.datetime, days: int) -> dict | None:
     }
 
 
-def _needs_focus(state: KpovState, now: dt.datetime, contained: set[int]) -> bool:
-    """Level 3 或惡化中；最後的失效都已下短期對策的，改看那些失效發生前的等級。"""
-    if state.level_current != 3 and not state.is_escalated_open:
-        return False
-    level = state.level_current
-    for event in reversed(state.events):
-        if moment(event.effective_at) > now:
-            continue
-        if event.event_type != "DEGRADE" or event.repair_id not in contained:
-            break
-        level = event.level_before
-    if level is None:
-        return False
-    return level == 3 or (state.level_baseline is not None and level > state.level_baseline)
+def _worse_by_open_repair(state: KpovState, now: dt.datetime, contained: set[int]) -> bool:
+    """惡化中，而且有短期對策還沒填完的維修失效；變更（PCN）、客訴造成的不算（v2.79）。"""
+    return state.is_escalated_open and any(
+        e.event_type == "DEGRADE"
+        and e.repair_id is not None
+        and e.repair_id not in contained
+        and moment(e.effective_at) <= now
+        for e in state.events
+    )
 
 
 def collect_items(
@@ -225,9 +220,9 @@ def collect_items(
 ) -> list[dict]:
     """目前 Level 2／3 的每個 KPOV（KPOV × 設備）與它的計分因子（REQ-RISK-01）。
 
-    focus=True（總覽氣泡圖，v2.44）：改取 Level 3、惡化中（現況比基準嚴重），
-    以及 blocked 裡的（KPOV 编号, 設備代碼）——Block 還沒解除的（v2.67，不論現況 Level）。
-    contained 是短期對策已填完的維修 id：等級只是被它們拉高的就不列，不必等長期對策（v2.69）。
+    focus=True（總覽氣泡圖，v2.79，spec §83）：只取製程維修進來、還沒處理的——
+    blocked 裡的（KPOV 編號, 設備代碼），以及被維修拉高等級的。
+    contained 是短期對策已填完的維修 id，這些維修不再列出，不必等長期對策。
     """
     now = utc(now or dt.datetime.now(dt.timezone.utc))
     today = site_today(now)
@@ -239,7 +234,7 @@ def collect_items(
         s
         for s in build_states(session, batch_id, as_of=now)
         if (
-            is_blocked(s) or _needs_focus(s, now, contained)
+            is_blocked(s) or _worse_by_open_repair(s, now, contained)
             if focus
             else s.level_current in (2, 3)
         )

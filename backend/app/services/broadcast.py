@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import FactLevelEvent, ImportBatch
-from .block import open_blocks
+from .block import check_blocks, open_blocks
 from .check_monitor import (
     SLOT_MISSED,
     SLOT_OK,
@@ -78,6 +78,7 @@ def line_broadcast(
     alerts = [
         {
             "kind": "block",
+            "source": "repair",
             "station": b["station"],
             "equipmentCode": b["equipmentCode"],
             "kpovNo": b["kpovNo"],
@@ -87,6 +88,21 @@ def line_broadcast(
             "serialNo": b["serialNo"],
         }
         for b in open_blocks(session, batch.id, states)
+    ]
+    # 1pcs 停線清單的項目點檢異常（v2.78，spec §82）：下一次點檢正常才消失
+    alerts += [
+        {
+            "kind": "block",
+            "source": "check",
+            "station": b["station"],
+            "equipmentCode": b["equipmentCode"],
+            "kpovNo": b["kpovNo"],
+            "text": b["kpovName"],
+            "level": b["level"],
+            "checkItemId": b["checkItemId"],
+            "checkContent": b["checkContent"],
+        }
+        for b in check_blocks(session, batch)
     ]
     for row in rows:
         for kind, state in (("missed", SLOT_MISSED), ("warn", SLOT_WARN)):

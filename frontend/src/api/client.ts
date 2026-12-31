@@ -1236,7 +1236,7 @@ export type OverviewAlert = {
   /** 哪一條線、該線的班別名稱（v2.40） */
   dataset: string
   shift: string
-  /** block：1pcs 異常停線，短期對策填好才消失（v2.66） */
+  /** block：1pcs 異常停線；維修的短期對策填好、或下一次點檢正常才消失（v2.66、v2.78） */
   kind: 'block' | 'missed' | 'warn' | 'escalatedL3' | 'level3New'
   station: string | null
   equipmentCode: string | null
@@ -1247,7 +1247,11 @@ export type OverviewAlert = {
   count?: number
   levelBefore?: number | null
   levelAfter?: number
-  /** block：不良發生前的 Level 與那筆維修 */
+  /** block 的來源：repair 維修不良、check 1pcs 停線清單的項目點檢異常 */
+  source?: 'repair' | 'check'
+  checkItemId?: number
+  checkContent?: string
+  /** block：不良發生前的 Level（check 為清單上填的）與那筆維修 */
   level?: number
   repairId?: number
   serialNo?: string | null

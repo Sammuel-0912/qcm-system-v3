@@ -152,12 +152,19 @@ export function BroadcastBar({
           </div>
           <ul className="max-h-32 min-w-0 flex-1 space-y-1.5 overflow-y-auto text-sm">
             {blocks.map((b) => (
-              <li key={`${b.dataset}:${b.repairId}`} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <li key={`${b.dataset}:${b.source}:${b.repairId ?? b.checkItemId}`} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 {showLine && <span className="font-mono text-xs text-slate-500">{b.dataset}</span>}
                 <span className="font-medium text-slate-800">{b.station}</span>
                 <span className="min-w-0 break-words text-slate-600">{b.text}</span>
                 <LevelChip level={b.level ?? null} />
-                <span className="font-semibold text-red-700">發生不良，請停線並維護短期對策</span>
+                {b.source === 'check' ? (
+                  <>
+                    <span className="min-w-0 break-words text-slate-600">{b.checkContent}</span>
+                    <span className="font-semibold text-red-700">點檢異常，請停線；下次點檢正常即解除</span>
+                  </>
+                ) : (
+                  <span className="font-semibold text-red-700">發生不良，請停線並維護短期對策</span>
+                )}
               </li>
             ))}
           </ul>

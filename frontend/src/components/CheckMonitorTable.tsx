@@ -88,7 +88,7 @@ function Progress({ row }: { row: CheckMonitorRow }) {
 /** Level 3 項目點檢監控（v2.53，spec §58）：目前線別本班每個點檢項目的執行狀況，可直接拍照點檢 */
 export function CheckMonitorTable({ scopeLabel, reloadKey, onChanged }: Props) {
   const { canWrite } = useAuth()
-  const { blank, base } = useBlank()
+  const { blank } = useBlank()
   const [data, setData] = useState<CheckMonitorResponse | null>(null)
   const [failed, setFailed] = useState(false)
   const [savedModel, setModel] = useCheckModel()
@@ -244,9 +244,14 @@ export function CheckMonitorTable({ scopeLabel, reloadKey, onChanged }: Props) {
       </ul>
       <p className={`mt-2 ${muted}`}>
         依點檢頻率切格：每班一次（開線/班）每班 1 格，每 2 小時（巡檢 2h/次）每 2 小時一格，每日一次只在當天第一班 1 格；同一時段點檢多次只算一次。結果來自{' '}
-        <Link to={`${base}/ar/photo`} className="underline hover:text-slate-900">
-          拍照管理
-        </Link>
+        {/* DQA 沒有拍照管理頁（v2.81） */}
+        {blank ? (
+          '拍照管理'
+        ) : (
+          <Link to="/ar/photo" className="underline hover:text-slate-900">
+            拍照管理
+          </Link>
+        )}
         ，每分鐘自動更新。
       </p>
     </>
